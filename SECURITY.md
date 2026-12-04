@@ -1,7 +1,6 @@
 # Security policy
 
-The launcher is meant for a single-user Windows PC that you trust. The project has a single
-maintainer.
+What the launcher assumes about the PC is in [Who it is for](README.md#who-it-is-for).
 
 <!-- standard:begin reporting -->
 ## Reporting a vulnerability
@@ -15,20 +14,17 @@ commits.
 
 ## Network
 
-- Open WebUI, ComfyUI, the image gate and mcpo listen on `127.0.0.1` only. The launcher drops
-  flags such as `--listen`, `--enable-manager` and `--enable-cors-header` from `ComfyUI.Args`.
-  Ollama is the exception; [What it runs](README.md#what-it-runs) in the README says how it is
-  checked and what to do when it listens beyond loopback.
+- [What it runs](README.md#what-it-runs) lists each service's address. The launcher drops flags
+  such as `--listen`, `--enable-manager` and `--enable-cors-header` from `ComfyUI.Args`, so
+  ComfyUI stays on its loopback address.
 - Any program on this PC can reach these ports. Ollama and ComfyUI have no sign-in, so never
-  expose the ports beyond the machine. The image gate refuses requests from web pages; see
-  [The image gate](README.md#the-image-gate).
+  expose the ports beyond the machine.
 
 ## Open WebUI
 
-- Sign-in is on, and only the first account on a fresh data folder can sign up; see
-  [Signing in](README.md#signing-in).
-- `CORS_ALLOW_ORIGIN` names only its own two local addresses. `ENV` is `prod`, so Open WebUI
-  does not serve `/docs` and `/openapi.json` at all.
+- Sign-in: see [Signing in](README.md#signing-in).
+- `CORS_ALLOW_ORIGIN` names only its own two local addresses, which follow `Ports.OpenWebUI`.
+  `ENV` is `prod`, so Open WebUI does not serve `/docs` and `/openapi.json` at all.
 - `CONTENT_SECURITY_POLICY` lets the page, and the HTML artifacts it renders from answers, load
   nothing from other hosts: `default-src`, `connect-src` and `form-action` are `'self'`, and
   `object-src` is `'none'`. Scripts keep `'unsafe-inline'` and `'unsafe-eval'`, which the UI
@@ -38,18 +34,15 @@ commits.
   change this under *Settings > Interface*.
 - Web search, code execution, the code interpreter, community sharing, pip installs from tool
   front matter and the update check are off.
-- `CORS_ALLOW_ORIGIN` follows `Ports.OpenWebUI` only. The other values are defaults: the
-  launcher sets `ENABLE_SIGNUP`, and `config\defaults.psd1` holds the rest. `OpenWebUI.Env` in
-  `settings.psd1` can change them, so keep them as they are.
+- `OpenWebUI.Env` can change these values (see [Settings](README.md#settings)), so keep them as
+  they are.
 
 ## File tools
 
-[File tools](README.md#file-tools) in the README describes them in full: why they are read-only,
-which folders `start` refuses to serve, and their limits, the API key in `files.key` among them.
-One more limit matters here: the files server checks a path, then reads the file inside the
-folder it checked (GHSA-p9cv-8g75-4xcg, fixed in 2.3.0). On Windows that only narrows the race:
-a program that can write in the folder could still swap a subfolder for a link in between. So
-keep the folder one that only you write to.
+[File tools](README.md#file-tools) describes them and their limits. One more limit matters here:
+the files server checks a path, then reads the file inside the folder it checked
+(GHSA-p9cv-8g75-4xcg, fixed in 2.3.0). On Windows that only narrows the race: a program that can
+write in the folder could still swap a subfolder for a link in between.
 
 ## Environment of the other services
 
@@ -77,9 +70,10 @@ launcher sets for it:
 
 Proxy variables, such as `HTTPS_PROXY`, are not on the lists, since a proxy address can hold a
 user name and password, and neither are CA-bundle variables such as `SSL_CERT_FILE`. Add them
-to one of the two settings when a service needs them. A listed variable reaches the service with
-its value, so Open WebUI and the tools and functions inside it can read a password in the proxy
-address. Prefer a proxy that needs no password in its address.
+to one of the two settings when a service needs them; that keeps a password in a proxy address
+out of `settings.psd1`. A listed variable reaches the service with its value, so Open WebUI and
+the tools and functions inside it can read a password in the proxy address. Prefer a proxy that
+needs no password in its address.
 
 No service inherits a variable whose name ends in `_TOKEN` or `_API_KEY`, or `PYTHONHOME`,
 `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONUSERBASE`, `NODE_OPTIONS` or `NODE_PATH`. The settings
@@ -97,81 +91,60 @@ older launcher, left running with other inherited variables. Such a service keep
 environment until `local-ai stop`.
 
 The Ollama app is not a service the launcher starts with an allow-list. When the launcher starts
-it, itself or through `ollama list`, the app and the Ollama server it runs inherit the whole
-environment of that window, and keep it until the app quits. An Ollama app that already ran keeps
-the environment it started with. [What it runs](README.md#what-it-runs) in the README says when
-`local-ai stop` quits the app and which apps it leaves running.
+it (see [What it runs](README.md#what-it-runs)), the app and the Ollama server it runs inherit the
+whole environment of that window, and keep it until the app quits. An Ollama app that already ran
+keeps the environment it started with.
 
 ## Secrets
 
 - Nothing secret is stored in this repository. `hf download` reads `HF_TOKEN` from the
   environment or from hf's own token file; the launcher never puts it on a command line.
-- Open WebUI's signing key `.webui_secret_key` and its database `webui.db` live in its data
-  folder; [Where data lives](README.md#where-data-lives) lists every location.
-- `%LOCALAPPDATA%\local-ai\backups` holds copies of `webui.db` and `.webui_secret_key`: those
-  that `update` and `install` make, and the data a rollback moves aside. Treat that folder as
-  secret. `uninstall -RemoveData` deletes it.
+- Open WebUI's data folder and `%LOCALAPPDATA%\local-ai\backups` both hold its signing key
+  `.webui_secret_key` and its database `webui.db`. Treat both folders as secret.
 - `.gitignore` blocks `.env` files except `.env.example`, `webui.db` with its `-wal`, `-shm` and
   `-journal` files, `.webui_secret_key` and mcpo's `files.key`, in case a data folder is ever
   redirected here.
 
-The check that refuses every verb but `status` in a terminal built into a packaged app (see
-[Where to run it](README.md#where-to-run-it)) keeps the launcher's files out of that app's
-private store. It is not a security control.
+The packaged-app check in [Where to run it](README.md#where-to-run-it) is not a security control.
 
 ## Launcher updates
 
 `local-ai update` and the check that `start` runs trust the releases of one GitHub repository,
-`Launcher.Repo` (`Ochsyp/local-ai-launcher` by default); `install.ps1` always installs those of
-`Ochsyp/local-ai-launcher`. [The launcher](README.md#the-launcher) in the README lists what they
-check before they install a release. That trust rests on these points:
+`Launcher.Repo`; `install.ps1` always installs those of `Ochsyp/local-ai-launcher`.
+[The launcher](README.md#the-launcher) lists what they check. That trust rests on these points:
 
 - They ask GitHub's API at `api.github.com` and download the zip, both over HTTPS, and .NET
   checks the server's certificate.
-- The zip must hold one folder whose files match its manifest `local-ai-release.json`, with no
-  file more, and no entry may land outside that folder. The
+- Beyond those checks, the zip may hold no file its manifest lacks, and no entry may land
+  outside its folder. The
   [release contract](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md#release-contract)
-  sets the zip's other limits, which every installed version and `install.ps1` enforce. An entry
-  that holds more bytes than the zip states for it is refused before more than that is written.
+  sets its other limits.
 - Nothing is signed with Authenticode, and the launcher does not check the build provenance
-  attestation; `gh attestation verify` checks it by hand. So the checks catch a damaged download
-  or a changed release, but not someone who can publish releases in that repository: whoever
-  controls it controls the code the launcher runs.
+  attestation; [Releases](README.md#releases) shows how to check it by hand. So the checks catch a
+  damaged download or a changed release, but not someone who can publish releases in that
+  repository: whoever controls it controls the code the launcher runs.
 - A `Launcher.Repo` in `settings.psd1` that names another repository trusts whoever publishes
   its releases in the same way, and `status` points it out. Treat `settings.psd1` like the
   launcher's code.
-- An installed version never changes; `status` checks its files against its manifest.
-  `local-ai.cmd` runs it with the execution policy `RemoteSigned`, after the check unblocked its
-  files.
-- The `local-ai.cmd` in `%LOCALAPPDATA%\Programs\local-ai-launcher` runs only from that folder.
-  When `cmd.exe` finds it through the Path under a quoted name such as `"local-ai"`, it names the
-  working folder as the file's own. The file then refuses, so it never runs a version that
-  another folder holds. That does not cover a `local-ai.cmd` in the working folder itself:
-  unless `NoDefaultCurrentDirectoryInExePath` is set, `cmd.exe` runs that one before the one on
-  the Path, with or without quotes. In a folder you do not trust, run `local-ai` from
-  PowerShell, which runs no command from the working folder, or run it by its full path.
-- `install.ps1` checks a release with a copy of the same functions. Its one-liner runs the
-  script itself unchecked; [Install from a release](README.md#install-from-a-release) says what
-  that trusts and how to check the file first.
+- `local-ai.cmd` runs an installed version only after the check unblocked its files.
+- When `cmd.exe` finds the release install's `local-ai.cmd` through the Path under a quoted name
+  such as `"local-ai"`, it names the working folder as the file's own. The file runs only from its
+  own folder, so it then refuses and never runs a version that another folder holds. That does
+  not cover a `local-ai.cmd` in the working folder itself: unless
+  `NoDefaultCurrentDirectoryInExePath` is set, `cmd.exe` runs that one before the one on the
+  Path, with or without quotes. In a folder you do not trust, run `local-ai` from PowerShell,
+  which runs no command from the working folder, or run it by its full path.
 
 ## Releases
 
-[Releases](README.md#releases) in the README lists a release's three files and the commands that
-check them. How they are built:
+[Releases](README.md#releases) lists a release's files and how to check them.
 
-- `.github/workflows/release.yml` builds each release on GitHub's hosted runners from a commit
-  on `main`, and only as a draft. The maintainer reviews and publishes it; publishing creates the
-  tag. Each job gets only the permissions it needs. The job that writes the draft checks out only
-  the standard's `.github/standard/bin` of that commit and runs its `release-draft`, never the
-  launcher's own code or the build.
-- GitHub records a release attestation for each published release.
-- Each asset's build provenance attestation, which the
-  [release contract](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md#release-contract)
-  describes, is signed through Sigstore's public-good instance and recorded in its public
-  transparency log.
-- `SHA256SUMS` and the manifest in the zip come with the release itself, so they show a damaged
-  download but are no signature; the attestations show where the files came from. The `verify`
-  job compares the asset `install.ps1` byte for byte with the zip's `src/install.ps1`.
+- The jobs of `.github/workflows/release.yml` run on GitHub's hosted runners, each with only the
+  permissions it needs. The job that writes the draft checks out only the standard's
+  `.github/standard/bin` of that commit and runs its `release-draft`, never the launcher's own code
+  or the build.
+- The build provenance attestations are signed through Sigstore's public-good instance and
+  recorded in its public transparency log.
 
 <!-- standard:begin automated-checks -->
 ## Automated checks
