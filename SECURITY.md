@@ -21,7 +21,8 @@ commits.
   Ollama is the exception; [What it runs](README.md#what-it-runs) in the README says how it is
   checked and what to do when it listens beyond loopback.
 - Any program on this PC can reach these ports. Ollama and ComfyUI have no sign-in, so never
-  expose the ports beyond the machine.
+  expose the ports beyond the machine. The image gate refuses requests from web pages; see
+  [The image gate](README.md#the-image-gate).
 
 ## Open WebUI
 
@@ -83,11 +84,11 @@ which Open WebUI and the tools and functions inside it can read, so prefer a pro
 password in its address.
 
 No service inherits a variable whose name ends in `_TOKEN` or `_API_KEY`, or `PYTHONHOME`,
-`PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONUSERBASE`, `NODE_OPTIONS` or `NODE_PATH`, unless the launcher
-sets it, for example from `OpenWebUI.Env`; the settings check refuses these names in the two lists.
-So a secret in another user or console variable, such as `AWS_SECRET_ACCESS_KEY`, is not in the
-environment of Open WebUI or of the tools and functions that run inside it, and a tool that reads
-its environment cannot reveal it.
+`PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONUSERBASE`, `NODE_OPTIONS` or `NODE_PATH`. Such a name reaches
+a service only with a value the launcher sets, for example from `OpenWebUI.Env`; the settings check
+refuses these names in the two lists. So a secret in another user or console variable, such as
+`AWS_SECRET_ACCESS_KEY`, is not in the environment of Open WebUI or of the tools and functions that
+run inside it, and a tool that reads its environment cannot reveal it.
 
 The allow-lists cover only the environment. Code that runs inside a service runs as your
 Windows user, so it can still read your user variables in the registry (`HKCU\Environment`) and
@@ -116,9 +117,8 @@ the environment it started with. [What it runs](README.md#what-it-runs) in the R
   `-journal` files, `.webui_secret_key` and mcpo's `files.key`, in case a data folder is ever
   redirected here.
 
-The check that refuses every verb but `status` in a terminal built into a packaged app (see
-[Where to run it](README.md#where-to-run-it)) keeps the launcher's files out of that app's
-private store. It is not a security control.
+The packaged-app check in [Where to run it](README.md#where-to-run-it) keeps the launcher's
+files out of an app's private store. It is not a security control.
 
 ## Launcher updates
 
@@ -158,12 +158,10 @@ check before they install a release. That trust rests on these points:
 
 [Releases](README.md#releases) in the README lists a release's three files and the commands that
 check them. How they are built:
-
 - `.github/workflows/release.yml` builds each release on GitHub's hosted runners from a commit
-  on `main`, and only as a draft. The maintainer reviews and publishes it; publishing creates the
-  tag. Each job gets only the permissions it needs. The job that writes the draft checks out only
-  the standard's `.github/standard/bin` of that commit and runs its `release-draft`, never the
-  launcher's own code or the build.
+  on `main`, and only as a draft. Each job gets only the permissions it needs. The job that
+  writes the draft checks out only the standard's `.github/standard/bin` of that commit and runs
+  its `release-draft`, never the launcher's own code or the build.
 - GitHub records a release attestation for each published release.
 - The build provenance attestations are signed through Sigstore's public-good instance and
   recorded in its public transparency log.

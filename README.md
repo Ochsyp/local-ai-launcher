@@ -57,8 +57,8 @@ and the one it starts again when `update -Tools` upgrades an app the launcher st
   or while it runs in another Windows session, whose windows `stop` cannot see. `stop` then says
   so.
 
-To point `Ollama.Url` at another server, set `OLLAMA_HOST` to the same server too, since the
-`ollama` program reads only that (see [Settings](#settings)). Then run `local-ai stop` in a new
+To point `Ollama.Url` at another server, set `OLLAMA_HOST` to the same server too (see
+[Settings](#settings)). Then run `local-ai stop` in a new
 window before `start` or `update`. Until then `status` names the app the launcher recorded for the
 old server, and `stop` quits it. When `start` runs, also the start that `update` runs for its check,
 the launcher forgets that app. The app then keeps running until you quit it from its tray icon.
@@ -299,7 +299,7 @@ Common keys:
 |---|---|---|
 | `Model.Alias` | `'local-chat'` | The model name Open WebUI and coding tools use. It stays when the weights change. |
 | `Model.Modelfile` | `'config\local-chat.Modelfile'` | Context length (32768), template and sampling. A copy at `%LOCALAPPDATA%\local-ai\local-chat.Modelfile` replaces it. |
-| `Model.SupersededAliases` | `@()` | Aliases of earlier chat models. `status` lists those Ollama still holds, and `update` offers to remove each one. Never `Model.Alias` or `Model.Source`. |
+| `Model.SupersededAliases` | `@()` | Aliases of earlier chat models, never `Model.Alias` or `Model.Source`; see [What status checks](#what-status-checks) and [The parts](#the-parts). |
 | `Ports.OpenWebUI`, `.ComfyUI`, `.Files`, `.ImageGate` | 8080, 8188, 8189, 8190 | Loopback ports, each from 1024 to 65535 and distinct. |
 | `Ollama.Url` | `''` | Empty: `OLLAMA_HOST`, else `http://127.0.0.1:11434`, the `ollama` program's default. A set value must name the server the `ollama` program uses, which follows only `OLLAMA_HOST` in the launcher's window, or that default when it is unset; otherwise `install`, `start` and `update` stop with exit code 1. |
 | `Images.Enabled` | `$true` | `$false` skips ComfyUI and turns Open WebUI's image button off; see [Images](#images). |
@@ -312,8 +312,8 @@ Common keys:
 | `ComfyUI.Dir` | `'%USERPROFILE%\ComfyUI'` | The ComfyUI checkout, at most 133 characters. |
 | `ComfyUI.InheritEnvironment` | `@()` | More variable names that ComfyUI, not the image gate, inherits from the window that runs `start`; see [Environment of the other services](SECURITY.md#environment-of-the-other-services). |
 | `Update.KeepBackups` | 3 | How many of its own Open WebUI backups `update` keeps; see [The parts](#the-parts). |
-| `Launcher.CheckForUpdates` | `$true` | For a release install, `start` checks for a newer launcher release; see [The launcher](#the-launcher). |
-| `Launcher.KeepVersions` | 2 | How many launcher versions `update` keeps, from 2 to 5; 2 keeps three, since it never deletes the new, the active or the previous one. See [The launcher](#the-launcher). |
+| `Launcher.CheckForUpdates` | `$true` | Whether `start` checks for a newer launcher; see [The launcher](#the-launcher). |
+| `Launcher.KeepVersions` | 2 | How many launcher versions `update` keeps, from 2 to 5; see [The launcher](#the-launcher). |
 | `Launcher.RequireImmutable` | `$true` | Install only immutable releases, whose files and tag cannot change; see [The launcher](#the-launcher). |
 | `Launcher.Repo` | `'Ochsyp/local-ai-launcher'` | The GitHub repository whose releases `update` installs. Another one runs whatever its owner publishes; see [Launcher updates](SECURITY.md#launcher-updates). |
 
@@ -325,10 +325,9 @@ launcher sets some variables itself, such as `DATA_DIR`, `OLLAMA_BASE_URL`, the 
 `TOOL_SERVER_CONNECTIONS`. It ignores those in `OpenWebUI.Env` with a warning.
 
 Open WebUI reads its environment only when it starts, so run `stop` and then `start` after a
-change. A setting in your Windows user variables reaches Open WebUI only through `OpenWebUI.Env`,
-or through `OpenWebUI.InheritEnvironment`, which passes the window's value on;
-[Environment of the other services](SECURITY.md#environment-of-the-other-services) shows it for a
-proxy.
+change. A setting in your Windows user variables does not reach Open WebUI by itself: put it in
+`OpenWebUI.Env`, or name it in `OpenWebUI.InheritEnvironment`
+(see [Environment of the other services](SECURITY.md#environment-of-the-other-services)).
 
 ## Signing in
 
@@ -360,8 +359,8 @@ SHA-256. Open WebUI's image button then renders 1024x1024 images in 6 steps thro
 
 An image is slow while `local-chat` holds the GPU's memory. When ComfyUI runs, with
 `Images.UnloadChat` and Ollama on a loopback address, Open WebUI sends images to the image gate
-instead of to ComfyUI. With `Images.UnloadChat = $false`, or with Ollama beyond loopback, Open
-WebUI talks to ComfyUI directly and no gate runs. Before each image, the gate unloads
+instead of to ComfyUI. With `Images.UnloadChat = $false`, or with Ollama not on a loopback
+address, Open WebUI talks to ComfyUI directly and no gate runs. Before each image, the gate unloads
 `local-chat` from Ollama and waits until Ollama no longer lists it. Then it forwards the image to
 ComfyUI.
 
@@ -776,17 +775,15 @@ tests\test_image_gate.py            unittest tests for the image gate
 tests\run-checks.ps1                runs PSScriptAnalyzer and the Pester tests
 tests\requirements.txt              Python packages the image gate tests need, pinned with hashes
 tests\requirements-live.txt         the uv that only the live check uses, pinned with hashes
-ci\lint.ps1, ci\test.ps1            the CI stages lint and test: run-checks.ps1, the image gate tests,
-                                    and on CI the live check of the files server
-ci\files-server-live.ps1            the live check: installs the pinned mcpo and files server and checks them
+ci\lint.ps1, ci\test.ps1            the CI stages lint and test: run-checks.ps1 and the image gate tests
+ci\files-server-live.ps1            the live check of the files server
 ci\release-build.ps1                the release build that the standard's release.yml runs
 PSScriptAnalyzerSettings.psd1       PSScriptAnalyzer rules
 .githooks\                          the standard's hooks: no commit or push to main, no private data
 .github\standard.conf               this repository's settings for the repository standard
 .github\standard\                   the standard's tools and tests; MANIFEST lists every copy
-.github\                            CI, secret scan, Dependabot and the pull request template
+.github\                            Dependabot and the pull request template
 .github\workflows\                  the standard's workflows: ci, release, image and secret-scan
-.github\workflows\release.yml       the standard's release workflow: builds, drafts and checks releases
 .github\scripts\                    the zip build behind ci\release-build.ps1
 .editorconfig, .gitattributes       editor settings and line endings
 .shellcheckrc                       ShellCheck settings for the standard's shell scripts

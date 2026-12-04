@@ -119,11 +119,11 @@ CI adds the rest:
   pull request's title and changelog entry), the stages `lint` and `test` (`ci/lint.ps1` and
   `ci/test.ps1` on Windows), `hooks-windows`, and the gate `all-passed`.
 - The `secret-scan` workflow runs the job `scan`.
-- `release.yml` builds the release twice and compares the builds for a pull request that changes
-  `VERSION`, `.gitattributes`, `.github/standard.conf`, the release workflows or tools, or
+- `release.yml` runs its dry run (see [Release contract](#release-contract)) for a pull request that
+  changes `VERSION`, `.gitattributes`, `.github/standard.conf`, the release workflows or tools, or
   `ci/release-build.ps1`. A change to `.github/scripts/` alone gets no dry run;
-  `tests/Release.Tests.ps1` checks it. Nor does a change to `src/` or `config/`, although both
-  ship in the zip; the release run on `main` builds them before anything is drafted.
+  `tests/Release.Tests.ps1` checks it. Nor does a change to `src/` or `config/`, although both ship
+  in the zip; the release run on `main` builds them before anything is drafted.
 
 CI fails on any skipped bats test. A Pester test skips only where the runner lacks what it needs,
 such as 8.3 short names. The Pester summary line shows how many skipped.
@@ -233,7 +233,7 @@ one of them is a MAJOR change. An added asset is a MINOR change, since `update` 
   ```
 
 - The asset `install.ps1` is the zip's `local-ai-launcher-X.Y.Z/src/install.ps1`, byte for byte,
-  with CRLF line ends, which the `verify` job checks. It runs as a file and through
+  with CRLF line ends; the `verify` job compares the two. It runs as a file and through
   `irm <address> | iex`, so it never calls `exit` and never reads its own path. It holds a copy of
   the lines from `# BEGIN LAUNCHER RELEASE FUNCTIONS` to `# END LAUNCHER RELEASE FUNCTIONS` of
   `src\LocalAI.psm1`, which `tests\LocalAI.Launcher.Tests.ps1` compares, so it checks and stages a
@@ -276,4 +276,5 @@ one of them is a MAJOR change. An added asset is a MINOR change, since `update` 
   change, it first stops what runs. `-ActivateLauncher` is hidden from help and is not for
   people.
 - The same commit gives the same zip bytes with the same git version. `tests\Release.Tests.ps1`
-  and the dry run on pull requests check that.
+  checks that, and so does the dry run on pull requests, which builds the release twice and
+  compares the builds.
