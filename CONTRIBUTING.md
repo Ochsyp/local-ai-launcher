@@ -1,6 +1,7 @@
 # Contributing
 
-local-ai-launcher has one maintainer.
+local-ai-launcher has one maintainer. This file says how a change reaches `main`, how to check
+it, and how a release is made.
 
 <!-- standard:begin workflow -->
 ## Workflow
@@ -82,7 +83,7 @@ keeps the old private flag. Then that pull request merges before anything else: 
 
 ## Checks
 
-Run these from the repository root before you push.
+Run these from the repository root.
 
 - In Windows PowerShell 5.1, with PSScriptAnalyzer 1.25.0 and Pester 6.2.0 installed: the
   analyzer over `src`, `config`, `tests`, `ci` and `.github`, then every Pester test. The
@@ -113,15 +114,16 @@ Run these from the repository root before you push.
 
 CI adds the rest:
 
-- The `ci` workflow runs the job `standard`, which also checks the config and runs actionlint and
-  the standard's suites, the stages `lint` and `test` (`ci/lint.ps1` and `ci/test.ps1` on Windows),
-  `hooks-windows`, and the gate `all-passed`. The `secret-scan` workflow runs the job `scan`.
-  [Automated checks](SECURITY.md#automated-checks) says what they check.
-- `release.yml` runs its dry run (see [Releasing](#releasing)) for a pull request that changes
+- The `ci` workflow runs the job `standard` (the standard's copies, the config, actionlint, the
+  standard's suites, the privacy rules over the tree, `VERSION` against `CHANGELOG.md`, and the
+  pull request's title and changelog entry), the stages `lint` and `test` (`ci/lint.ps1` and
+  `ci/test.ps1` on Windows), `hooks-windows`, and the gate `all-passed`.
+- The `secret-scan` workflow runs the job `scan`.
+- `release.yml` builds the release twice and compares the builds for a pull request that changes
   `VERSION`, `.gitattributes`, `.github/standard.conf`, the release workflows or tools, or
   `ci/release-build.ps1`. A change to `.github/scripts/` alone gets no dry run;
   `tests/Release.Tests.ps1` checks it. Nor does a change to `src/` or `config/`, although both
-  ship in the zip.
+  ship in the zip; the release run on `main` builds them before anything is drafted.
 
 CI fails on any skipped bats test. A Pester test skips only where the runner lacks what it needs,
 such as 8.3 short names. The Pester summary line shows how many skipped.
@@ -183,12 +185,12 @@ automation publishes a release, or edits or deletes a published one.
 <!-- standard:end releasing -->
 
 In this repository, each release pull request also points the README's *Install from a release*
-at the new release: the `install.ps1` one-liner and its script block form name
+at the new release. The `install.ps1` one-liner and its script block form name
 `releases/download/vX.Y.Z/install.ps1`. `release-prepare` leaves these two lines to whoever
 prepares the release.
 
-The build runs `ci/release-build.ps1` on Windows. It builds the assets with
-`.github/scripts/LocalAIRelease.psm1`.
+The build runs `ci/release-build.ps1` on Windows. It builds the zip, `install.ps1` and
+`SHA256SUMS` with `.github/scripts/LocalAIRelease.psm1`.
 
 Leave v1.0.0 and v1.0.1 as they are. The `verify` job also runs when a release is edited, and
 those two releases attest only their zip, so marking one as a pre-release would fail that run.
@@ -230,13 +232,12 @@ one of them is a MAJOR change. An added asset is a MINOR change, since `update` 
   }
   ```
 
-- The asset `install.ps1` is the zip's `local-ai-launcher-X.Y.Z/src/install.ps1`, byte for
-  byte, which the `verify` job checks for each published release. It runs
-  as a file and through `irm <address> | iex`, so it never calls `exit` and never reads its own
-  path. It holds a copy of the lines from
-  `# BEGIN LAUNCHER RELEASE FUNCTIONS` to `# END LAUNCHER RELEASE FUNCTIONS` of
-  `src\LocalAI.psm1`, which `tests\LocalAI.Launcher.Tests.ps1` compares, so it checks and stages a
-  release as `update` does.
+- The asset `install.ps1` is the zip's `local-ai-launcher-X.Y.Z/src/install.ps1`, byte for byte,
+  with CRLF line ends, which the `verify` job checks. It runs as a file
+  and through `irm <address> | iex`, so it never calls `exit` and never reads its own path. It holds
+  a copy of the lines from `# BEGIN LAUNCHER RELEASE FUNCTIONS` to
+  `# END LAUNCHER RELEASE FUNCTIONS` of `src\LocalAI.psm1`, which `tests\LocalAI.Launcher.Tests.ps1`
+  compares, so it checks and stages a release as `update` does.
 - The asset `SHA256SUMS` holds one line per other asset: the SHA-256 in lowercase hex, two
   spaces and the file name, then a line feed, in ASCII.
 - A build provenance attestation covers each asset: the zip, `install.ps1` and `SHA256SUMS`.
@@ -255,13 +256,13 @@ one of them is a MAJOR change. An added asset is a MINOR change, since `update` 
   on the release it has just installed, and which ends with 0 when done, 2 with warnings and any
   other code on a failure. It also keeps the verb `install`, which `install.ps1` names as the
   next step.
-- Every installed version and every `install.ps1` refuse a release whose zip is above 64 MB,
-  holds more than 10000 entries or more than 256 MB once extracted, or holds an entry with more
-  bytes than the zip states for it, which they refuse before more than that is written. They
-  also refuse two entries whose names differ only in case, a file where another entry needs a
-  folder, and a path segment that is a device name such as `AUX` or `NUL`, that ends in a dot or
-  a space, or that holds `"`, `*`, `:`, `<`, `>`, `?`, `|` or a control character. A release
-  stays within these limits, which `Assert-ReleaseZip` checks in the build.
+- Every installed version and every `install.ps1` refuse a release whose zip is above 64 MB, holds
+  more than 10000 entries or more than 256 MB once extracted, or holds an entry with more bytes than
+  the zip states for it, which they refuse before more than that is written. They also refuse two
+  entries whose names differ only in case, a file where another entry needs a folder, and a path
+  segment that is a device name such as `AUX` or `NUL`, that ends in a dot or a space, or that holds
+  `"`, `*`, `:`, `<`, `>`, `?`, `|` or a control character. A release stays within these limits,
+  which `Assert-ReleaseZip` checks in the build.
 - `state.json` in `%LOCALAPPDATA%\local-ai` holds
   `Launcher = @{ Version; Previous; LastCheck = @{ CheckedAt; Latest; Digest; Error } }`: the
   tags `vX.Y.Z`, `CheckedAt` as a number of UTC ticks, the digest `sha256:<hex>` and the error
@@ -274,5 +275,5 @@ one of them is a MAJOR change. An added asset is a MINOR change, since `update` 
   asks once, and on yes points `current` at vX.Y.Z before it changes any part; when parts
   change, it first stops what runs. `-ActivateLauncher` is hidden from help and is not for
   people.
-- The same commit gives the same zip bytes with the same git version; `tests\Release.Tests.ps1`
-  checks that, besides the dry run.
+- The same commit gives the same zip bytes with the same git version. `tests\Release.Tests.ps1`
+  and the dry run on pull requests check that.

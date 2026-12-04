@@ -14,7 +14,8 @@ A launcher for a local AI stack on one Windows PC:
 
 ## Who it is for
 
-One person on a single-user PC they trust, who wants chat and images that stay on that PC.
+One person on a single-user Windows 10 or 11 PC they trust, with an NVIDIA GPU, who wants chat and
+images that stay on that PC. The stack is not for sharing over a network.
 [Requirements](#requirements) lists what the PC needs.
 
 ## What it runs
@@ -52,11 +53,13 @@ and the one it starts again when `update -Tools` upgrades an app the launcher st
 - An app started through `ollama list`, or one the launcher cannot tell apart from another app.
   The launcher does not record such an app, and says so.
 - An app the launcher started, while another program has a model loaded in it or is still
-  connected to it, while the Ollama window is open, or while it runs in another Windows session,
-  whose windows `stop` cannot see. `stop` then says so.
+  connected to it, such as a coding tool on the `/v1` endpoint, while the Ollama window is open,
+  or while it runs in another Windows session, whose windows `stop` cannot see. `stop` then says
+  so.
 
-To point `Ollama.Url` at another server, set `OLLAMA_HOST` as [Settings](#settings) says, then
-run `local-ai stop` in a new window before `start` or `update`. Until then `status` names the app
+To point `Ollama.Url` at another server, set `OLLAMA_HOST` to the same server too, since the
+`ollama` program reads only that (see [Settings](#settings)). Then run `local-ai stop` in a new
+window before `start` or `update`. Until then `status` names the app
 the launcher recorded for the old server, and `stop` quits it. When `start` runs, also the start
 that `update` runs for its check, the launcher forgets that app. The app then keeps running until
 you quit it from its tray icon.
@@ -64,7 +67,7 @@ you quit it from its tray icon.
 ## Requirements
 
 - Windows 10 or 11 with `winget`.
-- Windows PowerShell 5.1. `local-ai.cmd` runs `powershell.exe`; PowerShell 7 is not used.
+- Windows PowerShell 5.1: `local-ai.cmd` runs `powershell.exe`, not PowerShell 7.
 - An NVIDIA GPU for images, with a driver for the CUDA 13.0 builds of PyTorch that ComfyUI
   gets. Chat uses the GPU too. The settings are tuned for an NVIDIA GPU with a mid-range amount of
   VRAM. `local-chat` reads images, so it needs about 2 GB of VRAM beyond the text model.
@@ -84,36 +87,49 @@ you quit it from its tray icon.
 
 uv then installs Open WebUI and mcpo as uv tools, and the Pythons they need.
 
-Git comes last of these, with the images, after the chat model, Open WebUI and the file tools;
-[Exit codes](#exit-codes) says what its failure means.
+Git comes last, at the image step, after the chat model, Open WebUI and the file tools. When its
+install fails,
+chat still works: `install` warns that images are not set up.
 
 ## Quick start
 
 1. Install the launcher from a release, as [Install from a release](#install-from-a-release)
    describes, or clone the repository, as [Install from a git clone](#install-from-a-git-clone)
    describes.
-2. Open a window as [Where to run it](#where-to-run-it) says.
-3. Run `local-ai install`.
-4. Run `local-ai start`.
-5. Create your account; see [Signing in](#signing-in).
+2. Open a console window or Windows Terminal. Do not use a terminal inside a packaged app; see
+   [Where to run it](#where-to-run-it).
+3. Run `local-ai install`. The first install downloads several GB.
+4. Run `local-ai start`. The browser opens Open WebUI at `http://127.0.0.1:8080`.
+5. Create your account. On a fresh data folder the first account becomes the admin; see
+   [Signing in](#signing-in).
 6. Optionally run `local-ai shortcuts`; see [Start menu shortcuts](#start-menu-shortcuts).
 
 `local-ai` works in any window once the launcher's folder is on your Path (see
 [Install from a release](#install-from-a-release)), and in `cmd.exe` in the launcher's folder.
 Elsewhere run `local-ai.cmd` by its path. `local-ai.cmd` without a verb runs `start`. The
-launcher's own messages write commands as `local-ai`. On quotes and untrusted folders, see
-[Launcher updates](SECURITY.md#launcher-updates) in SECURITY.md.
+launcher's own messages write commands as `local-ai`. Write `local-ai` without quotes, and in
+a folder you do not trust run it from PowerShell; [Launcher updates](SECURITY.md#launcher-updates)
+in SECURITY.md explains both.
 
-`local-ai.cmd` sets the execution policy `RemoteSigned` for its own run only, so the PC's
-policy stays as it is. The window pauses after `status`, after `update` and after any exit code
-other than 0, so a window that a shortcut opened stays readable. With `-Json` it never pauses.
+`local-ai.cmd` sets the execution policy `RemoteSigned` for its own run only, so the PC's policy
+stays as it is. The window pauses after `status`, after `update`, after any exit code other than 0,
+and after a `start` that reports a newer launcher in the cases [The launcher](#the-launcher) gives,
+so a window that a shortcut opened stays readable. With `-Json` it never pauses.
 
 ### Install from a release
 
 1. On the [Releases page](https://github.com/Ochsyp/local-ai-launcher/releases), download
    `install.ps1` and `SHA256SUMS` of the newest release into one folder.
-2. Check `install.ps1` as [Releases](#releases) shows.
-3. In a console window in that folder, unblock the file and run it:
+2. Check `install.ps1`: its SHA-256 must match its line in `SHA256SUMS`.
+
+   ```powershell
+   (Get-FileHash -Algorithm SHA256 .\install.ps1).Hash.ToLowerInvariant()
+   Get-Content .\SHA256SUMS
+   ```
+
+   With the GitHub CLI, `gh release verify-asset vX.Y.Z install.ps1 --repo
+   Ochsyp/local-ai-launcher` also checks that the file belongs to that published release.
+3. Open a console window or Windows Terminal in that folder, unblock the file and run it:
 
    ```powershell
    Unblock-File .\install.ps1
@@ -122,17 +138,22 @@ other than 0, so a window that a shortcut opened stays readable. With `-Json` it
 
 4. Open a new console window, then go on with `local-ai install`. On a PC where the launcher
    ran before, as from a git clone, the parts are installed already: `install.ps1` then names
-   `local-ai status` instead.
+   `local-ai status` instead, which says whether `local-ai update` should bring them to the new
+   version's pins.
 
-`install.ps1` downloads the latest release, checks and stores it as `update` does (see
-[The launcher](#the-launcher)), and lets that version make itself the active one. It always
-requires an immutable release, whatever the settings say. Its options:
+`install.ps1` asks GitHub for the latest release and downloads its zip. It checks the zip's
+SHA-256 against the digest GitHub lists and every file against the manifest in the zip, then puts
+the release into `versions\vX.Y.Z`. That version's own module then writes `local-ai.cmd` and the
+file `current`, which names the active version. `install.ps1` reads no settings, so
+`Launcher.RequireImmutable` does not apply to it. Its options:
 
 - `-Tag vX.Y.Z` installs that release instead of the latest one.
-- `-AddToPath` adds the launcher's folder to your user Path.
+- `-AddToPath` adds the launcher's folder to your user Path, so that `local-ai` works in the
+  windows you open from then on.
 - `-Shortcuts` runs `local-ai shortcuts`.
 
-A failed check changes nothing. It refuses while another version is installed and whole,
+It refuses a draft, a prerelease, a release that is not immutable and any failed check, and then
+changes nothing. It also refuses while another version is installed and whole,
 because `local-ai update` moves between versions. To set up the active version anew, for example
 after `local-ai.cmd` was deleted, run it again with `-Tag` and that version.
 
@@ -148,15 +169,15 @@ To pass options, make a script block of it:
 & ([scriptblock]::Create((irm https://github.com/Ochsyp/local-ai-launcher/releases/download/v1.2.1/install.ps1))) -AddToPath -Shortcuts
 ```
 
-The address names one release, so it always gets the same `install.ps1`.
+The address names one release, so it always gets the same `install.ps1`. The script still
+installs the latest release unless you pass `-Tag`.
 
 **Warning:** the one-liner runs the script as soon as it arrives, before you or anything else can
 check it. It trusts GitHub and the HTTPS connection alone. The steps above check the file first.
 
 ### Install from a git clone
 
-For contributors. A git checkout never updates its own code, and `update` updates only its
-parts: run `git pull` on `main` for the code.
+For contributors.
 
 1. Clone the repository. If you downloaded it as a ZIP file, unblock the files first, since
    Windows refuses to run downloaded scripts:
@@ -165,7 +186,8 @@ parts: run `git pull` on `main` for the code.
    Get-ChildItem -LiteralPath 'C:\path\to\local-ai-launcher' -Recurse -File | Unblock-File
    ```
 
-2. In a console window in the repository folder, run `.\local-ai.cmd install`.
+2. Open a console window or Windows Terminal in the repository folder, and run
+   `.\local-ai.cmd install` there. To update the launcher's code, run `git pull` on `main`.
 
 ## Where to run it
 
@@ -192,12 +214,12 @@ move it out of `%LOCALAPPDATA%\Packages`.
 
 | Command | What it does |
 |---|---|
-| `local-ai install` | Installs what is missing: the winget packages, the chat model, Open WebUI, and with their settings the file tools and ComfyUI with its checkpoint. It never changes an installed Open WebUI version; that is `update`'s job. |
-| `local-ai start [-NoBrowser]` | Runs `install` first when Ollama, the chat model or Open WebUI is not installed yet; a missing image or file part only turns that part off, with a warning. Starts ComfyUI, the image gate, the file tools and Open WebUI, then opens the browser unless `-NoBrowser` is given. It prints the web address and the endpoint for coding tools. |
+| `local-ai install` | Installs what is missing, as the settings ask. It never changes an installed Open WebUI version; that is `update`'s job. |
+| `local-ai start [-NoBrowser]` | Starts the services of [What it runs](#what-it-runs). Runs `install` first when Ollama, the chat model or Open WebUI is not installed yet; a missing image or file part only turns that part off, with a warning. Opens the browser unless `-NoBrowser` is given, and prints the web address and the endpoint for coding tools. |
 | `local-ai stop` | Stops what `start` started and unloads `local-chat`. Which Ollama app it quits: see [What it runs](#what-it-runs). |
 | `local-ai status [-Json]` | Reports what runs and what needs attention; see [What status checks](#what-status-checks). `-Json` prints one line of JSON and nothing else. |
-| `local-ai update [-Tools] [-Rollback]` | Updates the launcher and the parts; see [Updates and backups](#updates-and-backups). |
-| `local-ai uninstall [-RemoveData]` | Removes what `install` set up; see [Uninstall](#uninstall). |
+| `local-ai update [-Tools] [-Rollback]` | Brings a release install of the launcher to its latest release, and every part to its pin, after it shows the plan and you confirm. `-Tools` also upgrades the winget packages; `-Rollback` returns to the launcher version before. See [Updates and backups](#updates-and-backups). |
+| `local-ai uninstall [-RemoveData]` | Removes what `install` set up, after you confirm. `-RemoveData` also deletes the data folders. See [Uninstall](#uninstall). |
 | `local-ai shortcuts [-Remove]` | Creates or removes the Start menu shortcuts; see [Start menu shortcuts](#start-menu-shortcuts). |
 
 A switch that does not belong to the verb is an error.
@@ -211,21 +233,19 @@ run is active, it stops at once with exit code 1. `install`, `stop`, `update`, `
 | Code | Meaning |
 |---|---|
 | 0 | Done. For `status`: everything the settings turn on runs and is healthy. |
-| 1 | Failed. For `status`: Ollama or Open WebUI is down or not running. |
+| 1 | Failed. For `status`: Ollama or Open WebUI does not run or does not answer. |
 | 2 | Done, with warnings. For `status`: degraded. |
 
 By verb:
 
-- `install`: 2 when a step warned, or when the file tools or images (Git, ComfyUI or the
-  checkpoint) failed while chat works.
-  1 when Ollama, uv, the chat model or Open WebUI failed.
-- `start`: 2 with images or file tools off, or another warning. 1 when Open WebUI did not come
-  up.
+- `install`: 2 also when the file tools or images (Git, ComfyUI or the checkpoint) failed while
+  chat works. 1 when Ollama, uv, the chat model or Open WebUI failed.
+- `start`: 2 also with images or file tools off. 1 when Open WebUI did not come up.
 - `stop`: 1 when something could not be stopped, such as an Ollama app the launcher started.
-- `update`: 2 with a warning, when it could not check for a newer launcher, or when you
-  declined the plan. 1 when it failed, when not everything could be stopped, or when a newer
-  launcher failed a check.
+- `update`: 2 also when it could not check for a newer launcher, or when you declined the plan.
+  1 also when a newer launcher failed a check, or could not stop everything to take over.
 - `uninstall`: 0 also when you decline. 1 when something stays.
+- Every verb returns 1 on an error.
 
 `status` advice lines never change the exit code.
 
@@ -237,7 +257,8 @@ By verb:
 - **Start Local AI** runs `local-ai.cmd start`.
 - **Stop Local AI** runs `local-ai.cmd stop`.
 - **Status Local AI** runs `local-ai.cmd status`.
-- **Update Local AI** runs `local-ai.cmd update`.
+- **Update Local AI** runs `local-ai.cmd update`. It shows the plan and asks before it changes
+  anything.
 
 They use the Ollama app's icon when it is installed. `install` creates no shortcuts.
 `Shortcuts.Folder` sets another folder. `local-ai shortcuts -Remove` deletes the four
@@ -248,9 +269,9 @@ working after an update. For a git clone they point at the clone,
 so run `local-ai shortcuts` again after you move it, or after a `git pull` that adds a shortcut.
 
 `update` brings the shortcuts up to date, as `local-ai shortcuts` does, when it makes another
-launcher version active and the folder holds this install's **Start Local AI**. So an install
-whose shortcuts an earlier version created gets **Update Local AI** with its next update. When
-that fails, `update` warns, and `local-ai shortcuts` tries again. Shortcuts that point at a git
+launcher version active and the folder holds this install's **Start Local AI**. So an install whose
+shortcuts an earlier version created gets **Update Local AI** with its next update. When that fails,
+`update` warns and returns 2, and `local-ai shortcuts` tries again. Shortcuts that point at a git
 clone or another folder stay as they are.
 
 ## Settings
@@ -259,7 +280,8 @@ clone or another folder stay as they are.
 the same keys in `%LOCALAPPDATA%\local-ai\settings.psd1`. Do not edit the tracked file.
 
 - Tables merge key by key. Single values and lists replace the default.
-- An unknown key or a value of the wrong kind is an error. Then only `stop`, `status` and
+- An unknown key, a value of the wrong kind or a `settings.psd1` that does not load is an
+  error. Then only `stop`, `status` and
   `uninstall` run until you fix it.
 - `%VAR%` expands in every string. Paths that start with `config\` are relative to the
   repository.
@@ -280,38 +302,41 @@ Common keys:
 |---|---|---|
 | `Model.Alias` | `'local-chat'` | The model name Open WebUI and coding tools use. It stays when the weights change. |
 | `Model.Modelfile` | `'config\local-chat.Modelfile'` | Context length (32768), template and sampling. A copy at `%LOCALAPPDATA%\local-ai\local-chat.Modelfile` replaces it. |
-| `Model.SupersededAliases` | `@()` | Aliases of earlier chat models, never `Model.Alias` or `Model.Source`; see [The parts](#the-parts). |
-| `Ports.OpenWebUI`, `.ComfyUI`, `.Files`, `.ImageGate` | 8080, 8188, 8189, 8190 | Each from 1024 to 65535 and distinct. |
-| `Ollama.Url` | `''` | Empty: `OLLAMA_HOST`, else `http://127.0.0.1:11434`. A set value must name the server the `ollama` program uses, which follows only `OLLAMA_HOST` in the launcher's window, or its default address when that is unset; otherwise `install`, `start` and `update` stop with exit code 1. |
-| `Images.Enabled` | `$true` | `$false` skips ComfyUI; see [Images](#images). |
-| `Images.UnloadChat` | `$true` | Send images through the image gate; see [The image gate](#the-image-gate). |
+| `Model.SupersededAliases` | `@()` | Aliases of earlier chat models. `status` lists those Ollama still holds, and `update` offers to remove each one. Never `Model.Alias` or `Model.Source`. |
+| `Ports.OpenWebUI`, `.ComfyUI`, `.Files`, `.ImageGate` | 8080, 8188, 8189, 8190 | Loopback ports, each from 1024 to 65535 and distinct. |
+| `Ollama.Url` | `''` | Empty: `OLLAMA_HOST`, else `http://127.0.0.1:11434`, the `ollama` program's default. A set value must name the server the `ollama` program uses, which follows only `OLLAMA_HOST` in the launcher's window, or that default when it is unset; otherwise `install`, `start` and `update` stop with exit code 1. |
+| `Images.Enabled` | `$true` | `$false` skips ComfyUI and turns Open WebUI's image button off; see [Images](#images). |
+| `Images.UnloadChat` | `$true` | Send images through the image gate, which unloads `local-chat` first; see [The image gate](#the-image-gate). |
 | `Files.Root` | `''` | The folder for the file tools; empty turns them off. See [File tools](#file-tools). |
 | `OpenWebUI.Env` | a table | Open WebUI's environment for every start; see below. |
-| `OpenWebUI.InheritEnvironment` | `@()` | More variable names Open WebUI inherits; see [Environment of the other services](SECURITY.md#environment-of-the-other-services). |
-| `OpenWebUI.DataDir` | `'%LOCALAPPDATA%\open-webui'` | Open WebUI's data folder; see [Where data lives](#where-data-lives). |
-| `OpenWebUI.ExcludeNewer`, `HfCli.ExcludeNewer` | a UTC time | Open WebUI's and the `hf` CLI's dependencies install as they stood at this time, as mcpo's and ComfyUI's do. uv then finds no release newer than this time, the pinned one included, so when you raise `OpenWebUI.Version` or `HfCli.Version`, move this time past that release too, or empty it, which lifts the limit. A change makes `update` reinstall Open WebUI, after a backup. |
+| `OpenWebUI.InheritEnvironment` | `@()` | More variable names that Open WebUI inherits from the window that runs `start`, such as `HTTPS_PROXY`; see [Environment of the other services](SECURITY.md#environment-of-the-other-services). |
+| `OpenWebUI.DataDir` | `'%LOCALAPPDATA%\open-webui'` | Open WebUI's data folder. |
+| `OpenWebUI.ExcludeNewer`, `HfCli.ExcludeNewer` | a UTC time | Open WebUI's and the `hf` CLI's dependencies install as they stood at this time, as mcpo's and ComfyUI's do. uv then finds no release newer than this time, the pinned one included, so when you raise `OpenWebUI.Version` or `HfCli.Version`, move this time past that release too, or empty it to lift the limit. A change makes `update` reinstall Open WebUI, after a backup. |
 | `ComfyUI.Dir` | `'%USERPROFILE%\ComfyUI'` | The ComfyUI checkout, at most 133 characters. |
-| `ComfyUI.InheritEnvironment` | `@()` | More variable names ComfyUI inherits; see [Environment of the other services](SECURITY.md#environment-of-the-other-services). |
-| `Update.KeepBackups` | 3 | See [The parts](#the-parts). |
-| `Launcher.CheckForUpdates` | `$true` | See [The launcher](#the-launcher). |
-| `Launcher.KeepVersions` | 2 | From 2 to 5; see [The launcher](#the-launcher). |
-| `Launcher.RequireImmutable` | `$true` | See [The launcher](#the-launcher). |
-| `Launcher.Repo` | `'Ochsyp/local-ai-launcher'` | See [The launcher](#the-launcher). |
+| `ComfyUI.InheritEnvironment` | `@()` | More variable names that ComfyUI, not the image gate, inherits from the window that runs `start`; see [Environment of the other services](SECURITY.md#environment-of-the-other-services). |
+| `Update.KeepBackups` | 3 | How many of its own Open WebUI backups `update` keeps; see [The parts](#the-parts). |
+| `Launcher.CheckForUpdates` | `$true` | For a release install, `start` checks for a newer launcher release; see [The launcher](#the-launcher). |
+| `Launcher.KeepVersions` | 2 | How many launcher versions `update` keeps, from 2 to 5; 2 keeps three, since it never deletes the new, the active or the previous one. See [The launcher](#the-launcher). |
+| `Launcher.RequireImmutable` | `$true` | Install only immutable releases, whose files and tag cannot change; see [The launcher](#the-launcher). |
+| `Launcher.Repo` | `'Ochsyp/local-ai-launcher'` | The GitHub repository whose releases `update` installs. Another one runs whatever its owner publishes; see [Launcher updates](SECURITY.md#launcher-updates). |
 
 `OpenWebUI.Env` accepts any key, and an empty value removes the variable, except `NO_PROXY` and
 `DEFAULT_MODEL_METADATA`, which the launcher merges with its own values. Open WebUI runs with
-`ENABLE_PERSISTENT_CONFIG` set to `False`. So `OpenWebUI.Env` wins over the database, and changes
-in *Admin Settings* revert at the next start. Put any lasting Open WebUI setting in
-`OpenWebUI.Env`. The launcher sets some variables itself, such as `DATA_DIR`, `OLLAMA_BASE_URL`,
+`ENABLE_PERSISTENT_CONFIG` set to `False`, so `OpenWebUI.Env` wins over the database: a change
+in *Admin Settings* reverts at the next start, and a lasting setting goes in `OpenWebUI.Env`. The
+launcher sets some variables itself, such as `DATA_DIR`, `OLLAMA_BASE_URL`,
 the image keys and `TOOL_SERVER_CONNECTIONS`. It ignores those in `OpenWebUI.Env` with a warning.
 
 Open WebUI reads its environment only when it starts, so run `stop` and then `start` after a
-change.
+change. A setting in your Windows user variables reaches Open WebUI only through `OpenWebUI.Env`,
+or through `OpenWebUI.InheritEnvironment`, which passes the window's value on;
+[Environment of the other services](SECURITY.md#environment-of-the-other-services) shows it for a
+proxy.
 
 ## Signing in
 
 Open WebUI runs with `WEBUI_AUTH` set to `True` and `ENABLE_SIGNUP` set to `False`. On a fresh
-data folder, the pinned Open WebUI still lets the first account sign up, and that account becomes
+data folder, Open WebUI 0.12.4 still lets the first account sign up, and that account becomes
 the admin. After that, sign-up is closed. A data folder that already holds accounts keeps them.
 For Open WebUI's other safety settings, see [Open WebUI](SECURITY.md#open-webui).
 
@@ -328,7 +353,7 @@ SHA-256. Open WebUI's image button then renders 1024x1024 images in 6 steps thro
 - `install` keeps a `.venv` that it finds in place, such as one the earlier scripts made. Such
   a venv may run on the Microsoft Store Python, whose launches can fail or hang until Windows
   restarts. ComfyUI and the image gate then fail with it. `status` and `start` warn about such a
-  venv; [The parts](#the-parts) gives the fix.
+  venv, and `local-ai update` makes it anew (see [The parts](#the-parts)).
 - Images are on only for a `start` that launches ComfyUI. Otherwise the image button is off.
 - Image editing is off, because no editing workflow is set up.
 - The workflow ends in a preview node, which ComfyUI keeps only in its temp folder until its
@@ -336,9 +361,10 @@ SHA-256. Open WebUI's image button then renders 1024x1024 images in 6 steps thro
 
 ### The image gate
 
-An image is slow while `local-chat` holds the GPU's memory. With `Images.UnloadChat`, and Ollama
-on a loopback address, Open WebUI sends images to the image gate instead of to ComfyUI.
-Otherwise it talks to ComfyUI directly and no gate runs. Before each image, the gate unloads
+An image is slow while `local-chat` holds the GPU's memory. When ComfyUI runs, with
+`Images.UnloadChat` and Ollama on a loopback address, Open WebUI sends images to the image gate
+instead of to ComfyUI. With `Images.UnloadChat = $false`, or with Ollama beyond loopback, Open
+WebUI talks to ComfyUI directly and no gate runs. Before each image, the gate unloads
 `local-chat` from Ollama and waits until Ollama no longer lists it. Then it forwards the image to
 ComfyUI.
 
@@ -390,7 +416,8 @@ The settings check already refuses a `Files.Root` that is not a full path on a d
 - is a drive root, or is not an existing folder;
 - is `%USERPROFILE%` or a folder above it;
 - is a link (a junction or symbolic link), or has one on its path;
-- has a name on its path that the files server refuses (see the limits below);
+- has a name on its path that the files server refuses: a Windows device name, such as `aux` or
+  `con.txt`, or a name ending in a dot or a space;
 - lies in or around `%LOCALAPPDATA%\local-ai`, this repository, uv's tool folder,
   `OpenWebUI.DataDir` or `ComfyUI.Dir`;
 - holds a file or folder whose name matches `Files.DenyPatterns`, such as `.env`, `*.key`,
@@ -399,15 +426,16 @@ The settings check already refuses a `Files.Root` that is not a full path on a d
 - holds a folder this account cannot list, a file it cannot open to count its names, or more
   than 100000 entries.
 
-The check does not follow links inside the folder; the files server refuses those that lead
-outside it. Files added while mcpo runs are not checked.
+The check does not follow links inside the folder; the files server refuses those that lead outside
+it. Files added while mcpo runs are not checked. `status` shows the result under **File tools
+folder** (see [What status checks](#what-status-checks)).
 
 `start` restarts a running mcpo, and says so, when its settings changed, such as `Files.Root`,
 or when `install` replaced the files server. The change then applies in that start. A file-tool
 call running at that moment fails; ask again.
 
 Open WebUI keeps running through that restart and still holds the old address or key; after a
-new `Ports.Files` or `files.key`, restart it as [Settings](#settings) says.
+new `Ports.Files` or `files.key`, run `local-ai stop`, then `local-ai start`.
 
 Know these limits:
 
@@ -426,10 +454,10 @@ Know these limits:
   the folders it could not read. A plain name among its exclude patterns, such as `node_modules`,
   leaves out that folder at any depth.
 - The mcpo API key lives in `files.key` (see [Where data lives](#where-data-lives)), which only
-  your account may open. mcpo takes the key only on its command line, so other programs that run
-  as the same user can read it there, as they can in Open WebUI's `TOOL_SERVER_CONNECTIONS`. Open
-  WebUI gets `NO_PROXY` with `127.0.0.1`, `localhost` and `::1` added, so no proxy sees the key or
-  the files the tools read.
+  your account may open. mcpo 0.0.20 takes the key only on its command line, so other programs
+  that run as the same user can read it there, as they can in Open WebUI's
+  `TOOL_SERVER_CONNECTIONS`. Open WebUI gets `NO_PROXY` with `127.0.0.1`, `localhost` and `::1`
+  added, so no proxy sees the key or the files the tools read.
 
 ## The model list and tools in chats
 
@@ -472,7 +500,9 @@ release is newer than the version that runs, `update`:
    with `Launcher: vOLD -> vNEW (<repository>, sha256:<digest>)`, then lists the parts against
    the new version's pins.
 
-On yes, it stops what runs, points `current` at the new version, then updates the parts. When
+On yes, it stops what runs, points `current` at the new version, brings the Start menu shortcuts
+up to date when there are any (see [Start menu shortcuts](#start-menu-shortcuts)), then updates
+the parts. When
 only the launcher changes, it points `current` at once, and what runs keeps running until the
 next start.
 
@@ -495,8 +525,12 @@ parts as every `update` does: Ollama must answer, and a ComfyUI that goes back t
 needs the network for that check. Its plan starts with `Launcher: vNEW -> vOLD` and asks once.
 Only its yes points `current` back and brings the parts back to that version's pins.
 
-The launcher stays as it is, and `update -Rollback` can run again, in the cases above, and when
-that version does not accept your `settings.psd1` or a part cannot be checked.
+The launcher stays as it is, and `update -Rollback` can run again, in these cases:
+
+- you answer no;
+- that version does not accept your `settings.psd1`;
+- a part cannot be checked;
+- not everything can be stopped.
 
 After a rollback, Open WebUI may meet data that the newer version has already migrated. Its
 backups (see [The parts](#the-parts)) are the fallback.
@@ -509,22 +543,24 @@ changes the exit code.
 `Launcher.CheckForUpdates = $false` turns that check off.
 
 When `start` printed the line and ends with exit code 0, it waits for a key before it returns.
-It waits only in a console window that reads the keyboard and shows the output, so never when a
-program runs it or reads what it prints. Nor does it wait when the `powershell.exe`
-that runs `src\local-ai.ps1` has `-NonInteractive`, but `local-ai.cmd` starts its PowerShell
-without it. So a scheduled task that runs `local-ai start` where nobody can press a key should
-redirect its input, as `cmd /c "local-ai start < NUL"` does.
+It waits only in a console window that
+reads the keyboard and shows the output. It never waits when its input or output is redirected,
+as when a program runs it or reads what it prints. Nor does it wait when the `powershell.exe` that
+runs `src\local-ai.ps1` has `-NonInteractive`, but `local-ai.cmd` starts its PowerShell without
+it. So a scheduled task that runs `local-ai start` where nobody can press a key should redirect
+its input, as `cmd /c "local-ai start < NUL"` does.
 
-A release zip
-that you extracted by hand does not update itself; `install.ps1` sets up a release install
-that does.
+A git checkout never updates its own code: `update` says so and goes on with the parts. Update it
+with git, as [Install from a git clone](#install-from-a-git-clone) says, or install a release. A
+release zip that you extracted by hand does not update itself either; `install.ps1` sets up a
+release install that does.
 
 ### The parts
 
 `local-ai update` compares what is installed with the pins in the [Settings](#settings). When
-something differs, it shows the plan and asks. Then it:
+something differs and you answer yes to its plan, it:
 
-1. stops the stack;
+1. stops the stack, but not Ollama, which it still needs;
 2. backs up Open WebUI's data to `%LOCALAPPDATA%\local-ai\backups` before it changes Open
    WebUI: `webui.db` with its `-wal` and `-shm` files, `.webui_secret_key`, `uploads`,
    `vector_db` and the old package versions;
@@ -541,9 +577,9 @@ something differs, it shows the plan and asks. Then it:
 When everything already matches its pin, `update` changes nothing else but still makes that
 offer.
 
-`update` leaves Ollama as it found it. An Ollama that answered at its start keeps running. When
-Ollama did not answer at its start, `update` quits the Ollama app it started when it ends, also
-when it ends early, unless the stack runs then.
+An Ollama that answered when `update` began keeps running. When Ollama did not answer then,
+`update` quits the Ollama app it started when it ends, also when it ends early, unless the stack
+runs then.
 
 `update` makes ComfyUI's `.venv` anew when it runs on the Microsoft Store Python. It moves it
 aside to `<ComfyUI.Dir>.local-ai-old-venv`, creates a new one on a uv-managed Python and installs
@@ -575,36 +611,39 @@ stops the stack and removes:
 - the working folders of the image gate and mcpo in `%LOCALAPPDATA%\local-ai`;
 - what an interrupted install left beside ComfyUI: `<ComfyUI.Dir>.local-ai-clone` and
   `models\.local-ai-download`;
-- the Ollama model `local-chat`. The weights of `Model.Source` stay in Ollama.
+- the Ollama model `local-chat`.
 
-Last it quits the Ollama app when the launcher started it. It keeps Ollama, uv,
-Git, Node.js and every other Ollama model. It prints the `winget uninstall` commands for Ollama,
-uv and Git, and for Node.js only when `install` put it in. Your data stays as well.
+Last it quits the Ollama app when the launcher started it, as `stop` does. It keeps Ollama, uv,
+Git, Node.js and every other Ollama model, the weights of `Model.Source` included. It prints the
+`winget uninstall` commands for Ollama, uv and Git, and for Node.js only when `install` put it
+in. Your data stays as well.
 
-For a release install, it then removes the launcher's folder from your user Path. That folder
-goes once the window has closed: a hidden process waits for the
-window, then deletes that folder and nothing else. It keeps the folder when `install.ps1` set it
-up again in the meantime. After 15 minutes it gives up, and
+For a release install, it then removes the launcher's folder from your user Path. A hidden
+process waits for the window to close, then deletes that folder and nothing else. It keeps the
+folder when `install.ps1` set it up again in the meantime. After 15 minutes it gives up, and
 `%TEMP%\local-ai-uninstall-cleanup.log` says why; then delete the folder by hand.
 
 When an earlier step failed, uninstall keeps the launcher, so that you can run it again.
 
 `local-ai uninstall -RemoveData` also deletes, after you type `delete`:
 
-- Open WebUI's data folder, with every account and chat;
+- Open WebUI's data folder: accounts, chats, uploads, knowledge and its secret key;
 - the ComfyUI checkout, with its models and output, only when `install` cloned it;
-- `%LOCALAPPDATA%\local-ai`, with what [Where data lives](#where-data-lives) lists for it. When
-  uninstall keeps an Ollama app the launcher started running, it says so: once `state.json` is
-  gone, quit that app as [What it runs](#what-it-runs) says.
+- `%LOCALAPPDATA%\local-ai`: `settings.psd1`, the state files, the logs and Open WebUI's
+  backups. When uninstall keeps an Ollama app the launcher started running, as `stop` would,
+  it says so: once `state.json` is gone, quit that app from its tray icon.
 
-It never deletes `Files.Root`, `OLLAMA_MODELS`, your profile or other system folders.
+It never deletes `Files.Root`, `OLLAMA_MODELS`, a ComfyUI checkout that `install` did not
+clone, your profile or other system folders, or the launcher's own folder unless it is a release
+install in `%LOCALAPPDATA%\Programs\local-ai-launcher`.
 
 ## What status checks
 
 `status` reads only. It never starts the Ollama app. Its sections are:
 
-- **Launcher**: the version that `VERSION` names, the repository and state folder, another run
-  in progress, settings that do not load, and packaged-app redirection. It also says whether the
+- **Launcher**: the version that `VERSION` names, shown as `Launcher X.Y.Z`, the repository and
+  state folder, another run in progress, settings that do not load, and packaged-app
+  redirection. It also says whether the
   launcher is a release install, a git checkout or another folder. For a release install it
   shows:
   - its folder and the version that `current` names;
@@ -625,7 +664,8 @@ It never deletes `Files.Root`, `OLLAMA_MODELS`, your profile or other system fol
 - **GPU and Ollama environment**: what `nvidia-smi` reports, and `OLLAMA_KV_CACHE_TYPE`.
 - **File tools folder**: whether `start` would serve `Files.Root`, and why not.
 - **Pins**: what `install-stamp.json` records against the pins. A difference names
-  `local-ai update`; a missing part names `local-ai install`.
+  `local-ai update`; a missing part names `local-ai install`. A ComfyUI venv on the Microsoft
+  Store Python counts as a difference.
 - **Doctor checks**: the PowerShell version, Group Policy execution policies, launcher files
   that carry the download mark (`Zone.Identifier`), and the page file.
 - **Logs**: the log files, the last error of the newest launcher run, and partial downloads
@@ -668,11 +708,12 @@ Nothing is written inside this repository, or inside the folder of a release ver
 |---|---|
 | A release install: `local-ai.cmd`, `current` and the versions in `versions` | `%LOCALAPPDATA%\Programs\local-ai-launcher` |
 | Launcher settings, `state.json`, `install-stamp.json`, logs, backups, `files.key`, the files server | `%LOCALAPPDATA%\local-ai` |
-| Open WebUI's database, uploads and secret key | `OpenWebUI.DataDir` |
+| Open WebUI's database, uploads and secret key | `%LOCALAPPDATA%\open-webui` (`OpenWebUI.DataDir`) |
 | Open WebUI and mcpo | uv's tool folder (`uv tool dir`) |
 | Open WebUI's embedding model, downloaded at its first start | `%USERPROFILE%\.cache\huggingface` |
-| ComfyUI, its `.venv` and the checkpoint | `ComfyUI.Dir` |
+| ComfyUI, its `.venv` and the checkpoint | `%USERPROFILE%\ComfyUI` (`ComfyUI.Dir`) |
 | The chat model | Ollama's store (`OLLAMA_MODELS`, else `%USERPROFILE%\.ollama\models`) |
+| Start menu shortcuts | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI` |
 
 ## Releases
 
@@ -681,32 +722,34 @@ files:
 
 - `local-ai-launcher-X.Y.Z.zip`: the folder `local-ai-launcher-X.Y.Z` with `local-ai.cmd`, `src`,
   `config`, `VERSION`, this README, the CHANGELOG, LICENSE and SECURITY.md, and the manifest
-  `local-ai-release.json`. The tests, CI and the other development files stay in the repository.
-- `install.ps1`, which installs a release; see [Install from a release](#install-from-a-release).
+  `local-ai-release.json`, which lists the SHA-256 of every other file. The tests, CI and the
+  other development files stay in the repository.
+- `install.ps1`: the zip's `src\install.ps1`, which installs a release; see
+  [Install from a release](#install-from-a-release).
 - `SHA256SUMS`: the SHA-256 of the zip and of `install.ps1`.
 
 GitHub Actions builds them from the commit that the tag `vX.Y.Z` names, and signs a build
 provenance attestation for each of them. A published release is immutable: its files and its tag
 cannot change.
 
-To check a download, the zip or `install.ps1`, compare its SHA-256 with its line in `SHA256SUMS`:
+To check a download, compare its SHA-256 with the line in `SHA256SUMS`:
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 .\<file>).Hash.ToLowerInvariant()
+(Get-FileHash -Algorithm SHA256 .\local-ai-launcher-X.Y.Z.zip).Hash.ToLowerInvariant()
 Get-Content .\SHA256SUMS
 ```
 
-The GitHub CLI also checks where a file came from, and that the release is the one GitHub
+The GitHub CLI also checks where the zip came from, and that the release is the one GitHub
 attested:
 
 ```text
-gh attestation verify <file> --repo Ochsyp/local-ai-launcher --signer-workflow Ochsyp/local-ai-launcher/.github/workflows/release.yml --source-ref refs/heads/main --deny-self-hosted-runners
+gh attestation verify local-ai-launcher-X.Y.Z.zip --repo Ochsyp/local-ai-launcher --signer-workflow Ochsyp/local-ai-launcher/.github/workflows/release.yml --source-ref refs/heads/main --deny-self-hosted-runners
 gh release verify vX.Y.Z --repo Ochsyp/local-ai-launcher
-gh release verify-asset vX.Y.Z <file> --repo Ochsyp/local-ai-launcher
+gh release verify-asset vX.Y.Z local-ai-launcher-X.Y.Z.zip --repo Ochsyp/local-ai-launcher
 ```
 
-[CONTRIBUTING.md](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md#releasing)
-describes how a release is made.
+[CONTRIBUTING.md](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md), which
+the zip leaves out, describes how a release is made and what each one holds.
 
 ## Security notes
 
@@ -720,38 +763,40 @@ a change is made and checked; [CHANGELOG.md](CHANGELOG.md) lists the changes.
 ## Repository layout
 
 ```text
-local-ai.cmd                        entry point; runs src\local-ai.ps1
+local-ai.cmd                        entry point; runs src\local-ai.ps1 with Windows PowerShell 5.1
 src\local-ai.ps1                    parses the verb and switches, then calls Invoke-LocalAI
 src\LocalAI.psm1                    the launcher: settings, install, start, stop, status, update, uninstall, shortcuts
-src\install.ps1                     installs a release
+src\install.ps1                     installs a release; holds a copy of the module's release functions
 src\image_gate.py                   the image gate in front of ComfyUI
-config\defaults.psd1                the defaults; see Settings
+config\defaults.psd1                every default setting and version pin
 config\local-chat.Modelfile         builds the local-chat alias in Ollama
 config\comfyui\                     the image workflow, its node mapping for Open WebUI, and the torch pins
 config\files-server\                package.json and lockfile of the files server
-tests\                              the tests; CONTRIBUTING.md, Checks, says how they run
+tests\LocalAI.<Area>.Tests.ps1      Pester tests for the module and install.ps1, one file per area
+tests\LocalAI.TestSetup.ps1         the setup and helpers those tests share
 tests\Config.Tests.ps1              Pester checks on the tracked configuration
 tests\Release.Tests.ps1             Pester tests for the release scripts and the export-ignore rules
 tests\FilesServerLive.Tests.ps1     Pester tests for the live check of the files server
 tests\test_image_gate.py            unittest tests for the image gate
+tests\run-checks.ps1                runs PSScriptAnalyzer and the Pester tests
+tests\requirements.txt              Python packages the image gate tests need, pinned with hashes
 tests\requirements-live.txt         the uv that only the live check uses, pinned with hashes
-ci\                                 the CI stages and the release build
+ci\lint.ps1, ci\test.ps1            the CI stages lint and test: run-checks.ps1, the image gate tests,
+                                    and on CI the live check of the files server
+ci\files-server-live.ps1            the live check: installs the pinned mcpo and files server and checks them
+ci\release-build.ps1                the release build that the standard's release.yml runs
 PSScriptAnalyzerSettings.psd1       PSScriptAnalyzer rules
-.githooks\                          the standard's hooks
+.githooks\                          the standard's hooks: no commit or push to main, no private data
 .github\standard.conf               this repository's settings for the repository standard
-.github\standard\                   the standard's tools and tests
-.github\                            Dependabot and the pull request template
+.github\standard\                   the standard's tools and tests; MANIFEST lists every copy
+.github\                            CI, secret scan, Dependabot and the pull request template
 .github\workflows\                  the standard's workflows: ci, release, image and secret-scan
-.github\scripts\                    the release build's module
+.github\workflows\release.yml       the standard's release workflow: builds, drafts and checks releases
+.github\scripts\                    the zip build behind ci\release-build.ps1
 .editorconfig, .gitattributes       editor settings and line endings
 .shellcheckrc                       ShellCheck settings for the standard's shell scripts
 .gitignore                          keeps secrets, weights and logs out of git
 VERSION                             the launcher's version, X.Y.Z
-README.md                           this file
-SECURITY.md                         security policy
-CHANGELOG.md                        changes
-CONTRIBUTING.md                     how changes reach main
-LICENSE                             the licence
 ```
 
 ## Third-party software

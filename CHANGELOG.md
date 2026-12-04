@@ -12,9 +12,9 @@ All notable changes to this project are listed here. The format follows
 - The README and SECURITY.md explain each topic once and link to each other. SECURITY.md holds
   what the stack trusts and protects, the README how to use it, and CONTRIBUTING.md how to check
   a change; the README's *Security notes* and *Development* became short pointers.
-- A second pass says each fact once inside each document too, CONTRIBUTING.md included. The
-  README's *What can go wrong* links each symptom to its section, the settings table points to
-  the sections that explain a setting, and the PowerShell 7 advice moved to *Where to run it*.
+- A second pass says each fact once inside the README and SECURITY.md. The README's *What can go
+  wrong* links each symptom to its section, the settings table points to the sections that explain
+  a setting, and the PowerShell 7 advice moved to *Where to run it*.
 
 ## [1.2.1] - 2026-11-28
 
