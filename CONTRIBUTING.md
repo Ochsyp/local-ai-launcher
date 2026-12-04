@@ -233,11 +233,11 @@ one of them is a MAJOR change. An added asset is a MINOR change, since `update` 
   ```
 
 - The asset `install.ps1` is the zip's `local-ai-launcher-X.Y.Z/src/install.ps1`, byte for byte,
-  with CRLF line ends, which the `verify` job checks. It runs as a file
-  and through `irm <address> | iex`, so it never calls `exit` and never reads its own path. It holds
-  a copy of the lines from `# BEGIN LAUNCHER RELEASE FUNCTIONS` to
-  `# END LAUNCHER RELEASE FUNCTIONS` of `src\LocalAI.psm1`, which `tests\LocalAI.Launcher.Tests.ps1`
-  compares, so it checks and stages a release as `update` does.
+  with CRLF line ends, which the `verify` job checks. It runs as a file and through
+  `irm <address> | iex`, so it never calls `exit` and never reads its own path. It holds a copy of
+  the lines from `# BEGIN LAUNCHER RELEASE FUNCTIONS` to `# END LAUNCHER RELEASE FUNCTIONS` of
+  `src\LocalAI.psm1`, which `tests\LocalAI.Launcher.Tests.ps1` compares, so it checks and stages a
+  release as `update` does.
 - The asset `SHA256SUMS` holds one line per other asset: the SHA-256 in lowercase hex, two
   spaces and the file name, then a line feed, in ASCII.
 - A build provenance attestation covers each asset: the zip, `install.ps1` and `SHA256SUMS`.

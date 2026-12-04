@@ -76,10 +76,11 @@ launcher sets for it:
 
 Proxy variables, such as `HTTPS_PROXY`, are not on the lists, since a proxy address can hold a
 user name and password, and neither are CA-bundle variables such as `SSL_CERT_FILE`. Add them
-to one of the two settings when a service needs them: `OpenWebUI.InheritEnvironment =
-@('HTTPS_PROXY')` passes the window's proxy on to Open WebUI and keeps the address out of
-`settings.psd1`. A listed variable reaches the service with its value, which Open WebUI and the
-tools and functions inside it can read, so prefer a proxy that needs no password in its address.
+to one of the two settings when a service needs them. For a proxy,
+`OpenWebUI.InheritEnvironment = @('HTTPS_PROXY')` passes the window's value on to Open WebUI and
+keeps the address out of `settings.psd1`. A listed variable reaches the service with its value,
+which Open WebUI and the tools and functions inside it can read, so prefer a proxy that needs no
+password in its address.
 
 No service inherits a variable whose name ends in `_TOKEN` or `_API_KEY`, or `PYTHONHOME`,
 `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONUSERBASE`, `NODE_OPTIONS` or `NODE_PATH`, unless the launcher

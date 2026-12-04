@@ -59,10 +59,9 @@ and the one it starts again when `update -Tools` upgrades an app the launcher st
 
 To point `Ollama.Url` at another server, set `OLLAMA_HOST` to the same server too, since the
 `ollama` program reads only that (see [Settings](#settings)). Then run `local-ai stop` in a new
-window before `start` or `update`. Until then `status` names the app
-the launcher recorded for the old server, and `stop` quits it. When `start` runs, also the start
-that `update` runs for its check, the launcher forgets that app. The app then keeps running until
-you quit it from its tray icon.
+window before `start` or `update`. Until then `status` names the app the launcher recorded for the
+old server, and `stop` quits it. When `start` runs, also the start that `update` runs for its check,
+the launcher forgets that app. The app then keeps running until you quit it from its tray icon.
 
 ## Requirements
 
@@ -88,8 +87,7 @@ you quit it from its tray icon.
 uv then installs Open WebUI and mcpo as uv tools, and the Pythons they need.
 
 Git comes last, at the image step, after the chat model, Open WebUI and the file tools. When its
-install fails,
-chat still works: `install` warns that images are not set up.
+install fails, chat still works: `install` warns that images are not set up.
 
 ## Quick start
 
@@ -153,9 +151,9 @@ file `current`, which names the active version. `install.ps1` reads no settings,
 - `-Shortcuts` runs `local-ai shortcuts`.
 
 It refuses a draft, a prerelease, a release that is not immutable and any failed check, and then
-changes nothing. It also refuses while another version is installed and whole,
-because `local-ai update` moves between versions. To set up the active version anew, for example
-after `local-ai.cmd` was deleted, run it again with `-Tag` and that version.
+changes nothing. It also refuses while another version is installed and whole, because
+`local-ai update` moves between versions. To set up the active version anew, for example after
+`local-ai.cmd` was deleted, run it again with `-Tag` and that version.
 
 `install.ps1` also runs straight from the release, in one line:
 
@@ -280,9 +278,8 @@ clone or another folder stay as they are.
 the same keys in `%LOCALAPPDATA%\local-ai\settings.psd1`. Do not edit the tracked file.
 
 - Tables merge key by key. Single values and lists replace the default.
-- An unknown key, a value of the wrong kind or a `settings.psd1` that does not load is an
-  error. Then only `stop`, `status` and
-  `uninstall` run until you fix it.
+- An unknown key, a value of the wrong kind or a `settings.psd1` that does not load is an error.
+  Then only `stop`, `status` and `uninstall` run until you fix it.
 - `%VAR%` expands in every string. Paths that start with `config\` are relative to the
   repository.
 
@@ -322,10 +319,10 @@ Common keys:
 
 `OpenWebUI.Env` accepts any key, and an empty value removes the variable, except `NO_PROXY` and
 `DEFAULT_MODEL_METADATA`, which the launcher merges with its own values. Open WebUI runs with
-`ENABLE_PERSISTENT_CONFIG` set to `False`, so `OpenWebUI.Env` wins over the database: a change
-in *Admin Settings* reverts at the next start, and a lasting setting goes in `OpenWebUI.Env`. The
-launcher sets some variables itself, such as `DATA_DIR`, `OLLAMA_BASE_URL`,
-the image keys and `TOOL_SERVER_CONNECTIONS`. It ignores those in `OpenWebUI.Env` with a warning.
+`ENABLE_PERSISTENT_CONFIG` set to `False`, so `OpenWebUI.Env` wins over the database: a change in
+*Admin Settings* reverts at the next start, and a lasting setting goes in `OpenWebUI.Env`. The
+launcher sets some variables itself, such as `DATA_DIR`, `OLLAMA_BASE_URL`, the image keys and
+`TOOL_SERVER_CONNECTIONS`. It ignores those in `OpenWebUI.Env` with a warning.
 
 Open WebUI reads its environment only when it starts, so run `stop` and then `start` after a
 change. A setting in your Windows user variables reaches Open WebUI only through `OpenWebUI.Env`,
@@ -500,11 +497,10 @@ release is newer than the version that runs, `update`:
    with `Launcher: vOLD -> vNEW (<repository>, sha256:<digest>)`, then lists the parts against
    the new version's pins.
 
-On yes, it stops what runs, points `current` at the new version, brings the Start menu shortcuts
-up to date when there are any (see [Start menu shortcuts](#start-menu-shortcuts)), then updates
-the parts. When
-only the launcher changes, it points `current` at once, and what runs keeps running until the
-next start.
+On yes, it stops what runs, points `current` at the new version, brings the Start menu shortcuts up
+to date when there are any (see [Start menu shortcuts](#start-menu-shortcuts)), then updates the
+parts. When only the launcher changes, it points `current` at once, and what runs keeps running
+until the next start.
 
 On no, nothing changes, and the new version waits in `versions` for the next run. When not
 everything can be stopped, nothing changes either. [Exit codes](#exit-codes) gives the codes.
@@ -542,13 +538,12 @@ Local AI**; later starts in that interval print nothing. The check installs noth
 changes the exit code.
 `Launcher.CheckForUpdates = $false` turns that check off.
 
-When `start` printed the line and ends with exit code 0, it waits for a key before it returns.
-It waits only in a console window that
-reads the keyboard and shows the output. It never waits when its input or output is redirected,
-as when a program runs it or reads what it prints. Nor does it wait when the `powershell.exe` that
-runs `src\local-ai.ps1` has `-NonInteractive`, but `local-ai.cmd` starts its PowerShell without
-it. So a scheduled task that runs `local-ai start` where nobody can press a key should redirect
-its input, as `cmd /c "local-ai start < NUL"` does.
+When `start` printed the line and ends with exit code 0, it waits for a key before it returns. It
+waits only in a console window that reads the keyboard and shows the output. It never waits when its
+input or output is redirected, as when a program runs it or reads what it prints. Nor does it wait
+when the `powershell.exe` that runs `src\local-ai.ps1` has `-NonInteractive`, but `local-ai.cmd`
+starts its PowerShell without it. So a scheduled task that runs `local-ai start` where nobody can
+press a key should redirect its input, as `cmd /c "local-ai start < NUL"` does.
 
 A git checkout never updates its own code: `update` says so and goes on with the parts. Update it
 with git, as [Install from a git clone](#install-from-a-git-clone) says, or install a release. A
