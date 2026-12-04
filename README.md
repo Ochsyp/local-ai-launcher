@@ -282,7 +282,7 @@ Common keys:
 | `Model.Modelfile` | `'config\local-chat.Modelfile'` | Context length (32768), template and sampling. A copy at `%LOCALAPPDATA%\local-ai\local-chat.Modelfile` replaces it. |
 | `Model.SupersededAliases` | `@()` | Aliases of earlier chat models, never `Model.Alias` or `Model.Source`; see [The parts](#the-parts). |
 | `Ports.OpenWebUI`, `.ComfyUI`, `.Files`, `.ImageGate` | 8080, 8188, 8189, 8190 | Each from 1024 to 65535 and distinct. |
-| `Ollama.Url` | `''` | Empty: `OLLAMA_HOST`, else `http://127.0.0.1:11434`. A set value must name the server the `ollama` program uses, which follows only `OLLAMA_HOST` in the launcher's window; otherwise `install`, `start` and `update` stop with exit code 1. |
+| `Ollama.Url` | `''` | Empty: `OLLAMA_HOST`, else `http://127.0.0.1:11434`. A set value must name the server the `ollama` program uses, which follows only `OLLAMA_HOST` in the launcher's window, or its default address when that is unset; otherwise `install`, `start` and `update` stop with exit code 1. |
 | `Images.Enabled` | `$true` | `$false` skips ComfyUI; see [Images](#images). |
 | `Images.UnloadChat` | `$true` | Send images through the image gate; see [The image gate](#the-image-gate). |
 | `Files.Root` | `''` | The folder for the file tools; empty turns them off. See [File tools](#file-tools). |
