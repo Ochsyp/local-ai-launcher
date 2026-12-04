@@ -158,10 +158,12 @@ check before they install a release. That trust rests on these points:
 
 [Releases](README.md#releases) in the README lists a release's three files and the commands that
 check them. How they are built:
+
 - `.github/workflows/release.yml` builds each release on GitHub's hosted runners from a commit
-  on `main`, and only as a draft. Each job gets only the permissions it needs. The job that
-  writes the draft checks out only the standard's `.github/standard/bin` of that commit and runs
-  its `release-draft`, never the launcher's own code or the build.
+  on `main`, and only as a draft. The maintainer reviews and publishes it; publishing creates the
+  tag. Each job gets only the permissions it needs. The job that writes the draft checks out only
+  the standard's `.github/standard/bin` of that commit and runs its `release-draft`, never the
+  launcher's own code or the build.
 - GitHub records a release attestation for each published release.
 - The build provenance attestations are signed through Sigstore's public-good instance and
   recorded in its public transparency log.

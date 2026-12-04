@@ -58,10 +58,10 @@ and the one it starts again when `update -Tools` upgrades an app the launcher st
   so.
 
 To point `Ollama.Url` at another server, set `OLLAMA_HOST` to the same server too (see
-[Settings](#settings)). Then run `local-ai stop` in a new
-window before `start` or `update`. Until then `status` names the app the launcher recorded for the
-old server, and `stop` quits it. When `start` runs, also the start that `update` runs for its check,
-the launcher forgets that app. The app then keeps running until you quit it from its tray icon.
+[Settings](#settings)). Then run `local-ai stop` in a new window before `start` or `update`. Until
+then `status` names the app the launcher recorded for the old server, and `stop` quits it. When
+`start` runs, also the start that `update` runs for its check, the launcher forgets that app. The
+app then keeps running until you quit it from its tray icon.
 
 ## Requirements
 
@@ -324,10 +324,10 @@ Common keys:
 launcher sets some variables itself, such as `DATA_DIR`, `OLLAMA_BASE_URL`, the image keys and
 `TOOL_SERVER_CONNECTIONS`. It ignores those in `OpenWebUI.Env` with a warning.
 
-Open WebUI reads its environment only when it starts, so run `stop` and then `start` after a
-change. A setting in your Windows user variables does not reach Open WebUI by itself: put it in
-`OpenWebUI.Env`, or name it in `OpenWebUI.InheritEnvironment`
-(see [Environment of the other services](SECURITY.md#environment-of-the-other-services)).
+Open WebUI reads its environment only when it starts, so run `stop` and then `start` after a change.
+A setting in your Windows user variables does not reach Open WebUI by itself: put it in
+`OpenWebUI.Env`, or name it in `OpenWebUI.InheritEnvironment` (see [Environment of the other
+services](SECURITY.md#environment-of-the-other-services)).
 
 ## Signing in
 
