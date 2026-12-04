@@ -110,10 +110,8 @@ with exit code 2.
 its path. `local-ai.cmd` without a verb runs `start`. The launcher's own messages write
 commands as `local-ai`.
 
-Write `local-ai` without quotes. When `cmd.exe` finds it through the Path as `"local-ai"`, it
-names the wrong folder as the file's own, and the release install's `local-ai.cmd` refuses to
-run. In `cmd.exe`, a `local-ai.cmd` in the working folder runs before the one on the Path.
-PowerShell runs none from there.
+Write `local-ai` without quotes, and in a folder you do not trust run it from PowerShell;
+[Launcher updates](SECURITY.md#launcher-updates) in SECURITY.md explains both.
 
 `local-ai.cmd` sets the execution policy `RemoteSigned` for its own run only, so the PC's
 policy stays as it is. The window pauses after `status`, after `update` and after any exit code
@@ -343,28 +341,13 @@ Open WebUI reads its environment only when it starts, so run `stop` and then `st
 change. After you change a pin, `status` shows under **Pins** whether `install` or `update`
 applies it.
 
-Open WebUI, ComfyUI, the image gate and mcpo do not inherit your whole environment. Open WebUI,
-ComfyUI and the image gate get only these variables:
-
-- the variables that Windows and Python need;
-- those the launcher sets for them;
-- for Open WebUI, the Hugging Face cache names, such as `HF_HOME`, and `HF_HUB_OFFLINE`;
-- for ComfyUI, `CUDA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER`, `PYTORCH_CUDA_ALLOC_CONF`,
-  `PYTORCH_ALLOC_CONF` and `CUDA_PATH`.
-
-[SECURITY.md](SECURITY.md) lists them all. So a setting in your Windows user variables reaches
-Open WebUI only through `OpenWebUI.Env`, or through `OpenWebUI.InheritEnvironment`, which passes
-the window's value on.
-
-For a proxy, `OpenWebUI.InheritEnvironment = @('HTTPS_PROXY')` keeps a password in the proxy
-address out of `settings.psd1`. Open WebUI and the tools and functions inside it can still read
-it.
-
-In either `InheritEnvironment` list, the settings check refuses a name that ends in `_TOKEN` or
-`_API_KEY`, and `PYTHONHOME`, `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONUSERBASE`, `NODE_OPTIONS` and
-`NODE_PATH`: none of these services inherits those. A variable that `OpenWebUI.Env` sets itself
-still reaches Open WebUI. The Ollama app is the exception: when the launcher starts it, it
-inherits the whole environment of that window.
+Open WebUI, ComfyUI, the image gate and mcpo do not inherit your whole environment, only an
+allow-list; [Environment of the other services](SECURITY.md#environment-of-the-other-services)
+in SECURITY.md lists it, with the names the settings check refuses. So a setting in your Windows
+user variables reaches Open WebUI only through `OpenWebUI.Env`, or through
+`OpenWebUI.InheritEnvironment`, which passes the window's value on. For a proxy,
+`OpenWebUI.InheritEnvironment = @('HTTPS_PROXY')` keeps a password in the proxy address out of
+`settings.psd1`.
 
 ## Signing in
 
@@ -372,14 +355,8 @@ Open WebUI runs with `WEBUI_AUTH` set to `True` and `ENABLE_SIGNUP` set to `Fals
 data folder, Open WebUI 0.12.4 still lets the first account sign up, and that account becomes
 the admin. After that, sign-up is closed. A data folder that already holds accounts keeps them.
 
-Other settings the launcher sets for Open WebUI:
-
-- `ENV` is `prod`, so Open WebUI does not serve `/docs` and `/openapi.json` at all.
-- A content security policy keeps the page, and the HTML that answers render, from loading
-  anything from other hosts.
-- HTML in answers opens as an artifact only on request and runs no scripts. Each account can
-  change this under *Settings > Interface*.
-- Web search, code execution, community sharing and the update check are off.
+The launcher sets more of Open WebUI's settings for safety, such as its content security policy
+and the features it turns off; [Open WebUI](SECURITY.md#open-webui) in SECURITY.md lists them.
 
 ## Images
 
@@ -388,8 +365,8 @@ environment, on a uv-managed Python 3.13, and the CUDA 13.0 build of PyTorch. It
 SDXL checkpoint `DreamShaperXL_Lightning.safetensors` at a pinned revision and checks its
 SHA-256. Open WebUI's image button then renders 1024x1024 images in 6 steps through ComfyUI.
 
-- ComfyUI runs with its core nodes only and with `--offline`. The launcher drops flags such as
-  `--listen`, `--enable-manager` and `--enable-cors-header` from `ComfyUI.Args`.
+- ComfyUI runs with its core nodes only and with `--offline`. The launcher drops the flags that
+  would open it beyond this PC; see [Network](SECURITY.md#network) in SECURITY.md.
 - The image gate runs on ComfyUI's `.venv` too.
 - `install` keeps a `.venv` that it finds in place, such as one the earlier scripts made. Such
   a venv may run on the Microsoft Store Python, whose launches can fail or hang until Windows
@@ -496,10 +473,11 @@ Know these limits:
   leaves out that folder at any depth.
 - The mcpo API key lives in `%LOCALAPPDATA%\local-ai\files.key`, which only your account may
   open. mcpo 0.0.20 takes the key only on its command line, so other programs that run as the
-  same user can read it there, as they can in Open WebUI's `TOOL_SERVER_CONNECTIONS`.
-- mcpo and the files server get only the environment variables Windows, Python and Node.js
-  need, so no secret from your console window reaches them. Their list is fixed and narrower
-  than Open WebUI's, and neither `InheritEnvironment` setting adds to it.
+  same user can read it there, as they can in Open WebUI's `TOOL_SERVER_CONNECTIONS`. Open WebUI
+  gets `NO_PROXY` with `127.0.0.1`, `localhost` and `::1` added, so no proxy sees the key or the
+  files the tools read.
+- mcpo and the files server inherit a narrower allow-list of environment variables than Open
+  WebUI; see [Environment of the other services](SECURITY.md#environment-of-the-other-services).
 
 ## The model list and tools in chats
 
@@ -816,63 +794,20 @@ the zip leaves out, describes how a release is made and what each one holds.
 
 ## Security notes
 
-Use the stack only on a single-user PC you trust.
-
-- Every service the launcher starts listens on `127.0.0.1` only. Ollama's app picks its own
-  address, and `install`, `start` and `status` warn when Ollama listens beyond loopback.
-- Any program on this PC can reach those ports. Ollama and ComfyUI have no sign-in. Never expose
-  the ports beyond the machine.
-- Open WebUI asks for a sign-in, and its CORS setting allows only its own local address.
-- `update` installs only immutable releases of `Launcher.Repo` while `Launcher.RequireImmutable`
-  is on (the default), and `install.ps1` only those of `Ochsyp/local-ai-launcher`. The release's
-  zip must match the digest GitHub lists, and its files must match the manifest. Nothing is
-  signed with Authenticode; [SECURITY.md](SECURITY.md) describes what that trusts.
-- The file tools' key is readable by other programs of the same user; see
-  [File tools](#file-tools).
-- Open WebUI gets `NO_PROXY` with `127.0.0.1`, `localhost` and `::1` added, so no proxy sees
-  the file tools' key or the files they read.
-- Open WebUI, ComfyUI, the image gate and mcpo inherit only the environment variables on their
-  allow-lists, so a secret in any other variable, such as `AWS_SECRET_ACCESS_KEY`, is not in
-  their environment. Code inside them runs as your Windows user, so it can still read your user
-  variables in the registry. See [Settings](#settings).
-- When the launcher starts the Ollama app, the app and the Ollama server it runs inherit the
-  whole environment of that window until the app quits. `local-ai stop` quits it unless it keeps
-  it running for one of the reasons in [What it runs](#what-it-runs). An app that already ran
-  keeps the environment it started with.
-
-[SECURITY.md](SECURITY.md) has the security policy, where secrets live and the known limits.
+Use the stack only on a single-user PC you trust. [SECURITY.md](SECURITY.md) says how to report
+a vulnerability, and what the stack trusts and protects: the network, Open WebUI's settings, the
+environment each service inherits, where secrets live, and the checks behind updates and
+releases.
 
 ## Development
 
-Run the checks in Windows PowerShell 5.1 from the repository root. They need PSScriptAnalyzer
-1.25.0 and Pester 6.2.0:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-checks.ps1
-```
-
-The script points `LOCALAPPDATA` at a temporary folder, so the tests leave the real install
-alone.
-
-The image gate tests need a Python 3.12 or newer that has the packages in
-`tests\requirements.txt`:
-
-```text
-<python> -I -B -m unittest discover -s tests -p "test_*.py"
-```
-
-CI (`.github\workflows\ci.yml`) runs the same checks on Windows, and the checks of the shared
-repository standard that this repository follows. [CHANGELOG.md](CHANGELOG.md) lists the
-changes.
-
 Every change reaches `main` through a reviewed pull request.
 [CONTRIBUTING.md](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md)
-describes the branches, the changelog entry, every check and the git hooks, which refuse
-commits and pushes to `main` and private data in a change. Turn the hooks on once per clone:
-
-```text
-git config core.hooksPath .githooks
-```
+describes the branches, the changelog entry and the git hooks, which refuse commits and pushes
+to `main` and private data in a change. Its
+[Checks](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md#checks) section
+gives the tests to run before a push and what CI adds. [CHANGELOG.md](CHANGELOG.md) lists the
+changes.
 
 ## Repository layout
 
