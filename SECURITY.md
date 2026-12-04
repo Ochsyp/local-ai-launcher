@@ -1,7 +1,7 @@
 # Security policy
 
-The launcher is meant for a single-user Windows PC that you trust. The project has a single
-maintainer.
+Use the launcher only on a single-user PC you trust; [Who it is for](README.md#who-it-is-for)
+says what else it assumes.
 
 <!-- standard:begin reporting -->
 ## Reporting a vulnerability
@@ -16,7 +16,8 @@ commits.
 ## Network
 
 - Open WebUI, ComfyUI, the image gate and mcpo listen on `127.0.0.1` only. The launcher drops
-  flags such as `--listen`, `--enable-manager` and `--enable-cors-header` from `ComfyUI.Args`.
+  flags such as `--listen`, `--enable-manager` and `--enable-cors-header` from `ComfyUI.Args`,
+  which would open ComfyUI beyond this PC.
   Ollama is the exception; [What it runs](README.md#what-it-runs) in the README says how it is
   checked and what to do when it listens beyond loopback.
 - Any program on this PC can reach these ports. Ollama and ComfyUI have no sign-in, so never
@@ -25,8 +26,7 @@ commits.
 
 ## Open WebUI
 
-- Sign-in is on, and only the first account on a fresh data folder can sign up; see
-  [Signing in](README.md#signing-in).
+- Sign-in: see [Signing in](README.md#signing-in).
 - `CORS_ALLOW_ORIGIN` names only its own two local addresses. `ENV` is `prod`, so Open WebUI
   does not serve `/docs` and `/openapi.json` at all.
 - `CONTENT_SECURITY_POLICY` lets the page, and the HTML artifacts it renders from answers, load
@@ -77,16 +77,18 @@ launcher sets for it:
 
 Proxy variables, such as `HTTPS_PROXY`, are not on the lists, since a proxy address can hold a
 user name and password, and neither are CA-bundle variables such as `SSL_CERT_FILE`. Add them
-to one of the two settings when a service needs them. A listed variable reaches the service with
-its value, so Open WebUI and the tools and functions inside it can read a password in the proxy
-address. Prefer a proxy that needs no password in its address.
+to one of the two settings when a service needs them. For a proxy,
+`OpenWebUI.InheritEnvironment = @('HTTPS_PROXY')` passes the window's value on to Open WebUI and
+keeps the address out of `settings.psd1`. A listed variable reaches the service with its value,
+which Open WebUI and the tools and functions inside it can read, so prefer a proxy that needs no
+password in its address.
 
 No service inherits a variable whose name ends in `_TOKEN` or `_API_KEY`, or `PYTHONHOME`,
-`PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONUSERBASE`, `NODE_OPTIONS` or `NODE_PATH`. The settings
-check refuses these names in the two lists. Such a name reaches a service only with a value the
-launcher sets for it, such as one from `OpenWebUI.Env`. So a secret in another user or console
-variable, such as `AWS_SECRET_ACCESS_KEY`, is not in the environment of Open WebUI or of the
-tools and functions that run inside it, and a tool that reads its environment cannot reveal it.
+`PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONUSERBASE`, `NODE_OPTIONS` or `NODE_PATH`. Such a name reaches
+a service only with a value the launcher sets, for example from `OpenWebUI.Env`; the settings check
+refuses these names in the two lists. So a secret in another user or console variable, such as
+`AWS_SECRET_ACCESS_KEY`, is not in the environment of Open WebUI or of the tools and functions that
+run inside it, and a tool that reads its environment cannot reveal it.
 
 The allow-lists cover only the environment. Code that runs inside a service runs as your
 Windows user, so it can still read your user variables in the registry (`HKCU\Environment`) and
@@ -115,9 +117,8 @@ the environment it started with. [What it runs](README.md#what-it-runs) in the R
   `-journal` files, `.webui_secret_key` and mcpo's `files.key`, in case a data folder is ever
   redirected here.
 
-The check that refuses every verb but `status` in a terminal built into a packaged app (see
-[Where to run it](README.md#where-to-run-it)) keeps the launcher's files out of that app's
-private store. It is not a security control.
+The packaged-app check in [Where to run it](README.md#where-to-run-it) keeps the launcher's
+files out of an app's private store. It is not a security control.
 
 ## Launcher updates
 
@@ -131,15 +132,14 @@ check before they install a release. That trust rests on these points:
 - The zip must hold one folder whose files match its manifest `local-ai-release.json`, with no
   file more, and no entry may land outside that folder. The
   [release contract](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md#release-contract)
-  sets the zip's other limits, which every installed version and `install.ps1` enforce. An entry
-  that holds more bytes than the zip states for it is refused before more than that is written.
+  sets the zip's other limits.
 - Nothing is signed with Authenticode, and the launcher does not check the build provenance
   attestation; `gh attestation verify` checks it by hand. So the checks catch a damaged download
   or a changed release, but not someone who can publish releases in that repository: whoever
   controls it controls the code the launcher runs.
-- A `Launcher.Repo` in `settings.psd1` that names another repository trusts whoever publishes
-  its releases in the same way, and `status` points it out. Treat `settings.psd1` like the
-  launcher's code.
+- A `Launcher.Repo` in `settings.psd1` that names another repository trusts whoever publishes its
+  releases in the same way, and `status` points it out. So treat `settings.psd1` like the launcher's
+  code.
 - An installed version never changes; `status` checks its files against its manifest.
   `local-ai.cmd` runs it with the execution policy `RemoteSigned`, after the check unblocked its
   files.
@@ -165,13 +165,10 @@ check them. How they are built:
   the standard's `.github/standard/bin` of that commit and runs its `release-draft`, never the
   launcher's own code or the build.
 - GitHub records a release attestation for each published release.
-- Each asset's build provenance attestation, which the
-  [release contract](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md#release-contract)
-  describes, is signed through Sigstore's public-good instance and recorded in its public
-  transparency log.
+- The build provenance attestations are signed through Sigstore's public-good instance and
+  recorded in its public transparency log.
 - `SHA256SUMS` and the manifest in the zip come with the release itself, so they show a damaged
-  download but are no signature; the attestations show where the files came from. The `verify`
-  job compares the asset `install.ps1` byte for byte with the zip's `src/install.ps1`.
+  download but are no signature; the attestations show where the files came from.
 
 <!-- standard:begin automated-checks -->
 ## Automated checks
