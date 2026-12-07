@@ -46,10 +46,15 @@ commits.
 
 [File tools](README.md#file-tools) in the README describes them in full: why they are read-only,
 which folders `start` refuses to serve, and their limits, the API key in `files.key` among them.
-One more limit matters here: the files server checks a path, then reads the file inside the
-folder it checked (GHSA-p9cv-8g75-4xcg, fixed in 2.3.0). On Windows that only narrows the race:
-a program that can write in the folder could still swap a subfolder for a link in between. So
-keep the folder one that only you write to.
+One more limit matters here: the files server checks a path, then reads the file or lists the
+folder it checked (GHSA-p9cv-8g75-4xcg, fixed in 2.3.0, and GHSA-rq2p-q7c4-6g27, fixed in 2.4.0
+and 2.4.1). On Windows those fixes only narrow the race: a program that can write in the folder
+could still swap a subfolder for a link in between. So keep the folder one that only you write
+to.
+
+Since 2.4.0 the files server can also serve HTTP on a port. The launcher never turns that on, so
+the server talks only to mcpo and opens no port. Its HTTP code still loads at every start, with
+the packages `@modelcontextprotocol/node`, `@hono/node-server` and `hono`.
 
 ## Environment of the other services
 

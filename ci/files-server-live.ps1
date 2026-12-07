@@ -273,7 +273,7 @@ function Invoke-LiveRestart {
     }
 }
 
-# Return the tools server-filesystem 2.3.0 offers with --read-only alone, the read tools it marks read-only, as the server names them. The
+# Return the tools server-filesystem 2.4.2 offers with --read-only alone, the read tools it marks read-only, as the server names them. The
 # launcher's settings split them into Files.AllowedTools and the read tools Files.DisabledTools hides; this list does not read them. A server
 # version that changes it fails the check until the list here is updated.
 function Get-LiveReadOnlyTool {

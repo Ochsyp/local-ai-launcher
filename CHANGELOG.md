@@ -16,6 +16,24 @@ All notable changes to this project are listed here. The format follows
   fact. A warning stays where the reader acts, and the release contract stays complete. The
   README's *What can go wrong* links each symptom to its section, and the PowerShell 7 advice
   moved to *Where to run it*.
+- The files server is `@modelcontextprotocol/server-filesystem` 2.4.2, with
+  `@modelcontextprotocol/server` and `core` held at 2.4.0. 2.4.0 can also serve HTTP on a port,
+  which the launcher never turns on, so the server still talks only to mcpo over stdio and opens
+  no port. Its HTTP code loads at every start all the same, and with it three new packages:
+  `@modelcontextprotocol/node`, `@hono/node-server` and `hono`. `install` updates the server
+  and wants about 18 MB free for it.
+- New versions no longer have to be 14 days old before the launcher takes them. The pins stay
+  exact, and the lockfile keeps an integrity hash for every package. Dependabot's cooldown for
+  the files server and the test packages drops from 14 to 7 days, the floor the repository
+  standard sets.
+
+### Security
+
+- server-filesystem 2.4.0 and 2.4.1 fix GHSA-rq2p-q7c4-6g27: a folder swapped for a link between
+  the server's check and its listing could reveal the names of entries outside `Files.Root`. On
+  Windows, 2.4.1 only narrows that race, as for reads. 2.4.2 fixes GHSA-6ffx-f875-85xq: errors
+  about links named files outside `Files.Root`. Its other fixes concern `--read-only-dir` and
+  allowed folders whose names are not UTF-8, which the launcher does not use.
 
 ## [1.2.1] - 2026-11-28
 

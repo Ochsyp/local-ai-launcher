@@ -2986,7 +2986,7 @@ public static class LocalAITestTokenPrivilege
         if ($oddTop) { [IO.Directory]::Delete('\\?\' + $oddTop, $true) }
     }
 
-    It 'refuses a folder whose path holds <Name>, as server-filesystem 2.3.0 refuses every path through it' -ForEach @(
+    It 'refuses a folder whose path holds <Name>, as server-filesystem 2.3.0 and later refuse every path through it' -ForEach @(
         @{ Name = 'aux' }
         @{ Name = 'Con.d' }
     ) {
