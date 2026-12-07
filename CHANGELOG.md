@@ -21,7 +21,7 @@ All notable changes to this project are listed here. The format follows
   which the launcher never turns on, so the server still talks only to mcpo over stdio and opens
   no port. Its HTTP code loads at every start all the same, and with it three new packages:
   `@modelcontextprotocol/node`, `@hono/node-server` and `hono`. `install` updates the server
-  and wants about 18 MB free for it.
+  and wants about 20 MB free for it.
 - New versions no longer have to be 14 days old before the launcher takes them. The pins stay
   exact, and the lockfile keeps an integrity hash for every package. Dependabot's cooldown for
   the files server and the test packages drops from 14 to 7 days, the floor the repository

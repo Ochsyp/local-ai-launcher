@@ -423,8 +423,9 @@ The settings check already refuses a `Files.Root` that is not a full path on a d
   than 100000 entries.
 
 The check does not follow links inside the folder; the files server refuses those that lead outside
-it. Files added while mcpo runs are not checked. `status` shows the result under **File tools
-folder** (see [What status checks](#what-status-checks)).
+it, and on Windows its listing tools refuse any link on the path (see the limits below). Files
+added while mcpo runs are not checked. `status` shows the result under **File tools folder** (see
+[What status checks](#what-status-checks)).
 
 `start` restarts a running mcpo, and says so, when its settings changed, such as `Files.Root`,
 or when `install` replaced the files server. The change then applies in that start. A file-tool
