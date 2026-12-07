@@ -16,26 +16,27 @@ updates:
     open-pull-requests-limit: 0
   # The files server's package.json and package-lock.json. Config.Tests.ps1 checks that
   # package.json names Files.ServerVersion, so an update of the server itself also changes that
-  # setting. The 14 days match the launcher's rule for new versions.
+  # setting. Its cooldown of 7 days is the standard's floor.
   - package-ecosystem: npm
     directory: /config/files-server
     schedule:
       interval: weekly
     cooldown:
-      default-days: 14
+      default-days: 7
     commit-message:
       prefix: chore(deps)
     groups:
       files-server:
         patterns: ["*"]
   # tests\requirements.txt, which CI installs for the image gate tests. The gate itself runs
-  # with the aiohttp that ComfyUI's venv holds, so merging such a bump does not change it.
+  # with the aiohttp that ComfyUI's venv holds, so merging such a bump does not change it. Its
+  # cooldown of 7 days is the standard's floor.
   - package-ecosystem: pip
     directory: /tests
     schedule:
       interval: weekly
     cooldown:
-      default-days: 14
+      default-days: 7
     commit-message:
       prefix: chore(deps)
     groups:

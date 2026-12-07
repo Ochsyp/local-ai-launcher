@@ -273,19 +273,20 @@
         # Passed with --with, since mcpo 0.0.20 sets no upper bounds. mcp 2.x lacks streamablehttp_client,
         # which mcpo imports at startup (open-webui/mcpo#303), and FastAPI 0.145.0 and later lack the
         # **extra that mcpo's FastAPI(ssl_certfile=...) call needs. pydantic needs no cap: 2.14.1 maps the
-        # tool schemas of server-filesystem 2.3.0, and mcpo serves its five offered tools.
+        # tool schemas of server-filesystem 2.4.2, and mcpo serves its five offered tools.
         McpoWith             = @('mcp==1.30.0', 'fastapi<0.145')
         # Passed as --exclude-newer: mcpo's other dependencies resolve to their newest release
         # uploaded before this time. Empty lifts it, and the fastapi cap above still holds.
         McpoExcludeNewer     = '2026-10-13T00:00:00Z'
         # @modelcontextprotocol/server-filesystem, which needs node >= 24. Must equal the version that
         # ServerPackage\package.json pins; install runs npm ci on that folder's lockfile.
-        # 2.3.0 has the path-check fixes of every release from 2.0.1 on (GHSA-7rgq-gccq-qphx,
-        # GHSA-4gxg-m5jx-9j57). It also fixes GHSA-p9cv-8g75-4xcg, a race between read_text_file's path
-        # check and its open, which it closes on Linux and macOS and only narrows on Windows, and
-        # GHSA-7m4x-rv66-mxhh in move_file, which DisabledTools hides. It was taken early for these
-        # security fixes; CHANGELOG.md (1.1.0, Security) holds the details.
-        # How 2.3.0 behaves, by the release each part came with:
+        # 2.4.2 has the path-check fixes of every release from 2.0.1 on (GHSA-7rgq-gccq-qphx,
+        # GHSA-4gxg-m5jx-9j57). It also fixes two races between a path check and its use, which it
+        # closes on Linux and macOS and only narrows on Windows: GHSA-p9cv-8g75-4xcg in
+        # read_text_file and GHSA-rq2p-q7c4-6g27 in the listing tools. It fixes GHSA-7m4x-rv66-mxhh in
+        # move_file, which DisabledTools hides, and GHSA-6ffx-f875-85xq, errors about links that named
+        # files outside Root. CHANGELOG.md holds the details.
+        # How 2.4.2 behaves, by the release each part came with:
         # - 2.1.0: it serves a path that spells Root in another letter case, get_file_info has a hardLinks
         #   line, and search_files stops once it visits more than 100000 entries or waits 15 s on one
         #   filesystem call.
@@ -298,22 +299,31 @@
         #   names ending in a dot or a space, and cannot read a file in a folder longer than 258 characters
         #   (see Root above). A bare name in search_files' excludePatterns matches at any depth, and
         #   list_directory's description names the hidden list_directory_with_sizes and directory_tree.
+        # - 2.4.0: it can also serve Streamable HTTP on a port, but only with --transport streamable-http,
+        #   which the launcher never passes, so it speaks stdio to mcpo and opens no port. Its HTTP code
+        #   loads at every start all the same, and with it @modelcontextprotocol/node, @hono/node-server
+        #   and hono, whose functions stdio never calls.
+        # - 2.4.1: on Windows a listing tool refuses a path with a junction or a link on it, or one that
+        #   names another folder after the read: "a directory on the path changed during the
+        #   operation". An empty search_files result says what it searched.
+        # - 2.4.2: its other fixes (GHSA-74fx-4rhc-wgcp, GHSA-wvx6-97c6-mr3g, GHSA-xchx-7969-4mm4 and
+        #   GHSA-v9mf-5f74-gfqh) concern --read-only-dir and allowed folders whose names are not UTF-8.
         # Its file:// resources and --confine-roots go unused, since mcpo 0.0.20 serves only tools and
         # offers no MCP Roots.
         # The launcher starts it with --read-only, which withholds every tool it does not mark read-only
         # before mcpo connects; DisabledTools and start's route check stay a second guard. --read-only-dir
         # must stay unused: it adds a block to list_allowed_directories, which start's check reads as a
         # second folder.
-        # The overrides in ServerPackage\package.json hold @modelcontextprotocol/server and core at 2.3.1,
-        # which server-filesystem's ^2.3.1 accepts. They hold minimatch at 11.0.8 and brace-expansion at
-        # 5.0.13, which fix GHSA-hqmv-qgp3-jx75 and GHSA-cf2h-pxjq-68xw in minimatch and
-        # GHSA-6jwq-xf8q-xcwh in brace-expansion, patterns that could tie up search_files, and
-        # GHSA-c859-jr93-m5j4 in minimatch's escape(), which the server does not call. The server's own
-        # ^11.0.4 and minimatch's own ^5.0.12 also admit unfixed versions, so the overrides keep a remade
-        # lockfile on the fixed ones. minimatch 11.0.8 needs @isaacs/nonrecursive-glob-match 1.1.0, taken
-        # early with it. The lockfile was made with npm's --before 2026-11-11T12:28:00Z, so it holds
-        # nothing newer. 2.2.0 and later need no glob, so GHSA-3g3m-2fjr-6pw4 does not apply.
-        ServerVersion        = '2.3.0'
+        # The overrides in ServerPackage\package.json hold @modelcontextprotocol/server and core at 2.4.0,
+        # which server-filesystem's ^2.3.1 and @modelcontextprotocol/node's peer ^2.4.0 accept. They hold
+        # minimatch at 11.0.8 and brace-expansion at 5.0.13, which fix GHSA-hqmv-qgp3-jx75 and
+        # GHSA-cf2h-pxjq-68xw in minimatch and GHSA-6jwq-xf8q-xcwh in brace-expansion, patterns that
+        # could tie up search_files, and GHSA-c859-jr93-m5j4 in minimatch's escape(), which the server
+        # does not call. minimatch's own ^5.0.12 also admits unfixed versions of brace-expansion, so the
+        # overrides keep a remade lockfile on the fixed ones. minimatch 11.0.8 needs
+        # @isaacs/nonrecursive-glob-match 1.1.0. 2.2.0 and later need no glob, so GHSA-3g3m-2fjr-6pw4
+        # does not apply.
+        ServerVersion        = '2.4.2'
         ServerPackage        = 'config\files-server'
         # The tools Open WebUI offers the model, as the server names them. Open WebUI sees them under
         # mcpo's operation ids, tool_<name>_post, and the model calls them by those names.
@@ -340,13 +350,12 @@
         # (58674545) and the mcpo.exe trampoline (47104).
         InstallBytes         = 119062513
         # Free space install wants, plus 10 percent, on the %LOCALAPPDATA% drive before npm ci: the
-        # server's node_modules and package files with install's marker, for 2.3.0 (15773368 bytes).
-        ServerInstallBytes   = 15773368
+        # server's node_modules and package files with install's marker, for 2.4.2 (18046204 bytes).
+        ServerInstallBytes   = 18046204
     }
 
     HfCli     = @{
-        # huggingface_hub for `hf download`, run through uvx. Pin a release at least 14 days old
-        # that is not yanked.
+        # huggingface_hub for `hf download`, run through uvx. Pin a release that is not yanked.
         Version      = '2.2.0'
         # Passed as --exclude-newer: hf's dependencies resolve as they stood one minute after
         # huggingface_hub 2.2.0's last file. Move it with Version. Empty lifts it.

@@ -393,7 +393,7 @@ To turn the file tools on:
    path such as `C:\AI-Files` works best.
 2. Set `Files.Root` to it in `settings.psd1`.
 3. Run `local-ai install`. It installs Node.js, mcpo 0.0.20 and
-   `@modelcontextprotocol/server-filesystem` 2.3.0 from the lockfile in `config\files-server`,
+   `@modelcontextprotocol/server-filesystem` 2.4.2 from the lockfile in `config\files-server`,
    and creates the key file.
 4. Run `local-ai start`.
 
@@ -423,8 +423,9 @@ The settings check already refuses a `Files.Root` that is not a full path on a d
   than 100000 entries.
 
 The check does not follow links inside the folder; the files server refuses those that lead outside
-it. Files added while mcpo runs are not checked. `status` shows the result under **File tools
-folder** (see [What status checks](#what-status-checks)).
+it, and on Windows its listing tools refuse any link on the path (see the limits below). Files
+added while mcpo runs are not checked. `status` shows the result under **File tools folder** (see
+[What status checks](#what-status-checks)).
 
 `start` restarts a running mcpo, and says so, when its settings changed, such as `Files.Root`,
 or when `install` replaced the files server. The change then applies in that start. A file-tool
@@ -440,6 +441,9 @@ Know these limits:
   `file.txt:Zone.Identifier`, or that has a part which is a device name, such as `NUL` or
   `aux.txt`, or ends in a dot or a space. `list_directory` still shows such names, and
   `search_files` skips them without a word.
+- On Windows the listing tools, such as `list_directory` and `search_files`, refuse a folder
+  with a junction or a symbolic link on its path, even one inside the folder, and say "a
+  directory on the path changed during the operation".
 - It cannot read a file in a folder whose path is longer than 258 characters, since Windows does
   not let it enter such a folder. `list_directory` and `search_files` still show the file.
 - `read_text_file` returns a whole file unless the model asks for its head or tail. A text file

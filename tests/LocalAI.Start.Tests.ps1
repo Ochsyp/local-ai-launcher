@@ -149,7 +149,7 @@ Describe 'Get-McpoConfigHash' {
 }
 
 Describe 'Get-FilesServerRefusedName' {
-    It 'names the first part of <Path> that server-filesystem 2.3.0 refuses on Windows: <Expected>' -ForEach @(
+    It 'names the first part of <Path> that server-filesystem 2.3.0 and later refuse on Windows: <Expected>' -ForEach @(
         @{ Path = 'C:\AI\aux\root'; Expected = 'aux' }
         @{ Path = 'C:\AI\Con.d\root'; Expected = 'Con.d' }
         @{ Path = 'C:\AI\nul.txt'; Expected = 'nul.txt' }
