@@ -34,6 +34,10 @@ All notable changes to this project are listed here. The format follows
   Windows, 2.4.1 only narrows that race, as for reads. 2.4.2 fixes GHSA-6ffx-f875-85xq: errors
   about links named files outside `Files.Root`. Its other fixes concern `--read-only-dir` and
   allowed folders whose names are not UTF-8, which the launcher does not use.
+- The files server's lockfile holds minimatch at 11.0.10, which fixes GHSA-3924-r96c-gp9w: a
+  `__proto__` key in the options of one `minimatch()` call could change how its shared cache
+  matches the same pattern for later calls. The files server passes only fixed options, so its
+  search and listing tools could not reach it.
 
 ## [1.2.1] - 2026-11-28
 
