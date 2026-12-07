@@ -316,11 +316,13 @@
         # second folder.
         # The overrides in ServerPackage\package.json hold @modelcontextprotocol/server and core at 2.4.0,
         # which server-filesystem's ^2.3.1 and @modelcontextprotocol/node's peer ^2.4.0 accept. They hold
-        # minimatch at 11.0.8 and brace-expansion at 5.0.13, which fix GHSA-hqmv-qgp3-jx75 and
+        # minimatch at 11.0.10 and brace-expansion at 5.0.13, which fix GHSA-hqmv-qgp3-jx75 and
         # GHSA-cf2h-pxjq-68xw in minimatch and GHSA-6jwq-xf8q-xcwh in brace-expansion, patterns that
-        # could tie up search_files, and GHSA-c859-jr93-m5j4 in minimatch's escape(), which the server
-        # does not call. minimatch's own ^5.0.12 also admits unfixed versions of brace-expansion, so the
-        # overrides keep a remade lockfile on the fixed ones. minimatch 11.0.8 needs
+        # could tie up search_files, GHSA-c859-jr93-m5j4 in minimatch's escape(), which the server
+        # does not call, and GHSA-3924-r96c-gp9w in minimatch's shared matcher cache, which only an
+        # options object with a __proto__ key reaches; the server passes only { dot: true }. The
+        # server's own ^11.0.8 and minimatch's own ^5.0.12 also admit unfixed versions, so the
+        # overrides keep a remade lockfile on the fixed ones. minimatch 11.0.10 needs
         # @isaacs/nonrecursive-glob-match 1.1.0. 2.2.0 and later need no glob, so GHSA-3g3m-2fjr-6pw4
         # does not apply.
         ServerVersion        = '2.4.2'
@@ -350,8 +352,8 @@
         # (58674545) and the mcpo.exe trampoline (47104).
         InstallBytes         = 119062513
         # Free space install wants, plus 10 percent, on the %LOCALAPPDATA% drive before npm ci: the
-        # server's node_modules and package files with install's marker, for 2.4.2 (18046204 bytes).
-        ServerInstallBytes   = 18046204
+        # server's node_modules and package files with install's marker, for 2.4.2 (18053867 bytes).
+        ServerInstallBytes   = 18053867
     }
 
     HfCli     = @{
