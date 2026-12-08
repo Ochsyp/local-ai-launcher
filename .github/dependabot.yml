@@ -3,9 +3,9 @@
 # only with a standard release: the github-actions entry below opens no version updates
 # (open-pull-requests-limit: 0), and repo-standard takes them.
 # Every other entry is this repository's own. It is grouped, so it has at most one pull request
-# open, and commits as chore(deps), or as ci for what only CI uses. Its cooldown is at least 7 days;
-# security updates skip it, and an image the owner publishes may be excluded, since the owner's
-# publish is its gate.
+# open, and commits as chore(deps), or as ci for what only CI uses. It sets no cooldown, so an
+# update comes as soon as it is published. An image the owner publishes may be excluded, since the
+# owner's publish is its gate.
 version: 2
 updates:
 # standard:end dependabot
@@ -16,27 +16,22 @@ updates:
     open-pull-requests-limit: 0
   # The files server's package.json and package-lock.json. Config.Tests.ps1 checks that
   # package.json names Files.ServerVersion, so an update of the server itself also changes that
-  # setting. Its cooldown of 7 days is the standard's floor.
+  # setting.
   - package-ecosystem: npm
     directory: /config/files-server
     schedule:
       interval: weekly
-    cooldown:
-      default-days: 7
     commit-message:
       prefix: chore(deps)
     groups:
       files-server:
         patterns: ["*"]
   # tests\requirements.txt, which CI installs for the image gate tests. The gate itself runs
-  # with the aiohttp that ComfyUI's venv holds, so merging such a bump does not change it. Its
-  # cooldown of 7 days is the standard's floor.
+  # with the aiohttp that ComfyUI's venv holds, so merging such a bump does not change it.
   - package-ecosystem: pip
     directory: /tests
     schedule:
       interval: weekly
-    cooldown:
-      default-days: 7
     commit-message:
       prefix: chore(deps)
     groups:
