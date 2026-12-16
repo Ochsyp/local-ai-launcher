@@ -5,9 +5,10 @@
 #   release-verify --tag vX.Y.Z [--public]
 # The release must be published, not a draft, immutable, and drafted by github-actions[bot].
 # SHA256SUMS must list exactly the assets and match them. Archive kinds: the RELEASE_MANIFEST in
-# the archive has schema 1 and names the name, version, tag and the tag's commit, and every
-# RELEASE_ASSETS file equals its archive member. Image kind: image.json names the same, and the
-# tag X.Y.Z resolves to its digest. GitHub's checks follow: gh release verify, and gh release
+# the archive has schema 1 and names the name, version, tag and the tag's commit;
+# NAME-X.Y.Z/VERSION in the archive holds the one line X.Y.Z; and every RELEASE_ASSETS file
+# equals its archive member. Image kind: image.json names the same, and the tag X.Y.Z resolves
+# to its digest. GitHub's checks follow: gh release verify, and gh release
 # verify-asset for each asset. --public, for a public repository, adds gh attestation verify of
 # each asset, or of the image digest. The attestation must come from this repository's
 # release.yml on refs/heads/main, from the tag's commit, on a GitHub-hosted runner. Last,
@@ -134,6 +135,11 @@ else
             check_record "$tmp/manifest.json" "$manifest"
         else
             problem "the archive holds no $name-$version/$manifest"
+        fi
+        if extract "$archive" "$name-$version/VERSION" > "$tmp/VERSION" 2> /dev/null; then
+            check_version_file "$tmp/VERSION" "$version" || problems=$((problems + 1))
+        else
+            problem "the archive holds no $name-$version/VERSION"
         fi
         for asset in "${assets[@]}"; do
             base=${asset##*/}

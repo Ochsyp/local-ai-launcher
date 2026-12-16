@@ -791,6 +791,7 @@ PSScriptAnalyzerSettings.psd1       PSScriptAnalyzer rules
 .github\scripts\                    the zip build behind ci\release-build.ps1
 .editorconfig, .gitattributes       editor settings and line endings
 .shellcheckrc                       ShellCheck settings for the standard's shell scripts
+docs\writing.md                     the standard's writing rules, which its doc-check applies
 .gitignore                          keeps secrets, weights and logs out of git
 VERSION                             the launcher's version, X.Y.Z
 ```

@@ -22,6 +22,7 @@
 /.gitleaksignore export-ignore
 /.shellcheckrc export-ignore
 /CONTRIBUTING.md export-ignore
+/docs/writing.md export-ignore
 # standard:end gitattributes
 # The launcher hashes these to notice a change, so they keep LF whatever git guesses.
 *.Modelfile text eol=lf

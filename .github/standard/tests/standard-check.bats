@@ -662,6 +662,37 @@ STUB
     [ "$status" -eq 64 ]
 }
 
+@test "install-tools retries a refused download too, from GitHub and from the PowerShell Gallery" {
+    local line
+    stub_init
+    # curl retries inside itself, so a stub cannot fail once and then pass: the arguments show
+    # that a 403 or 404 is retried like a 5xx, after a pause.
+    mkstub curl << 'STUB'
+while (( $# )); do
+    if [[ $1 == --output ]]; then printf 'other bytes\n' > "$2"; break; fi
+    shift
+done
+STUB
+    mkstub uname << 'STUB'
+if [[ $1 == -m ]]; then echo x86_64; else echo Linux; fi
+STUB
+    PATH="$STUB_BIN:$PATH" run_install_tools shellcheck
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"does not match its pinned SHA-256"* ]]
+    mkstub uname <<< 'echo MINGW64_NT-10.0'
+    PATH="$STUB_BIN:$PATH" run_install_tools psscriptanalyzer
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"does not match its pinned SHA-256"* ]]
+    grep -q -E '^curl .*https://github\.com/koalaman/shellcheck/releases/download/v0\.12\.0/shellcheck-v0\.12\.0\.linux\.x86_64\.tar\.xz( |$)' "$STUB_LOG"
+    grep -q '^curl .*https://www\.powershellgallery\.com/api/v2/package/' "$STUB_LOG"
+    while IFS= read -r line; do
+        [[ $line == curl\ * ]] || continue
+        [[ $line == *" --fail "* && $line == *" --retry 3 "* ]] || { echo "$line" >&2; return 1; }
+        [[ $line == *" --retry-all-errors "* ]] || { echo "$line" >&2; return 1; }
+        [[ $line == *" --retry-delay 2 "* ]] || { echo "$line" >&2; return 1; }
+    done < "$STUB_LOG"
+}
+
 # Run run-stage ARGS in the folder $1 of $REPO through bats `run`, stderr apart.
 run_stage_in() {
     local dir=$1

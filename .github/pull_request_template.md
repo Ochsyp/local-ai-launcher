@@ -6,13 +6,13 @@
 
 ## Release impact
 
-<!-- patch, minor or major, and why (CONTRIBUTING.md, Releasing), or "none" when nothing that
-ships changes. -->
+<!-- patch, minor or major by Semantic Versioning, and why, or "none" when nothing that ships
+changes. -->
 
 ## Checks on the target
 
-<!-- What the tests cannot prove and a run on the target must (CONTRIBUTING.md, Checks), or
-"none". -->
+<!-- What the tests cannot prove and a run where the change is used must, such as on a host or a
+device, or "none". -->
 
 ## Checklist
 

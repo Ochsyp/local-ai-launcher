@@ -64,6 +64,68 @@ shell_files() {
     [ "$status" -eq 0 ] || { shellcheck_code_counts >&2; printf '%s\n' "$output" >&2; return 1; }
 }
 
+@test "a ShellCheck on PATH other than the pinned one gets a note that says how to get the pinned one" {
+    local pinned note=$BATS_TEST_TMPDIR/note
+    pinned=$(sed -n 's/^readonly SHELLCHECK_VERSION=//p' "$REPO_ROOT/.github/standard/bin/install-tools")
+    [ -n "$pinned" ]
+    stub_init
+    mkstub shellcheck <<< 'printf "ShellCheck - shell script analysis tool\nversion: 0.1.0\n"'
+    PATH="$STUB_BIN:$PATH" shellcheck_version_note 3> "$note"
+    [ "$(cat "$note")" = "# ShellCheck 0.1.0 is on PATH, but the standard's CI runs $pinned; on Linux x86_64 run PATH=\$(.github/standard/bin/install-tools shellcheck):\$PATH first" ] ||
+        { cat "$note" >&2; return 1; }
+    # The Windows build ends its lines in CR.
+    mkstub shellcheck <<< "printf 'version: %s\\r\\n' '$pinned'"
+    PATH="$STUB_BIN:$PATH" shellcheck_version_note 3> "$note"
+    [ ! -s "$note" ] || { cat "$note" >&2; return 1; }
+    # A closed fd 3 loses the note, never the test.
+    mkstub shellcheck <<< 'printf "version: 0.1.0\n"'
+    PATH="$STUB_BIN:$PATH" shellcheck_version_note 3>&- 2> /dev/null
+}
+
+# grep -q, -m and -L stop reading at their answer, so the writer before them can die of SIGPIPE,
+# and pipefail then turns a match into a failure (ShellCheck 0.12.0's SC2337). The standard's
+# bash tools (bin/, lib.bash included, which runs under its callers' pipefail) and its tests that
+# set pipefail match from a variable or a herestring instead. The check reads the options before
+# the pattern only. A repository's own ci/ scripts are its own business, so it leaves them out.
+@test "no bash tool of the standard, nor a test that sets pipefail, pipes into grep -q, -m or -L" {
+    local shell path line checked=0
+    local -a found=()
+    while read -r shell path; do
+        [[ $shell == bash && $path == .github/standard/* ]] || continue
+        [[ $path == .github/standard/bin/* ]] ||
+            grep -q -E '^[[:space:]]*set [^#]*pipefail' "$REPO_ROOT/$path" || continue
+        checked=$((checked + 1))
+        while IFS= read -r line; do
+            found+=("$path:$line")
+        done < <(tr -d '\r' < "$REPO_ROOT/$path" | awk '
+            # A line that ends in a pipe continues on the next one; || and |& are no pipe here.
+            /^[[:space:]]*#/ && carry == "" { next }
+            {
+                text = $0
+                gsub(/\|\|/, " OR ", text)
+                gsub(/\|&/, "|", text)
+                if (carry != "") text = carry " " text; else start = NR
+                if (text ~ /\|[[:space:]]*\\?[[:space:]]*$/) { sub(/\\[[:space:]]*$/, "", text); carry = text; next }
+                carry = ""
+                n = split(text, part, /\|[[:space:]]*/)
+                for (i = 2; i <= n; i++) {
+                    cmd = part[i]
+                    sub(/^command[[:space:]]+/, "", cmd)
+                    if (cmd !~ /^([^[:space:]]*\/)?grep([[:space:]]|$)/) continue
+                    m = split(cmd, word, /[[:space:]]+/)
+                    for (j = 2; j <= m; j++) {
+                        if (word[j] !~ /^-/ || word[j] == "-e" || word[j] == "--") break
+                        if (word[j] ~ /^-[A-Za-z]*[qmL]/ || word[j] ~ /^--(quiet|silent|max-count|files-without-match)/) {
+                            print start; break
+                        }
+                    }
+                }
+            }')
+    done < <(shell_files)
+    (( checked >= 5 ))
+    (( ${#found[@]} == 0 )) || { printf 'pipes into grep -q, -m or -L: %s\n' "${found[@]}" >&2; return 1; }
+}
+
 @test "git stores files with a shebang and .bats files as 100755, the others as 100644" {
     local mode path want first
     while read -r mode _ _ path; do

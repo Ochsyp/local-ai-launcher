@@ -173,7 +173,7 @@ release_repo() {
     release_repo zip
     mkdir -p "$REPO/ci"
     printf '%s\n' '#!/bin/bash' 'set -eu' 'while (( $# )); do case $1 in --out) out=$2; shift ;; esac; shift; done' \
-        'mkdir -p "$out/assets"' 'printf "zip\n" > "$out/assets/example-1.0.0.zip"' \
+        'mkdir -p "$out/assets"' 'git archive --format=zip --prefix=example-1.0.0/ HEAD > "$out/assets/example-1.0.0.zip"' \
         '(cd "$out/assets" && sha256sum example-1.0.0.zip > SHA256SUMS && echo "0  other.zip" >> SHA256SUMS)' \
         > "$REPO/ci/release-build"
     printf '#!/bin/sh\necho "$*" > "%s/check-args"\n' "$BATS_TEST_TMPDIR" > "$REPO/ci/release-check"
@@ -187,6 +187,359 @@ release_repo() {
     GITHUB_REF=refs/heads/main tool release-build --out "$BATS_TEST_TMPDIR/out2"
     [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
     [[ $(cat "$BATS_TEST_TMPDIR/check-args") == "--archive "*"example-1.0.0.zip --version 1.0.0" ]]
+}
+
+# A ci/release-build in $REPO that packs a tar archive whose VERSION holds STUB_VERSION, or the
+# version it is given with a newline; STUB_VERSION=- leaves VERSION out. A ci/release-check
+# notes that it ran.
+version_hook() {
+    mkdir -p "$REPO/ci"
+    cat > "$REPO/ci/release-build" << 'EOF'
+#!/bin/bash
+set -eu
+while (( $# )); do case $1 in --out) out=$2; shift ;; --version) version=$2; shift ;; esac; shift; done
+stage=$(mktemp -d)
+mkdir -p "$stage/example-$version" "$out/assets"
+text=${STUB_VERSION-$version$'\n'}
+[[ $text == - ]] || printf '%s' "$text" > "$stage/example-$version/VERSION"
+printf 'x\n' > "$stage/example-$version/README"
+tar --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C "$stage" "example-$version" |
+    gzip -n > "$out/assets/example-$version.tar.gz"
+rm -rf "$stage"
+EOF
+    printf '#!/bin/sh\ntouch "%s/checked"\n' "$BATS_TEST_TMPDIR" > "$REPO/ci/release-check"
+    chmod +x "$REPO/ci/release-build" "$REPO/ci/release-check"
+}
+
+@test "release-build requires VERSION in the archive of ci/release-build to name the version" {
+    release_repo tar
+    version_hook
+    commit_all "build: a release build of its own"
+    # The dry run of a pull request builds the -dev version, and catches a wrong VERSION there.
+    tool release-build --dry-run --out "$BATS_TEST_TMPDIR/dry"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    STUB_VERSION=$'1.0.0\n' tool release-build --dry-run --out "$BATS_TEST_TMPDIR/dry2"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive says 1.0.0, not 1.0.0-dev"* ]]
+    tool release-prepare 1.0.0
+    commit_all "chore: release 1.0.0"
+    rm -f "$BATS_TEST_TMPDIR/checked"
+    STUB_VERSION=- GITHUB_REF=refs/heads/main tool release-build --out "$BATS_TEST_TMPDIR/out1"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the archive holds no example-1.0.0/VERSION"* ]]
+    # The check comes before ci/release-check.
+    [ ! -e "$BATS_TEST_TMPDIR/checked" ]
+    STUB_VERSION=$'1.0.1\n' GITHUB_REF=refs/heads/main tool release-build --out "$BATS_TEST_TMPDIR/out2"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive says 1.0.1, not 1.0.0"* ]]
+    STUB_VERSION=$'1.0.0\n1.0.0\n' GITHUB_REF=refs/heads/main tool release-build --out "$BATS_TEST_TMPDIR/out3"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive holds more than one line"* ]]
+    STUB_VERSION="1.0.0 %0A$(printf 'x%.0s' {1..60})" GITHUB_REF=refs/heads/main \
+        tool release-build --out "$BATS_TEST_TMPDIR/out4"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive says 1.0.0??0A$(printf 'x%.0s' {1..31}), not 1.0.0"* ]]
+    STUB_VERSION=$'1.0.0\r\n' GITHUB_REF=refs/heads/main tool release-build --out "$BATS_TEST_TMPDIR/out5"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    [ -e "$BATS_TEST_TMPDIR/checked" ]
+}
+
+@test "release-build requires VERSION in the generic archive to name the version" {
+    release_repo tar
+    tool release-prepare 1.0.0
+    printf '1.0.0\n\n' > "$REPO/VERSION"
+    commit_all "chore: release 1.0.0"
+    GITHUB_REF=refs/heads/main tool release-build --out "$BATS_TEST_TMPDIR/out1"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive holds more than one line"* ]]
+    printf '1.0.0\n' > "$REPO/VERSION"
+    printf 'VERSION export-ignore\n' > "$REPO/.gitattributes"
+    commit_all "chore: leave VERSION out of the archive"
+    GITHUB_REF=refs/heads/main tool release-build --out "$BATS_TEST_TMPDIR/out2"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the archive holds no example-1.0.0/VERSION"* ]]
+}
+
+# Release 1.0.0 at $REPO, of the kind $1 (zip or tar), with a long file so that two deflate
+# levels pack it differently, and the further files that follow. Its release build's assets stand
+# in for the draft: DRAFT is their folder and ARCHIVE the archive's name.
+compare_repo() {
+    local file
+    release_repo "$1" 'RELEASE_ASSETS=example-release.json'
+    for file in "${@:2}"; do printf 'one\n' > "$REPO/$file"; done
+    printf 'one\n' > "$REPO/a.txt"
+    printf 'bee\n' > "$REPO/b.txt"
+    seq 1 4000 > "$REPO/long.txt"
+    commit_all "feat: files to pack"
+    tool release-prepare 1.0.0
+    commit_all "chore: release 1.0.0"
+    GITHUB_REF=refs/heads/main tool release-build --out "$BATS_TEST_TMPDIR/build"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    DRAFT=$BATS_TEST_TMPDIR/build/assets
+    ARCHIVE=example-1.0.0.tar.gz
+    [[ $1 != zip ]] || ARCHIVE=example-1.0.0.zip
+}
+
+# Write the hash of the draft's archive into the draft's SHA256SUMS.
+resum() {
+    local sum
+    sum=$(sha256sum "$DRAFT/$ARCHIVE" | cut -c 1-64)
+    sed -i "s/^[0-9a-f]\{64\}  $ARCHIVE\$/$sum  $ARCHIVE/" "$DRAFT/SHA256SUMS"
+}
+
+# Pack the commit $1 as the draft's archive, with the draft's manifest and the git archive
+# options that follow, as the generic build does; then resum.
+repack() {
+    local rev=$1 format=tar.gz
+    shift
+    [[ $ARCHIVE != *.zip ]] || format=zip
+    TZ=UTC git -C "$REPO" archive "$@" --format="$format" --prefix=example-1.0.0/ \
+        --add-file="$DRAFT/example-release.json" "$rev" > "$DRAFT/$ARCHIVE"
+    resum
+}
+
+# Commit the work tree as a side commit at the release commit's date, or at DATE when set, print
+# its id and reset $REPO to the release commit.
+side_commit() {
+    local head date
+    head=$(git -C "$REPO" rev-parse HEAD)
+    date=${DATE:-$(git -C "$REPO" log -1 --format='%ct +0000' HEAD)}
+    GIT_AUTHOR_DATE=$date GIT_COMMITTER_DATE=$date commit_all "test: a side commit" > /dev/null
+    git -C "$REPO" rev-parse HEAD
+    git -C "$REPO" reset -q --hard "$head"
+}
+
+@test "release-build --compare passes its own build, and a tar.gz gzipped at another level as only the compression" {
+    local repacked=$BATS_TEST_TMPDIR/repacked
+    compare_repo tar
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    [[ $stderr == *"the draft and the build are equal, byte for byte"* ]]
+    gzip -dc "$DRAFT/$ARCHIVE" | gzip -1 -n > "$repacked"
+    run cmp -s "$repacked" "$DRAFT/$ARCHIVE"
+    [ "$status" -eq 1 ]
+    mv "$repacked" "$DRAFT/$ARCHIVE"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"SHA256SUMS does not match the assets"* ]]
+    resum
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    [[ $stderr == *"the files are equal; only the compression differs"* ]]
+}
+
+@test "release-build --compare passes a zip deflated at another level as only the compression" {
+    compare_repo zip
+    cp "$DRAFT/$ARCHIVE" "$BATS_TEST_TMPDIR/built.zip"
+    repack HEAD -1
+    run cmp -s "$BATS_TEST_TMPDIR/built.zip" "$DRAFT/$ARCHIVE"
+    [ "$status" -eq 1 ]
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    [[ $stderr == *"the files are equal; only the compression differs"* ]]
+}
+
+@test "release-build --compare fails when it cannot read an archive's entries" {
+    local bin=$BATS_TEST_TMPDIR/bin real
+    compare_repo zip
+    repack HEAD -1
+    # An unzip whose verbose listing has no entry headers, as another build of it might print.
+    real=$(command -v unzip)
+    mkdir -p "$bin"
+    printf '%s\n' '#!/bin/bash' 'if [[ $1 == -Z && $2 == -v ]]; then' \
+        "    '$real' \"\$@\" | grep -v '^Central directory entry #'" '    exit "${PIPESTATUS[0]}"' 'fi' \
+        "exec '$real' \"\$@\"" > "$bin/unzip"
+    chmod +x "$bin/unzip"
+    PATH=$bin:$PATH tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"cannot read the entries of the build's example-1.0.0.zip"* ]]
+}
+
+@test "release-build --compare names the zip entry that differs, is added, is missing, or has another mode or time" {
+    local rev
+    compare_repo zip
+    printf 'two\n' > "$REPO/a.txt"
+    rev=$(side_commit)
+    repack "$rev"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the entry example-1.0.0/a.txt differs"* ]]
+    printf 'sea\n' > "$REPO/c.txt"
+    rev=$(side_commit)
+    repack "$rev"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the draft has the entry example-1.0.0/c.txt, which the build has not"* ]]
+    git -C "$REPO" rm -q b.txt
+    rev=$(side_commit)
+    repack "$rev"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the draft lacks the entry example-1.0.0/b.txt"* ]]
+    chmod +x "$REPO/a.txt"
+    rev=$(side_commit)
+    repack "$rev"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the entry example-1.0.0/a.txt differs"* ]]
+    rev=$(DATE="$(( $(git -C "$REPO" log -1 --format=%ct HEAD) + 120 )) +0000" side_commit)
+    repack "$rev"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the entry example-1.0.0/ differs"* ]]
+    # Every entry the same; only the commit in the zip comment differs.
+    rev=$(side_commit)
+    repack "$rev"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the zip comments differ"* ]]
+}
+
+@test "release-build --compare names the tar entry that differs in its contents, mode or place" {
+    local rev x=$BATS_TEST_TMPDIR/x
+    compare_repo tar 'café.txt'
+    # The same size, so only the contents tell.
+    printf 'two\n' > "$REPO/a.txt"
+    rev=$(side_commit)
+    repack "$rev"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the entry example-1.0.0/a.txt differs in its contents"* ]]
+    # Under the C locale tar escapes this name in its listings; the entry is still named.
+    printf 'two\n' > "$REPO/café.txt"
+    rev=$(side_commit)
+    repack "$rev"
+    LC_ALL=C tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the entry example-1.0.0/café.txt differs in its contents"* ]]
+    chmod +x "$REPO/b.txt"
+    rev=$(side_commit)
+    repack "$rev"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the entry example-1.0.0/b.txt differs"* ]]
+    # Every entry the same; only the commit in the pax header differs.
+    rev=$(side_commit)
+    repack "$rev"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the tar streams differ outside their entries"* ]]
+    # a.txt and b.txt swapped, packed by tar from the build's own files.
+    repack HEAD
+    mkdir "$x"
+    tar -xzf "$DRAFT/$ARCHIVE" -C "$x"
+    tar -tzf "$DRAFT/$ARCHIVE" |
+        awk '$0 == "example-1.0.0/a.txt" { held = $0; next } { print } $0 == "example-1.0.0/b.txt" { print held }' \
+        > "$BATS_TEST_TMPDIR/list"
+    tar --no-recursion -C "$x" -cf - -T "$BATS_TEST_TMPDIR/list" | gzip -n > "$DRAFT/$ARCHIVE"
+    resum
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the draft has the entry example-1.0.0/b.txt where the build has example-1.0.0/a.txt"* ]]
+}
+
+@test "release-build --compare holds the other assets and SHA256SUMS to the build, and needs every asset" {
+    compare_repo tar
+    cp -R "$DRAFT" "$BATS_TEST_TMPDIR/saved"
+    printf ' ' >> "$DRAFT/example-release.json"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the asset example-release.json differs from the build's"* ]]
+    cp "$BATS_TEST_TMPDIR/saved/example-release.json" "$DRAFT/"
+    printf '\n' >> "$DRAFT/SHA256SUMS"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"SHA256SUMS differs from the build's"* ]]
+    cp "$BATS_TEST_TMPDIR/saved/SHA256SUMS" "$DRAFT/"
+    rm "$DRAFT/$ARCHIVE"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the draft has no example-1.0.0.tar.gz"* ]]
+    cp "$BATS_TEST_TMPDIR/saved/$ARCHIVE" "$DRAFT/"
+    printf 'x\n' > "$DRAFT/other.txt"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the draft has other.txt, which the build has not"* ]]
+}
+
+# Pass when the folder $1 holds exactly what a normal build of the release commit wrote: the
+# assets that compare_repo built, and notes.md.
+kept_build() {
+    [ "$(ls -A "$1")" = "$(printf 'assets\nnotes.md')" ]
+    diff -r "$BATS_TEST_TMPDIR/normal" "$1/assets"
+    cmp "$BATS_TEST_TMPDIR/build/notes.md" "$1/notes.md"
+}
+
+@test "release-build --compare --out keeps the build when the draft differs, and still names the entry" {
+    local rev keep=$BATS_TEST_TMPDIR/keep
+    compare_repo zip
+    cp -R "$DRAFT" "$BATS_TEST_TMPDIR/normal"
+    printf 'two\n' > "$REPO/a.txt"
+    rev=$(side_commit)
+    repack "$rev"
+    tool release-build --compare "$DRAFT" --out "$keep"
+    [ "$status" -eq 1 ]
+    [[ ${stderr##*$'\n'} == *"the entry example-1.0.0/a.txt differs"* ]]
+    kept_build "$keep"
+}
+
+@test "release-build --compare --out keeps the build when the draft passes, in an empty folder or a new one" {
+    compare_repo tar
+    cp -R "$DRAFT" "$BATS_TEST_TMPDIR/normal"
+    # Relative to the repository, where the tool runs.
+    tool release-build --compare "$DRAFT" --out ../keep
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    [[ ${stderr##*$'\n'} == *"the draft and the build are equal, byte for byte"* ]]
+    kept_build "$BATS_TEST_TMPDIR/keep"
+    mkdir "$BATS_TEST_TMPDIR/empty"
+    tool release-build --compare "$DRAFT" --out "$BATS_TEST_TMPDIR/empty"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    kept_build "$BATS_TEST_TMPDIR/empty"
+}
+
+@test "release-build --compare --out refuses a folder that is not empty or lies in the draft folder, before any build" {
+    local keep=$BATS_TEST_TMPDIR/keep link=$BATS_TEST_TMPDIR/link draft_files out
+    compare_repo tar
+    draft_files=$(ls -A "$DRAFT")
+    mkdir "$keep"
+    printf 'x\n' > "$keep/x"
+    tool release-build --compare "$DRAFT" --out "$keep"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the output folder $keep is not empty"* ]]
+    [ ! -e "$keep/assets" ]
+    ln -s "$DRAFT" "$link"
+    # The draft folder itself, a folder in it, the same written another way, and a path through
+    # a symlink, as the output folder or as the draft folder.
+    for out in "$DRAFT" "$DRAFT/keep" "$DRAFT/keep/" "$DRAFT/a/b" ../build/assets/keep \
+        "$DRAFT/../assets/keep" "$link" "$link/keep"; do
+        tool release-build --compare "$DRAFT" --out "$out"
+        [ "$status" -eq 1 ]
+        [[ $stderr == *"lies in the draft folder"* ]] || { printf '%s: %s\n' "$out" "$stderr" >&2; return 1; }
+    done
+    tool release-build --compare "$link" --out "$DRAFT/keep"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"lies in the draft folder"* ]]
+    [ "$(ls -A "$DRAFT")" = "$draft_files" ]
+}
+
+@test "release-build --compare is usage with --dry-run or --image, and needs a release and a folder" {
+    compare_repo tar
+    tool release-build --compare "$DRAFT" --out
+    [ "$status" -eq 64 ]
+    tool release-build --compare "$DRAFT" --dry-run
+    [ "$status" -eq 64 ]
+    tool release-build --compare "$DRAFT" --image --digest "sha256:$(printf '4%.0s' {1..64})"
+    [ "$status" -eq 64 ]
+    tool release-build --compare
+    [ "$status" -eq 64 ]
+    tool release-build --compare "$BATS_TEST_TMPDIR/none"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the draft folder $BATS_TEST_TMPDIR/none does not exist"* ]]
+    printf '1.0.1-dev\n' > "$REPO/VERSION"
+    commit_all "chore: start 1.0.1"
+    tool release-build --compare "$DRAFT"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION is 1.0.1-dev, which is no release"* ]]
 }
 
 @test "release-build --image writes image.json, SHA256SUMS and notes for the pushed digest" {
@@ -328,14 +681,27 @@ image_release() {
 }
 
 # A published release v1.0.0 of the tar kind in the stub: its archive with the release manifest
-# of the commit $1, SHA256SUMS, and the API's view of it.
+# of the commit $1 and a VERSION file that holds $2 (default 1.0.0 and a newline; - for no
+# VERSION), SHA256SUMS, and the API's view of it. ARCHIVE=zip makes it the zip kind's archive,
+# built by git archive, so the test needs no zip tool.
 published_tar() {
-    local dir=$BATS_TEST_TMPDIR/pkg
+    local dir=$BATS_TEST_TMPDIR/pkg asset
+    rm -rf "$dir" "$STUB_GH/assets-v1.0.0"
     mkdir -p "$dir/example-1.0.0" "$STUB_GH/assets-v1.0.0"
     printf '{\n  "schema": 1,\n  "name": "example",\n  "version": "1.0.0",\n  "tag": "v1.0.0",\n  "commit": "%s"\n}\n' \
         "$1" > "$dir/example-1.0.0/example-release.json"
-    tar -czf "$STUB_GH/assets-v1.0.0/example-1.0.0.tar.gz" -C "$dir" example-1.0.0
-    (cd "$STUB_GH/assets-v1.0.0" && sha256sum example-1.0.0.tar.gz > SHA256SUMS)
+    [[ ${2-} == - ]] || printf '%s' "${2-$'1.0.0\n'}" > "$dir/example-1.0.0/VERSION"
+    if [[ ${ARCHIVE:-tar} == zip ]]; then
+        asset=example-1.0.0.zip
+        git init -q "$dir/example-1.0.0"
+        git -C "$dir/example-1.0.0" add -A
+        git -C "$dir/example-1.0.0" archive --format=zip --prefix=example-1.0.0/ \
+            "$(git -C "$dir/example-1.0.0" write-tree)" > "$STUB_GH/assets-v1.0.0/$asset"
+    else
+        asset=example-1.0.0.tar.gz
+        tar -czf "$STUB_GH/assets-v1.0.0/$asset" -C "$dir" example-1.0.0
+    fi
+    (cd "$STUB_GH/assets-v1.0.0" && sha256sum "$asset" > SHA256SUMS)
     gh_reply api "repos/$SLUG/releases/tags/v1.0.0" --jq '[.draft, .immutable, .author.login] | @tsv' \
         <<< $'false\ttrue\tgithub-actions[bot]'
     gh_reply api "repos/$SLUG/commits/v1.0.0" --jq .sha <<< "$1"
@@ -378,4 +744,60 @@ published_tar() {
     tool release-verify --tag v1.0.0
     [ "$status" -eq 1 ]
     [[ $stderr == *"SHA256SUMS does not match the assets"* ]]
+}
+
+@test "release-verify requires the archive's VERSION to name the tag's version" {
+    local commit
+    release_repo tar
+    commit=$(git -C "$REPO" rev-parse HEAD)
+    published_tar "$commit" $'1.0.1\n'
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive says 1.0.1, not 1.0.0"* ]]
+    [[ $stderr == *"v1.0.0 failed 1 check(s)"* ]]
+    published_tar "$commit" -
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the archive holds no example-1.0.0/VERSION"* ]]
+    published_tar "$commit" ''
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive says nothing, not 1.0.0"* ]]
+    published_tar "$commit" $'1.0.0\n1.0.0\n'
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive holds more than one line"* ]]
+    published_tar "$commit" $'1.0.0\n\n'
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive holds more than one line"* ]]
+    # The text in the message is cut short and keeps only plain characters.
+    published_tar "$commit" "1.0.0 %0A$(printf 'x%.0s' {1..60})"
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive says 1.0.0??0A$(printf 'x%.0s' {1..31}), not 1.0.0"* ]]
+    # A CR at the end, as a checkout on Windows may leave it, and no newline at all both pass.
+    published_tar "$commit" $'1.0.0\r\n'
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    published_tar "$commit" 1.0.0
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+}
+
+@test "release-verify reads VERSION in a zip archive too" {
+    local commit
+    release_repo zip
+    commit=$(git -C "$REPO" rev-parse HEAD)
+    ARCHIVE=zip published_tar "$commit"
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    ARCHIVE=zip published_tar "$commit" $'1.0.1\n'
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"VERSION in the archive says 1.0.1, not 1.0.0"* ]]
+    ARCHIVE=zip published_tar "$commit" -
+    tool release-verify --tag v1.0.0
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"the archive holds no example-1.0.0/VERSION"* ]]
 }

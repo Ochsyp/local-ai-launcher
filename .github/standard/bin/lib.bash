@@ -14,9 +14,15 @@
 #   version_lt A B        true when version A is lower than version B, both X.Y.Z
 #   check_sums DIR        true when DIR/SHA256SUMS lists exactly the other files of DIR and
 #                         matches them; else false after an error that names the problem
+#   check_version_file FILE X.Y.Z
+#                         true when FILE holds the bytes X.Y.Z, then at most one CR and one
+#                         newline; else false after an error that names the problem and
+#                         speaks of VERSION in the archive
 #   extract ARCHIVE PATH  print the member PATH of a .zip or .tar.gz ARCHIVE
 #   json_value FILE KEY   print the value of KEY in a release JSON file with one key per line,
 #                         without its quotes; false unless KEY is there exactly once
+#   default_branch REMOTE print the ref of REMOTE's default branch: its HEAD as a clone records
+#                         it, else main, else master; false when it has none of them
 # TOOL is the name of the script that sources this file. The tools run from the top of the
 # repository, where ci/ lives.
 
@@ -95,6 +101,26 @@ check_sums() {
     fi
 }
 
+check_version_file() {
+    local got
+    # The bytes as they are, so a blank line after the version counts as a second line.
+    got=$(head -c 1024 "$1"; printf x)
+    got=${got%x}
+    got=${got%$'\n'}
+    got=${got%$'\r'}
+    if [[ $got == *[$'\r\n']* ]]; then
+        error "VERSION in the archive holds more than one line"
+        return 1
+    fi
+    if [[ $got != "$2" ]]; then
+        # Shown short and harmless: the text goes into an Actions annotation.
+        got=${got//[^0-9A-Za-z.-]/?}
+        got=${got:0:40}
+        error "VERSION in the archive says ${got:-nothing}, not $2"
+        return 1
+    fi
+}
+
 # tar reads the archive on stdin, so it never takes a path with a colon for a remote tape host.
 extract() {
     case $1 in
@@ -128,4 +154,16 @@ run_hook() {
         TEMP=$temp TMP=$temp "${POWERSHELL:-powershell.exe}" -NoProfile -ExecutionPolicy Bypass \
             -File "$(win_path "ci/$name.ps1")" "$@" || return
     fi
+}
+
+default_branch() {
+    local ref
+    for ref in "$(git symbolic-ref --quiet "refs/remotes/$1/HEAD" 2> /dev/null || true)" \
+        "refs/remotes/$1/main" "refs/remotes/$1/master"; do
+        if [[ -n $ref ]] && git rev-parse --verify --quiet "$ref^{commit}" > /dev/null; then
+            printf '%s\n' "$ref"
+            return 0
+        fi
+    done
+    return 1
 }
