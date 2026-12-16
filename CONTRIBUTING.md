@@ -165,10 +165,11 @@ Run these from the repository root.
 
 CI adds the rest:
 
-- The `ci` workflow runs the job `standard` (the standard's copies, the config, actionlint, the
-  standard's suites, the privacy rules over the tree, `VERSION` against `CHANGELOG.md`, and the
-  pull request's title and changelog entry), the stages `lint` and `test` (`ci/lint.ps1` and
-  `ci/test.ps1` on Windows), `hooks-windows`, and the gate `all-passed`.
+- The `ci` workflow runs the stages `lint` and `test` (`ci/lint.ps1` and `ci/test.ps1` on
+  Windows), `hooks-windows`, the gate `all-passed`, and the job `standard`. That job checks:
+  - the standard's copies, the config, actionlint and the standard's suites;
+  - the privacy rules over the tree, and the documents against `docs/writing.md`;
+  - `VERSION` against `CHANGELOG.md`, and the pull request's title and changelog entry.
 - The `secret-scan` workflow runs the job `scan`.
 - `release.yml` runs its dry run (see [Release contract](#release-contract)) for a pull request that
   changes `VERSION`, `.gitattributes`, `.github/standard.conf`, the release workflows or tools, or
