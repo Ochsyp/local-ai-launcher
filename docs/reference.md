@@ -8,13 +8,12 @@ This page is the reference for the launcher's verbs and what they report:
 
 ## Running it
 
-`local-ai` works in any window once the launcher's folder is on your Path (see
-[Install from a release](install.md#install-from-a-release)), and in `cmd.exe` in the launcher's
-folder. Elsewhere run `local-ai.cmd` by its path. `local-ai.cmd` without a verb runs `start`.
+Where `local-ai` works, and why to run it from PowerShell in a folder you do not trust, the
+README's [Use it](../README.md#use-it) says. It also works in `cmd.exe` in the launcher's folder;
+elsewhere run `local-ai.cmd` by its path. `local-ai.cmd` without a verb runs `start`.
 
-The launcher's own messages write commands as `local-ai`. Write `local-ai` without quotes, and in
-a folder you do not trust run it from PowerShell.
-[Launcher updates](../SECURITY.md#launcher-updates) in SECURITY.md explains both.
+The launcher's own messages write commands as `local-ai`. Write `local-ai` without quotes;
+[Launcher updates](../SECURITY.md#launcher-updates) in SECURITY.md explains why.
 
 `local-ai.cmd` sets the execution policy `RemoteSigned` for its own run only, so the PC's policy
 stays as it is. The window pauses, so that a window a shortcut opened stays readable:
@@ -28,29 +27,21 @@ With `-Json` it never pauses.
 
 ## Commands
 
-| Command | What it does |
-|---|---|
-| `local-ai install` | Installs what is missing, as the settings ask. |
-| `local-ai start [-NoBrowser]` | Starts the services of [What it runs](services.md#what-it-runs). |
-| `local-ai stop` | Stops what `start` started and unloads `local-chat`. |
-| `local-ai status [-Json]` | Reports what runs and what needs attention; see [What status checks](#what-status-checks). |
-| `local-ai update [-Tools] [-Rollback]` | Updates a release install of the launcher, and the parts, after you confirm; see below and [Updates](updates.md). |
-| `local-ai uninstall [-RemoveData]` | Removes what `install` set up, after you confirm; see [Uninstall](updates.md#uninstall). |
-| `local-ai shortcuts [-Remove]` | Creates or removes the Start menu shortcuts; see [Start menu shortcuts](#start-menu-shortcuts). |
-
-More on each:
+The README's [verbs table](../README.md#use-it) lists the verbs. More on each:
 
 - **`install`** never changes an installed Open WebUI version; that is `update`'s job.
 - **`start`** runs `install` first when Ollama, the chat model or Open WebUI is not installed
   yet. A missing image or file part only turns that part off, with a warning. It opens the
   browser unless `-NoBrowser` is given, and prints the web address and the endpoint for coding
-  tools.
+  tools. [What it runs](services.md#what-it-runs) lists the services.
 - **`stop`**: which Ollama app it quits, see [The Ollama app](services.md#the-ollama-app).
-- **`status -Json`** prints one line of JSON and nothing else.
+- **`status`**: see [What status checks](#what-status-checks). With `-Json` it prints one line of
+  JSON and nothing else.
 - **`update`** brings a release install of the launcher to its latest release, and every part
   to its pin, after it shows the plan and you confirm. `-Tools` also upgrades the winget
-  packages; `-Rollback` returns to the launcher version before.
-- **`uninstall -RemoveData`** also deletes the data folders.
+  packages; `-Rollback` returns to the launcher version before. See [Updates](updates.md).
+- **`uninstall -RemoveData`** also deletes the data folders; see [Uninstall](updates.md#uninstall).
+- **`shortcuts`**: see [Start menu shortcuts](#start-menu-shortcuts).
 
 A switch that does not belong to the verb is an error.
 

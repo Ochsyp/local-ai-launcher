@@ -28,10 +28,15 @@ updates:
         patterns: ["*"]
   # tests\requirements.txt, which CI installs for the image gate tests. The gate itself runs
   # with the aiohttp that ComfyUI's venv holds, so merging such a bump does not change it.
+  # aiohttp and yarl stay at the versions of that venv and move by hand; the packages they pull
+  # in, and uv in requirements-live.txt, follow Dependabot.
   - package-ecosystem: pip
     directory: /tests
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: aiohttp
+      - dependency-name: yarl
     commit-message:
       prefix: chore(deps)
     groups:

@@ -14,6 +14,10 @@ All notable changes to this project are listed here. The format follows
   which the release zip holds: install, services, file tools, settings, updates and reference.
 - They moved word for word first, then became lists and tables. The release contract moved from
   CONTRIBUTING.md to `docs/release-contract.md`.
+- The final check's texts: each of seven points is said once and linked from the other pages.
+  `tests\requirements.txt` says that Dependabot moves the packages aiohttp and yarl pull in.
+- Dependabot leaves aiohttp and yarl in `tests\requirements.txt` alone; they stay at the versions
+  of ComfyUI's venv, which runs the image gate.
 - The README's check of `install.ps1` prints `True` when its SHA-256 matches its line in
   `SHA256SUMS`, instead of two values to compare by eye.
 - Repository standard 1.5.0: the copies and blocks of this release.

@@ -1,8 +1,9 @@
 # Packages tests\test_image_gate.py needs: aiohttp and yarl, pinned to the versions in ComfyUI's
-# venv, which runs the image gate, and every package they pull in, resolved as of
-# ComfyUI.ExcludeNewer, each with the hashes of all its files. CI installs them with
-# --require-hashes --only-binary :all:. Dependabot proposes updates. When one needs a package this
-# file does not list, write it again, with the two pins and the cut-off of that day:
+# venv, which runs the image gate, and every package they pull in, each with the hashes of all its
+# files. CI installs them with --require-hashes --only-binary :all:. The packages they pull in were
+# resolved as of ComfyUI.ExcludeNewer; Dependabot moves them on, so some are newer than that.
+# Dependabot leaves aiohttp and yarl alone; they move by hand with ComfyUI. When an update needs a
+# package this file does not list, write it again, with the two pins and the cut-off of that day:
 #   uv pip compile <file with the aiohttp and yarl pins> --generate-hashes --python-version 3.13
 #     --python-platform x86_64-pc-windows-msvc --exclude-newer <ComfyUI.ExcludeNewer>
 #     --no-header --no-annotate

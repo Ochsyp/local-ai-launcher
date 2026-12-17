@@ -171,15 +171,10 @@ CI adds the rest:
   - the privacy rules over the tree, and the documents against `docs/writing.md`;
   - `VERSION` against `CHANGELOG.md`, and the pull request's title and changelog entry.
 - The `secret-scan` workflow runs the job `scan`.
-- `release.yml` runs its dry run, which builds the release twice, for a pull request
-  that changes one of these:
-  - `VERSION`, `.gitattributes` or `.github/standard.conf`;
-  - the release workflows, the standard's release tools, or the `lib.bash` and `conf` they use;
-  - `ci/release-build.ps1`.
-
-  A change to `.github/scripts/` alone gets no dry run; `tests/Release.Tests.ps1` checks it. Nor
-  does a change to `src/`, `config/` or `docs/`, although they ship in the zip; the release
-  run on `main` builds them before anything is drafted.
+- `release.yml` runs its dry run for a pull request that touches the release files, which
+  [Releasing](#releasing) lists. A change to `.github/scripts/` alone gets no dry run;
+  `tests/Release.Tests.ps1` checks it. Nor does a change to `src/`, `config/` or `docs/`, although
+  they ship in the zip; the release run on `main` builds them before anything is drafted.
 
 CI fails on any skipped bats test. A Pester test skips only where the runner lacks what it needs,
 such as 8.3 short names. The Pester summary line shows how many skipped.

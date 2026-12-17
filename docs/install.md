@@ -10,15 +10,13 @@ This page covers what the README's [Get it](../README.md#get-it) leaves out:
 
 ## Install from a release
 
-The steps are in the README's [Get it](../README.md#get-it). Two more points:
+The steps are in the README's [Get it](../README.md#get-it). At step 2, the GitHub CLI also
+checks that the file belongs to that published release. Put the release's version in place of
+`vX.Y.Z`:
 
-- At step 2, the GitHub CLI also checks that the file belongs to that published release. Put
-  the release's version in place of `vX.Y.Z`:
-  `gh release verify-asset vX.Y.Z install.ps1 --repo Ochsyp/local-ai-launcher`.
-- At step 4, go on with `local-ai install`. If the launcher already ran on this PC, for example
-  from a git clone, the parts are installed already. Then `install.ps1` tells you to run
-  `local-ai status` instead, which says whether `local-ai update` should bring them to the new
-  version's pins.
+```powershell
+gh release verify-asset vX.Y.Z install.ps1 --repo Ochsyp/local-ai-launcher
+```
 
 ### What install.ps1 does
 
