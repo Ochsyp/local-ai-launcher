@@ -340,16 +340,29 @@ function plain_code(s) {
     gsub(/`[^`]*`/, "C0DE", s)
     return s
 }
-# Internal codes: rNN, "phase N", "note N".
-function codes(s, ln,    t) {
-    if (ck !~ /^(readme|security|docs|page|blocksec)$/) return
+# Internal codes: a request, decision, check or idea number such as r12, d3, c5 or i14; an
+# answer such as "Q2 = A"; "phase N"; "note N". A name such as i386 or c99 is no code, and a
+# code span is never read, so `c5` as a variable passes.
+function codes(s, ln,    t, r, w, found) {
+    if (ck !~ /^(readme|security|docs|page|blocksec|changelog)$/) return
     t = plain(s)
-    if (match(t, /(^|[^A-Za-z0-9_])r[0-9]+([^A-Za-z0-9_]|$)/) || match(t, /[Pp]hase [0-9]+/) ||
-        match(t, /[Nn]ote [0-9]+/)) {
-        t = substr(t, RSTART, RLENGTH)
-        gsub(/^[^A-Za-z]+|[^A-Za-z0-9]+$/, "", t)
-        report(ln, "internal-code", "\"" t "\" is an internal code; say what it means instead")
+    # A bare address is no prose: a path such as /r2-tool/ in it is no code.
+    gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^ \t<>)]*/, "URL", t)
+    found = ""
+    r = t
+    while (match(r, /(^|[^A-Za-z0-9_])[rdci][0-9]+([^A-Za-z0-9_]|$)/)) {
+        w = substr(r, RSTART, RLENGTH)
+        gsub(/^[^A-Za-z]+|[^A-Za-z0-9]+$/, "", w)
+        if (!(w in codename)) { found = w; break }
+        r = substr(r, RSTART + RLENGTH - 1)
     }
+    if (found == "" && (match(t, /(^|[^A-Za-z0-9_])[A-Z][0-9]+ ?= ?[A-Z]([^A-Za-z0-9_]|$)/) ||
+        match(t, /[Pp]hase [0-9]+/) || match(t, /[Nn]ote [0-9]+/))) {
+        found = substr(t, RSTART, RLENGTH)
+        gsub(/^[^A-Za-z]+|[^A-Za-z0-9]+$/, "", found)
+    }
+    if (found != "")
+        report(ln, "internal-code", "\"" found "\" is an internal code; say what it means instead")
 }
 # The words of s, as a sentence counts them.
 function nwords(s,    n, w, i, k) {
@@ -518,6 +531,9 @@ BEGIN {
     name[1] = "What you need"; name[2] = "Get it"; name[3] = "Use it"
     name[4] = "What can go wrong"; name[5] = "Where the details are"; name[6] = "Licence"
     # The digits in two pieces: sixteen in a row are what ntfs-serial in the disk pack matches.
+    # Names that look like codes: processors and C standards.
+    split("i386 i486 i586 i686 c89 c90 c99 c11 c17 c18 c23", w_)
+    for (i in w_) codename[w_[i]] = 1
     hex = "0123456789" "ABCDEF"
     for (i = 0; i < 16; i++) hexval[substr(hex, i + 1, 1)] = i
 }

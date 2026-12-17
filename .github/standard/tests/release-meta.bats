@@ -431,19 +431,20 @@ entry() {
     [ "$status" -eq 1 ]
 }
 
-@test "changelog-entry holds the added lines to 100 columns and a trailing (phase N)" {
+@test "changelog-entry holds the added lines to 100 columns, and leaves internal codes to doc-check" {
     pr_start feat/x
     sed -i "s/^- A first feature\.\$/- A first feature.\n- $(printf 'w%.0s' {1..99})/" "$REPO/CHANGELOG.md"
     commit_pr
     entry feat/x
     [ "$status" -eq 1 ]
     [[ $stderr == *"CHANGELOG.md:12: a line the pull request adds is longer than 100 columns"* ]]
+    # A phase is no form it asks for any more; doc-check finds "phase 2" as an internal code.
     pr_start feat/y
     sed -i 's/^- A first feature\.$/- A first feature.\n- Built in phase 2 of the plan./' "$REPO/CHANGELOG.md"
     commit_pr
     entry feat/y
-    [ "$status" -eq 1 ]
-    [[ $stderr == *"CHANGELOG.md:12: name a phase only as a trailing \"(phase N)\""* ]]
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+    [ -z "$stderr" ]
 }
 
 # Build the branch $1 in $REPO as pr_start does, with main on a bare remote origin, so that
@@ -466,7 +467,7 @@ long_line() {
     printf -- '- %s' "$(printf 'w%.0s' {1..99})"
 }
 
-@test "changelog-entry --push holds the lines a pushed commit adds to 100 columns and a trailing (phase N)" {
+@test "changelog-entry --push holds the lines a pushed commit adds to 100 columns" {
     push_start feat/x
     sed -i "s/^- A first feature\.\$/- A first feature.\n$(long_line)/" "$REPO/CHANGELOG.md"
     commit_pr
@@ -484,8 +485,7 @@ long_line() {
     sed -i 's/^- Short\.$/- Built in phase 2 of the plan./' "$REPO/CHANGELOG.md"
     commit_pr
     push_entry
-    [ "$status" -eq 1 ]
-    [[ $stderr == *"CHANGELOG.md:12: name a phase only as a trailing \"(phase N)\""* ]]
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
 }
 
 @test "changelog-entry --push passes old lines, a release section, a branch without an entry, and a push without a base" {
@@ -511,7 +511,7 @@ long_line() {
     push_entry
     [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
     # No remote branch to compare with: a push to a URL, or a remote without main or master.
-    sed -i 's/^- The first release\.$/- Built in phase 3 of the plan./' "$REPO/CHANGELOG.md"
+    sed -i "s/^- The first release\\.\$/$(long_line)x/" "$REPO/CHANGELOG.md"
     commit_pr
     push_entry
     [ "$status" -eq 1 ]

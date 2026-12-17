@@ -9,7 +9,7 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
-- Repository standard 2.2.0: the copies and blocks of this release.
+- Repository standard 2.2.1: the copies and blocks of this release.
 - Repository standard 1.5.0: the copies and blocks of this release. The standard no longer sets a
   Dependabot cooldown, so the files server and the test packages lose theirs, which was 14 days
   in 1.2.1.

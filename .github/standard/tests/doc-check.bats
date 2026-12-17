@@ -388,6 +388,37 @@ EOF
     count_is 3
 }
 
+# Each kind of internal number, and names that only look like one: a processor, a C standard, a
+# paper size, a key, a word with digits in it, and a variable in a code span.
+@test "decision, check and idea numbers and an answer such as Q2 = A are internal codes; look-alikes are not" {
+    printf '%s\n' '# Page' '' 'As d7 said.' '' 'See c5.' '' 'From i14.' '' 'We chose Q2 = A.' '' \
+        'Also D3=B here.' '' 'Built for i386 and i686, in c99 and c11.' '' \
+        'A4 paper, a C4 envelope, the D4 key, an R2 bucket.' '' 'The i18n files and r2d2.' '' \
+        'Set `c5` to `Q2 = A`, then `i14`.' '' 'D1 is the first drive, d is a letter.' '' \
+        'See https://example.invalid/r2-tool/c5 for it.' | put docs/page.md
+    run_check
+    has docs/page.md 3 internal-code '"d7" is an internal code'
+    has docs/page.md 5 internal-code '"c5"'
+    has docs/page.md 7 internal-code '"i14"'
+    has docs/page.md 9 internal-code '"Q2 = A"'
+    has docs/page.md 11 internal-code '"D3=B"'
+    count_is 5
+}
+
+# release-build makes the release notes from the [Unreleased] lines, so they are read too; a
+# released section stays as it was, "(phase N)" included.
+@test "internal codes in the new CHANGELOG lines are found; past releases are not read" {
+    {
+        printf '# Changelog\n\n## [Unreleased]\n\n### Added\n\n'
+        printf -- '- A new check (phase 2)\n- The fix of r12.\n- A plain line.\n\n'
+        printf '## [1.0.0] - 2026-01-01\n\n- The first release (phase 1), as r9 and Q2 = A asked.\n'
+    } | put CHANGELOG.md
+    run_check
+    has CHANGELOG.md 7 internal-code '"phase 2" is an internal code'
+    has CHANGELOG.md 8 internal-code '"r12"'
+    count_is 2
+}
+
 @test "DOC_CHECK=warn exits 0, fail exits 1, and in Actions each finding is an annotation" {
     printf '# Page\n\n%s.\n' "$(words 31)" | put docs/page.md
     run_check

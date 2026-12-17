@@ -158,8 +158,11 @@ The Licence section is needed only where the repository has a `LICENSE` file.
 ### Rule 6: terms and internal codes
 
 - Explain a term where it first appears, or link to where it is explained.
-- Keep internal codes out of the README, SECURITY and docs/: a request number such as `r12`, a
-  `phase 3` or a `note 5`. Say what the code stands for instead.
+- Keep internal codes out of the README, SECURITY, docs/ and the new lines of `CHANGELOG.md`,
+  which become the release notes. Such a code is a number like `r12`, `d3`, `c5` or `i14`, an
+  answer like `Q2 = A`, a `phase 3` or a `note 5`. Say what the code stands for instead.
+- A name that only looks like a code, such as `i386` or `c99`, passes; put any other in a code
+  span.
 
 ### Rule 7: length budgets
 
@@ -217,7 +220,7 @@ Each finding names the file, the line and the check:
 | `length` | a file or a new CHANGELOG bullet over its budget (rule 7) | move, split or cut |
 | `link` | a relative link to no tracked file or folder, or to no heading | fix the path or the anchor |
 | `archive-link` | a link from a file that ships to one that `export-ignore` keeps out of the release archive | link to its page on GitHub instead |
-| `internal-code` | `r12`, `phase 3` or `note 5` in the README, SECURITY or docs/ (rule 6) | say what it stands for |
+| `internal-code` | `r12`, `Q2 = A`, `phase 3` or `note 5` in the README, SECURITY, docs/ or a new CHANGELOG line (rule 6) | say what it stands for |
 
 How it counts:
 

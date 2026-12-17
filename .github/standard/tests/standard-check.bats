@@ -317,6 +317,24 @@ make_consumer() {
     [[ $stderr == *".gitleaks.toml: removed by the standard; delete it"* ]]
 }
 
+# A git grep that fails must not read as "no marker found".
+@test "a search for gitleaks' inline allow marker that fails, fails the check" {
+    local real
+    make_consumer
+    real=$(command -v git)
+    stub_init
+    mkstub git << STUB
+for arg in "\$@"; do
+    if [[ \$arg == grep ]]; then echo 'fatal: cannot read the index' >&2; exit 128; fi
+done
+exec '$real' "\$@"
+STUB
+    PATH="$STUB_BIN:$PATH" check --staged
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"cannot search for gitleaks' inline allow marker: git grep ended with status 128"* ]] ||
+        { printf '%s\n' "$stderr" >&2; return 1; }
+}
+
 @test "--ci compares VISIBILITY with GitHub" {
     make_consumer
     PRIVATE=true check --ci
@@ -629,7 +647,11 @@ run_install_tools() {
     mkdir -p "$tools/bats-core-1.13.0/bin"
     printf '#!/bin/bash\necho "Bats 1.13.0"\n' > "$tools/bats-core-1.13.0/bin/bats"
     chmod +x "$tools/bats-core-1.13.0/bin/bats"
-    mkstub git <<< 'echo 3bca150ec86275d6d9d5a4fd7d48ab8b6c6f3d87'
+    mkstub git << 'STUB'
+case $* in
+    *rev-parse*) echo 3bca150ec86275d6d9d5a4fd7d48ab8b6c6f3d87 ;;
+esac
+STUB
     PATH="$STUB_BIN:$PATH" run_install_tools bats
     [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
     [ "$output" = "$tools/bin" ]
@@ -638,6 +660,23 @@ run_install_tools() {
     [ "$status" -eq 0 ]
     [ "$output" = "$tools/bin" ]
     [ "$(awk 'END { print NR }' "$BATS_TEST_TMPDIR/github-path")" -eq 1 ]
+}
+
+# A clone at the pinned commit can still hold changed files, which would run as bats.
+@test "install-tools refuses a bats clone at the pinned commit with changes in it" {
+    local tools=$BATS_TEST_TMPDIR/runner/tools
+    stub_init
+    mkdir -p "$tools/bats-core-1.13.0/bin"
+    mkstub git << 'STUB'
+case $* in
+    *rev-parse*) echo 3bca150ec86275d6d9d5a4fd7d48ab8b6c6f3d87 ;;
+    *status*) echo ' M bin/bats' ;;
+esac
+STUB
+    PATH="$STUB_BIN:$PATH" run_install_tools bats
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"bats-core v1.13.0 in $tools/bats-core-1.13.0 has changes; remove that folder"* ]] ||
+        { printf '%s\n' "$stderr" >&2; return 1; }
 }
 
 @test "install-tools installs the PowerShell modules only on Windows, from a download that matches its pin" {

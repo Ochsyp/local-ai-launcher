@@ -204,6 +204,15 @@ generic_archive() {
         die "git archive failed"
 }
 
+# Write the member $2 of the archive $1 into the file $3. Exit 1 when the archive cannot be read,
+# after extract's error, or holds no $2, which the error names, with $4 behind when given.
+member() {
+    local status=0
+    extract "$1" "$2" > "$3" || status=$?
+    (( status != 1 )) || die "the archive holds no $2${4:+ $4}"
+    (( status == 0 )) || exit 1
+}
+
 # Build the release into the folder $1: $1/assets/* and $1/notes.md.
 build() {
     local dir=$1 asset base file
@@ -224,8 +233,7 @@ build() {
     done
     [[ -f $dir/assets/$archive_name ]] || die "the build wrote no $archive_name"
     # The same rule as the verify job after the publish, where a miss costs a new version.
-    extract "$dir/assets/$archive_name" "$name-$version/VERSION" > "$tmp/VERSION" 2> /dev/null ||
-        die "the archive holds no $name-$version/VERSION"
+    member "$dir/assets/$archive_name" "$name-$version/VERSION" "$tmp/VERSION"
     check_version_file "$tmp/VERSION" "$version" || exit 1
     if has_hook release-check; then
         run_hook release-check --archive "$(mixed_path "$dir/assets/$archive_name")" \
@@ -233,8 +241,7 @@ build() {
     fi
     for asset in "${assets[@]}"; do
         base=${asset##*/}
-        extract "$dir/assets/$archive_name" "$name-$version/$asset" > "$tmp/member" 2> /dev/null ||
-            die "the archive holds no $name-$version/$asset (RELEASE_ASSETS)"
+        member "$dir/assets/$archive_name" "$name-$version/$asset" "$tmp/member" "(RELEASE_ASSETS)"
         if [[ -e $dir/assets/$base ]]; then
             cmp -s "$tmp/member" "$dir/assets/$base" ||
                 die "the asset $base differs from $asset in the archive"
@@ -401,6 +408,10 @@ compare_draft() {
 }
 
 if [[ -n $draft ]]; then
+    # extract falls back on Windows' tar.exe where unzip is missing; the comparison has none.
+    if [[ $archive_name == *.zip ]] && ! command -v unzip > /dev/null 2>&1; then
+        die "comparing a zip needs unzip, which this host lacks; compare on Linux"
+    fi
     dir=${out:-$tmp/build}
     build "$dir"
     [[ -z $out ]] || say "wrote the build of $commit to $out"

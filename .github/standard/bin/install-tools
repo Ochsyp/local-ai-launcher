@@ -70,13 +70,17 @@ linux_x86_64() {
 }
 
 install_bats() {
-    local dir="$root/bats-core-$BATS_VERSION"
+    local dir="$root/bats-core-$BATS_VERSION" changes
     if [[ ! -d $dir ]]; then
         git -c advice.detachedHead=false clone --quiet --depth 1 --branch "v$BATS_VERSION" \
             https://github.com/bats-core/bats-core.git "$dir" || fail "cannot clone bats-core"
     fi
     [[ $(git -C "$dir" rev-parse HEAD) == "$BATS_COMMIT" ]] ||
         fail "bats-core v$BATS_VERSION is not at the pinned commit"
+    # Outside Actions the folder is shared and kept, so a file changed in it would run as bats.
+    changes=$(git -C "$dir" status --porcelain --untracked-files=all) ||
+        fail "cannot read the state of bats-core in $dir; remove that folder"
+    [[ -z $changes ]] || fail "bats-core v$BATS_VERSION in $dir has changes; remove that folder"
     # A small launcher, since bats finds its libexec next to its own script.
     printf '#!/bin/bash\nexec "%s/bin/bats" "$@"\n' "$dir" > "$bin/bats"
     chmod +x "$bin/bats"

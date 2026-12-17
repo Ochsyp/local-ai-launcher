@@ -4,8 +4,8 @@
 # when they add a line under ## [Unreleased]; or a version heading, as a release pull request
 # does; or, from a branch fix/release-X.Y.Z-<slug>, a line in the section of X.Y.Z, as the fix of
 # a draft release does. A Dependabot pull request, by dependabot[bot] from a dependabot/ branch,
-# needs no line. Each added line inside a section must keep to 100 columns and may name a
-# phase only as a trailing "(phase N)". Lines that were there before are never checked.
+# needs no line. Each added line inside a section must keep to 100 columns; doc-check reads the
+# words of the lines under ## [Unreleased]. Lines that were there before are never checked.
 #   changelog-entry               in CI; reads BASE (the pull request's base commit), HEAD_REF
 #                                 (its branch) and AUTHOR (its author)
 #   changelog-entry --push R REV  for pre-push: only the form of the lines that the commit REV
@@ -96,11 +96,6 @@ while IFS= read -r diff_line; do
     if [[ -n $where ]]; then
         if (( ${#text} > 100 )); then
             error "CHANGELOG.md:$line_no: a line the pull request adds is longer than 100 columns"
-            status=1
-        fi
-        rest=${text% (phase [0-9]*)}
-        if [[ $rest =~ [Pp]hase\ [0-9] ]]; then
-            error "CHANGELOG.md:$line_no: name a phase only as a trailing \"(phase N)\""
             status=1
         fi
     fi

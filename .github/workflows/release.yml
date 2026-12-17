@@ -27,6 +27,8 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/image.yml
       - '.github/standard/bin/release-*'
+      - .github/standard/bin/lib.bash
+      - .github/standard/bin/conf
       - 'ci/release-*'
   release:
     types: [published, edited]
