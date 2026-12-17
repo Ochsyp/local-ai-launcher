@@ -10,36 +10,46 @@ All notable changes to this project are listed here. The format follows
 ### Changed
 
 - Repository standard 2.2.1: the copies and blocks of this release.
-- Repository standard 1.5.0: the copies and blocks of this release. The standard no longer sets a
-  Dependabot cooldown, so the files server and the test packages lose theirs, which was 14 days
-  in 1.2.1.
-- The README and SECURITY.md explain each topic once and link to each other. SECURITY.md holds
-  what the stack trusts and protects, the README how to use it, and CONTRIBUTING.md how to check
-  a change; the README's *Security notes* and *Development* became short pointers.
+- The README is short and keeps the steps a user takes. The details moved to pages under `docs/`,
+  which the release zip holds: install, services, file tools, settings, updates and reference.
+- They moved word for word first, then became lists and tables. The release contract moved from
+  CONTRIBUTING.md to `docs/release-contract.md`.
+- The README's check of `install.ps1` prints `True` when its SHA-256 matches its line in
+  `SHA256SUMS`, instead of two values to compare by eye.
+- Repository standard 1.5.0: the copies and blocks of this release.
+- The standard no longer sets a Dependabot cooldown, so the files server and the test packages
+  lose theirs, which was 14 days in 1.2.1.
+- The README and SECURITY.md explain each topic once and link to each other.
+- SECURITY.md holds what the stack trusts and protects, the README how to use it, and
+  CONTRIBUTING.md how to check a change. The README's *Where the details are* points to SECURITY.md
+  and CONTRIBUTING.md.
 - A second pass folds what README, SECURITY.md and CONTRIBUTING.md said twice, and keeps every
-  fact. A warning stays where the reader acts, and the release contract stays complete. The
-  README's *What can go wrong* links each symptom to its section, and the PowerShell 7 advice
+  fact. A warning stays where the reader acts, and the release contract stays complete.
+- The README's *What can go wrong* links each symptom to its section. The PowerShell 7 advice
   moved to *Where to run it*.
 - The files server is `@modelcontextprotocol/server-filesystem` 2.4.2, with
-  `@modelcontextprotocol/server` and `core` held at 2.4.0. 2.4.0 can also serve HTTP on a port,
-  which the launcher never turns on, so the server still talks only to mcpo over stdio and opens
-  no port. Its HTTP code loads at every start all the same, and with it three new packages:
-  `@modelcontextprotocol/node`, `@hono/node-server` and `hono`. `install` updates the server
-  and wants about 20 MB free for it.
+  `@modelcontextprotocol/server` and `core` held at 2.4.0.
+- Since 2.4.0 the files server can also serve HTTP on a port. The launcher never turns that on,
+  so the server still talks only to mcpo over stdio and opens no port.
+- Its HTTP code loads at every start all the same, and with it three new packages:
+  `@modelcontextprotocol/node`, `@hono/node-server` and `hono`.
+- `install` updates the files server and wants about 20 MB free for it.
 - New versions no longer have to be 14 days old before the launcher takes them. The pins stay
   exact, and the lockfile keeps an integrity hash for every package.
 
 ### Security
 
 - server-filesystem 2.4.0 and 2.4.1 fix GHSA-rq2p-q7c4-6g27: a folder swapped for a link between
-  the server's check and its listing could reveal the names of entries outside `Files.Root`. On
-  Windows, 2.4.1 only narrows that race, as for reads. 2.4.2 fixes GHSA-6ffx-f875-85xq: errors
-  about links named files outside `Files.Root`. Its other fixes concern `--read-only-dir` and
-  allowed folders whose names are not UTF-8, which the launcher does not use.
-- The files server's lockfile holds minimatch at 11.0.10, which fixes GHSA-3924-r96c-gp9w: a
-  `__proto__` key in the options of one `minimatch()` call could change how its shared cache
-  matches the same pattern for later calls. The files server passes only fixed options, so its
-  search and listing tools could not reach it.
+  the server's check and its listing could reveal the names of entries outside `Files.Root`.
+- On Windows, 2.4.1 only narrows that race, as for reads.
+- server-filesystem 2.4.2 fixes GHSA-6ffx-f875-85xq: errors about links named files outside
+  `Files.Root`.
+- Its other fixes concern `--read-only-dir` and allowed folders whose names are not UTF-8, which
+  the launcher does not use.
+- The files server's lockfile holds minimatch at 11.0.10, which fixes GHSA-3924-r96c-gp9w.
+- In that flaw, a `__proto__` key in the options of one `minimatch()` call could change how its
+  shared cache matches the same pattern for later calls.
+- The files server passes only fixed options, so its search and listing tools could not reach it.
 
 ## [1.2.1] - 2026-11-28
 

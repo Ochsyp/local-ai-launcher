@@ -22,7 +22,7 @@ param(
     [switch]$NoBrowser,
     [switch]$Rollback,
     # update passes the tag of the version it staged to that version's update, which every later
-    # version must accept: part of the release contract in CONTRIBUTING.md, and not for people.
+    # version must accept: part of the release contract in docs\release-contract.md, not for people.
     [Parameter(DontShow)]
     [string]$ActivateLauncher = ''
 )
