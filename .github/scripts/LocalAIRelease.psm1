@@ -5,7 +5,7 @@
 # Functions behind ci\release-build.ps1, which the standard's release.yml runs: the release zip
 # with its manifest, the check of that zip, the asset install.ps1 taken from it, and SHA256SUMS.
 # The standard's own tools check VERSION, CHANGELOG.md and the tags, and write the release notes.
-# CONTRIBUTING.md describes the release contract they keep, and tests\Release.Tests.ps1 tests them.
+# docs\release-contract.md describes the release contract they keep, and tests\Release.Tests.ps1 tests them.
 # They run in Windows PowerShell 5.1 with git on PATH.
 # Every function takes its inputs as parameters, so importing the module runs nothing.
 
@@ -18,7 +18,8 @@ $script:ReleaseName = 'local-ai-launcher'
 $script:ManifestName = 'local-ai-release.json'
 # What .gitattributes marks export-ignore, folders with a trailing '/'. tests\Release.Tests.ps1 checks that the two agree.
 $script:DevPaths = @('.github/', '.githooks/', 'ci/', 'tests/', '.editorconfig', '.gitattributes', '.gitignore', '.gitleaksignore', '.shellcheckrc',
-    'PSScriptAnalyzerSettings.psd1', 'CONTRIBUTING.md', 'docs/writing.md')
+    'PSScriptAnalyzerSettings.psd1', 'CONTRIBUTING.md', 'docs/writing.md',
+    'docs/release-contract.md')
 # The extensions .gitattributes gives CRLF and those it marks binary. Every other file of a release has LF line ends only.
 $script:CrlfExtensions = @('.ps1', '.psm1', '.psd1', '.cmd', '.bat')
 $script:BinaryExtensions = @('.ico', '.lnk', '.gguf', '.safetensors')
@@ -426,7 +427,7 @@ function Assert-ReleaseZip {
         }
     }
     if ($problems.Count -gt 0) {
-        throw ("The release zip $zipPath breaks the release contract in CONTRIBUTING.md:`n  " + ($problems -join "`n  "))
+        throw ("The release zip $zipPath breaks the release contract in docs\release-contract.md:`n  " + ($problems -join "`n  "))
     }
     Write-Host "The release zip $zipPath holds $($files.Count) files in $prefix and keeps the release contract."
 }

@@ -546,7 +546,9 @@ Describe 'This repository' {
             })
         $runtime = @($tracked | Where-Object {
                 $_ -ceq 'local-ai.cmd' -or $_.StartsWith('src/', [StringComparison]::Ordinal) -or $_.StartsWith('config/', [StringComparison]::Ordinal) -or
-                @('README.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', 'VERSION') -ccontains $_
+                @('README.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', 'VERSION') -ccontains $_ -or
+                # The user's docs pages ship; the writing rules and the release contract are for contributors.
+                ($_.StartsWith('docs/', [StringComparison]::Ordinal) -and @('docs/writing.md', 'docs/release-contract.md') -cnotcontains $_)
             })
         $exported | Should -Be $runtime
         foreach ($required in 'local-ai.cmd', 'src/local-ai.ps1', 'src/LocalAI.psm1', 'src/image_gate.py', 'config/defaults.psd1', 'README.md',

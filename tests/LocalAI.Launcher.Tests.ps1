@@ -654,13 +654,14 @@ Describe 'Save-LauncherRelease' {
         (Invoke-TestStaging).Message | Should -BeExactly "The release v1.1.0 names no commit of 40 lowercase hex digits ('')."
     }
 
-    It 'stages the zip the release tooling builds from a git repository' {
+    It 'stages the zip the release tooling builds from a git repository, with the docs pages a user reads and without those for contributors' {
         Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) '.github\scripts\LocalAIRelease.psm1') -Force
         $repository = Join-Path $work 'repository'
         $null = New-Item -ItemType Directory -Path $repository
         $files = @{
             'local-ai.cmd' = "@echo off`nexit /b 0`n"; 'src/local-ai.ps1' = "param()`n"; 'src/LocalAI.psm1' = "function Get-Test { 1 }`n"; 'config/defaults.psd1' = "@{ }`n"
             'README.md' = "# Test`n"; 'LICENSE' = "MIT License`n"; 'VERSION' = "1.1.0`n"; 'tests/Tool.Tests.ps1' = "Describe 'Tool' { }`n"
+            'docs/install.md' = "# Install`n"; 'docs/writing.md' = "# Writing`n"; 'docs/release-contract.md' = "# Release contract`n"; 'CONTRIBUTING.md' = "# Contributing`n"
         }
         foreach ($name in $files.Keys) {
             $full = Join-Path $repository $name
@@ -686,7 +687,7 @@ Describe 'Save-LauncherRelease' {
         $release.Commit = $built.Commit
         $result = Invoke-TestStaging
         $result.Path | Should -Be $target
-        $expected = @('config\defaults.psd1', 'LICENSE', 'local-ai-release.json', 'local-ai.cmd', 'README.md', 'src\local-ai.ps1', 'src\LocalAI.psm1', 'VERSION')
+        $expected = @('config\defaults.psd1', 'docs\install.md', 'LICENSE', 'local-ai-release.json', 'local-ai.cmd', 'README.md', 'src\local-ai.ps1', 'src\LocalAI.psm1', 'VERSION')
         @(Get-ChildItem -LiteralPath $target -Recurse -File | ForEach-Object { $_.FullName.Substring($target.Length + 1) } | Sort-Object) | Should -Be @($expected | Sort-Object)
     }
 }
@@ -1356,6 +1357,16 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         Should -Invoke Confirm-LocalAIAction -ModuleName LocalAI -Times 1 -Exactly
     }
 
+    It 'points current at a new version that holds a docs folder, which an older version had not, once that folder matches its manifest' {
+        $null = Write-TestReleaseFolder -Path (Join-Path $install.Versions 'v1.1.0') -Tag 'v1.1.0' -Files @{ 'docs/install.md' = "# Install`n"; 'docs/services.md' = "# Services`n" }
+        $run = Invoke-UpdateVerb -Context $context
+        $run.Code | Should -Be @(0)
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        (Read-LocalAIState -Path $paths.State).Launcher.Version | Should -BeExactly 'v1.1.0'
+        Test-Path -LiteralPath (Join-Path $install.Versions 'v1.1.0\docs\install.md') -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $install.Versions 'v1.0.0\docs') | Should -BeFalse
+    }
+
     It 'changes nothing when the answer is no: current, state.json and the parts stay, the new version stays staged, and the exit code is 2' {
         $world.Yes = $false
         $run = Invoke-UpdateVerb -Context $context
@@ -1420,6 +1431,19 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $launcher = (Read-LocalAIState -Path $paths.State).Launcher
         $launcher.Version | Should -BeExactly 'v1.0.0'
         $launcher.Previous | Should -BeExactly 'v1.1.0'
+    }
+
+    It 'goes back from a version with a docs folder to one without, which leaves the docs only in the newer folder, kept for going forward again' {
+        $null = Write-TestReleaseFolder -Path (Join-Path $install.Versions 'v1.1.0') -Tag 'v1.1.0' -Files @{ 'docs/install.md' = "# Install`n"; 'docs/services.md' = "# Services`n" }
+        [IO.File]::WriteAllText($currentFile, "v1.1.0`r`n")
+        $context.RepoRoot = Join-Path $install.Versions 'v1.0.0'
+        $context.ActivateLauncher = 'v1.0.0'
+        $run = Invoke-UpdateVerb -Context $context
+        $run.Code | Should -Be @(0)
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0`r`n"
+        Test-Path -LiteralPath (Join-Path $install.Versions 'v1.0.0\docs') | Should -BeFalse
+        @(Invoke-ModuleFunction 'Test-LauncherFolder' @{ Path = (Join-Path $install.Versions 'v1.0.0'); Tag = 'v1.0.0' }) | Should -BeNullOrEmpty
+        @(Invoke-ModuleFunction 'Test-LauncherFolder' @{ Path = (Join-Path $install.Versions 'v1.1.0'); Tag = 'v1.1.0' }) | Should -BeNullOrEmpty
     }
 
     It 'keeps the newer version active when the answer is no to going back' {
@@ -2336,14 +2360,13 @@ Describe 'install.ps1' {
         $scoped | Should -BeNullOrEmpty
     }
 
-    It 'runs through the shim, and names as the next step, only verbs that the release contract in CONTRIBUTING.md keeps' {
+    It 'runs through the shim, and names as the next step, only verbs that the release contract in docs\release-contract.md keeps' {
         $shimCalls = @($installAst.FindAll({ param($node) $node -is [Management.Automation.Language.CommandAst] -and
                     $node.CommandElements[0] -is [Management.Automation.Language.VariableExpressionAst] -and $node.CommandElements[0].VariablePath.UserPath -ceq 'shim' }, $true))
         $verbs = @($shimCalls | ForEach-Object { $_.CommandElements[1].Value })
         $verbs | Should -Be @('shortcuts')
         $known = InModuleScope LocalAI { Get-LocalAIVerb }
-        $contributing = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'CONTRIBUTING.md'))
-        $contract = $contributing.Substring($contributing.IndexOf('## Release contract'))
+        $contract = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'docs\release-contract.md'))
         foreach ($verb in @($verbs) + @('install')) {
             $known.ContainsKey($verb) | Should -BeTrue -Because "install.ps1 relies on the verb $verb"
             $contract.Contains("``$verb``") | Should -BeTrue -Because "the release contract names the verb $verb"

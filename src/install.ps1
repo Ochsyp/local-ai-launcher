@@ -7,7 +7,7 @@
 # it into versions\<tag>, and has that version's own LocalAI.psm1 write the shim local-ai.cmd and
 # the file current. -AddToPath adds the folder to the user's Path, and -Shortcuts creates the
 # Start menu shortcuts. Every release attaches this file as its asset install.ps1. Run it as a
-# file, or from the web as the README shows:
+# file, or from the web as docs\install.md shows:
 #   powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 [-Tag vX.Y.Z] [-AddToPath] [-Shortcuts]
 #   irm https://github.com/Ochsyp/local-ai-launcher/releases/download/vX.Y.Z/install.ps1 | iex
 #   & ([scriptblock]::Create((irm <that address>))) -Tag vX.Y.Z -AddToPath

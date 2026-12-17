@@ -1,0 +1,178 @@
+# Installing the launcher
+
+This page covers what the README's [Get it](../README.md#get-it) leaves out:
+
+- [Install from a release](#install-from-a-release): what `install.ps1` checks, its options,
+  when it refuses, and the one-line install.
+- [Install from a git clone](#install-from-a-git-clone), for contributors.
+- [Where to run it](#where-to-run-it), and where not.
+- [Releases](#releases): what a release holds, and how to check one.
+
+## Install from a release
+
+The steps are in the README's [Get it](../README.md#get-it). Two more points:
+
+- At step 2, the GitHub CLI also checks that the file belongs to that published release. Put
+  the release's version in place of `vX.Y.Z`:
+  `gh release verify-asset vX.Y.Z install.ps1 --repo Ochsyp/local-ai-launcher`.
+- At step 4, go on with `local-ai install`. If the launcher already ran on this PC, for example
+  from a git clone, the parts are installed already. Then `install.ps1` tells you to run
+  `local-ai status` instead, which says whether `local-ai update` should bring them to the new
+  version's pins.
+
+### What install.ps1 does
+
+```mermaid
+flowchart TD
+  A["Ask GitHub for the<br>latest release"] --> R{"A draft, prerelease<br>or not immutable?"}
+  R -->|yes| X
+  R -->|no| B["Download its zip"]
+  B --> C{"Zip's SHA-256 and every<br>file match?"}
+  C -->|no| X["Refuse; nothing changes"]
+  C -->|yes| D["Put the release into<br>versions\vX.Y.Z"]
+  D --> E["That version writes local-ai.cmd<br>and current"]
+```
+
+1. `install.ps1` asks GitHub for the latest release and downloads its zip.
+2. It checks the zip's SHA-256 against the digest GitHub lists, and every file against the
+   manifest in the zip.
+3. It puts the release into `versions\vX.Y.Z`.
+4. That version's own module then writes `local-ai.cmd` and the file `current`, which names the
+   active version.
+
+`install.ps1` reads no settings, so `Launcher.RequireImmutable` does not apply to it.
+
+Its options:
+
+| Option | What it does |
+|---|---|
+| `-Tag vX.Y.Z` | installs that release instead of the latest one |
+| `-AddToPath` | adds the launcher's folder to your user Path, so that `local-ai` works in the windows you open from then on |
+| `-Shortcuts` | runs `local-ai shortcuts` |
+
+It refuses, and then changes nothing:
+
+- a draft, a prerelease, or a release that is not immutable;
+- any failed check;
+- while another version is installed and whole, because `local-ai update` moves between
+  versions.
+
+To set up the active version anew, for example after `local-ai.cmd` was deleted, run it again
+with `-Tag` and that version.
+
+### The one-line install
+
+`install.ps1` also runs straight from the release, in one line:
+
+```powershell
+irm https://github.com/Ochsyp/local-ai-launcher/releases/download/v1.2.1/install.ps1 | iex
+```
+
+To pass options, make a script block of it:
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/Ochsyp/local-ai-launcher/releases/download/v1.2.1/install.ps1))) -AddToPath -Shortcuts
+```
+
+The address names one release, so it always gets the same `install.ps1`. The script still
+installs the latest release unless you pass `-Tag`.
+
+**Warning:** the one-liner runs the script as soon as it arrives, before you or anything else can
+check it. It trusts GitHub and the HTTPS connection alone. The steps of
+[Get it](../README.md#get-it) check the file first.
+
+## Install from a git clone
+
+For contributors.
+
+1. Clone the repository. If you downloaded it as a ZIP file, unblock the files first, since
+   Windows refuses to run downloaded scripts. Put your folder in place of the path:
+
+   ```powershell
+   Get-ChildItem -LiteralPath 'C:\path\to\local-ai-launcher' -Recurse -File | Unblock-File
+   ```
+
+2. Open a console window or Windows Terminal in the repository folder, and run
+   `.\local-ai.cmd install` there. To update the launcher's code, run `git pull` on `main`.
+
+## Where to run it
+
+Run `local-ai.cmd` from a console window, Windows Terminal or the Start menu shortcuts.
+
+**PowerShell 7.** Launcher 1.1.0 and older fail when run from PowerShell 7, with "The term
+'Get-FileHash' is not recognized". Their `local-ai.cmd` hands PowerShell 7's module path to
+Windows PowerShell, which then cannot load its own commands. Later versions clear that path. For
+an older version:
+
+- clear the path for that one command, as in `cmd /d /c "set PSModulePath=& local-ai update"`, in a
+  folder you trust;
+- or run it from Windows PowerShell or the Start menu shortcuts.
+
+Run `install.ps1` of 1.1.0 and older from Windows PowerShell too.
+
+**Packaged apps.** Do not run it from a terminal built into a packaged app, one that Windows runs
+in the app's own container. Windows puts the folders that such an app's processes create in
+`%LOCALAPPDATA%` and `%APPDATA%` into the package's private store. Other windows never see them
+there. The launcher detects this:
+
+- every verb but `status` then refuses to run, with exit code 1, and changes nothing;
+- `status` reports it;
+- `install.ps1` refuses as well.
+
+A private copy of `%LOCALAPPDATA%\local-ai` below `%LOCALAPPDATA%\Packages` also blocks every
+verb but `status`. Check whether the copy holds logs or state that the real folder lacks, then
+move it out of `%LOCALAPPDATA%\Packages`.
+
+## Releases
+
+A release on the [Releases page](https://github.com/Ochsyp/local-ai-launcher/releases) holds three
+files:
+
+| File | What it is |
+|---|---|
+| `local-ai-launcher-X.Y.Z.zip` | the folder `local-ai-launcher-X.Y.Z`, described below |
+| `install.ps1` | the zip's `src\install.ps1`, which installs a release; see [Install from a release](#install-from-a-release) |
+| `SHA256SUMS` | the SHA-256 of the zip and of `install.ps1` |
+
+The zip's folder holds `local-ai.cmd`, `src`, `config`, `docs`, `VERSION`, the README, the
+CHANGELOG, LICENSE and SECURITY.md. `docs` leaves out `docs\writing.md` and
+`docs\release-contract.md`, which are for contributors. It also holds the manifest
+`local-ai-release.json`, which lists the SHA-256 of every other file. The tests, CI and the
+other development files stay in the repository.
+
+GitHub Actions builds them from the commit that the tag `vX.Y.Z` names, and signs a build
+provenance attestation for each of them. A published release is immutable: its files and its tag
+cannot change.
+
+How they are built:
+
+- `.github/workflows/release.yml` builds each release on GitHub's hosted runners from a commit
+  on `main`, and only as a draft. The maintainer reviews and publishes it; publishing creates the
+  tag.
+- Each job gets only the permissions it needs. The job that writes the draft checks out only the
+  standard's `.github/standard/bin` of that commit and runs its `release-draft`, never the
+  launcher's own code or the build.
+- GitHub records a release attestation for each published release.
+- The build provenance attestations are signed through Sigstore's public-good instance and
+  recorded in its public transparency log.
+- `SHA256SUMS` and the manifest in the zip come with the release itself, so they show a damaged
+  download but are no signature; the attestations show where the files came from.
+
+To check a download, compare its SHA-256 with the line in `SHA256SUMS`. Put the release's
+version in place of `X.Y.Z`; this prints `True` when they match:
+
+```powershell
+$zip = 'local-ai-launcher-X.Y.Z.zip'
+(Get-Content .\SHA256SUMS) -contains ((Get-FileHash -Algorithm SHA256 ".\$zip").Hash.ToLowerInvariant() + "  $zip")
+```
+
+The GitHub CLI also checks where the zip came from, and that the release is the one GitHub
+attested. Run each of these, with the version in place of `X.Y.Z`; each must end without an
+error:
+
+- `gh attestation verify local-ai-launcher-X.Y.Z.zip --repo Ochsyp/local-ai-launcher --signer-workflow Ochsyp/local-ai-launcher/.github/workflows/release.yml --source-ref refs/heads/main --deny-self-hosted-runners`
+- `gh release verify vX.Y.Z --repo Ochsyp/local-ai-launcher`
+- `gh release verify-asset vX.Y.Z local-ai-launcher-X.Y.Z.zip --repo Ochsyp/local-ai-launcher`
+
+[CONTRIBUTING.md](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md), which
+the zip leaves out, describes how a release is made and what each one holds.

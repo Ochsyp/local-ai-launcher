@@ -34,6 +34,8 @@ package-lock.json text eol=lf
 *.gguf binary
 *.safetensors binary
 
-# git archive leaves this out of the release zip too. tests\Release.Tests.ps1 checks that every
-# other tracked file is a file the launcher runs or one of its documents.
+# git archive leaves these out of the release zip too: they are for contributors.
+# tests\Release.Tests.ps1 checks that every other tracked file is a file the launcher runs or one
+# of its documents.
 /PSScriptAnalyzerSettings.psd1 export-ignore
+/docs/release-contract.md export-ignore
