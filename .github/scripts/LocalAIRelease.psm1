@@ -18,7 +18,7 @@ $script:ReleaseName = 'local-ai-launcher'
 $script:ManifestName = 'local-ai-release.json'
 # What .gitattributes marks export-ignore, folders with a trailing '/'. tests\Release.Tests.ps1 checks that the two agree.
 $script:DevPaths = @('.github/', '.githooks/', 'ci/', 'tests/', '.editorconfig', '.gitattributes', '.gitignore', '.gitleaksignore', '.shellcheckrc',
-    'PSScriptAnalyzerSettings.psd1', 'CONTRIBUTING.md')
+    'PSScriptAnalyzerSettings.psd1', 'CONTRIBUTING.md', 'docs/writing.md')
 # The extensions .gitattributes gives CRLF and those it marks binary. Every other file of a release has LF line ends only.
 $script:CrlfExtensions = @('.ps1', '.psm1', '.psd1', '.cmd', '.bat')
 $script:BinaryExtensions = @('.ico', '.lnk', '.gguf', '.safetensors')
