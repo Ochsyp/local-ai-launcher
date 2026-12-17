@@ -75,9 +75,8 @@ value must name the server the `ollama` program uses; if not, `install`, `start`
 stop with exit code 1. The `ollama` program follows only `OLLAMA_HOST` in the launcher's window,
 or that default when it is unset.
 
-To point `Ollama.Url` at another server, set `OLLAMA_HOST` to the same server too. Then run
-`local-ai stop` in a new window before `start` or `update`; [The Ollama app](services.md#the-ollama-app)
-says why.
+To point `Ollama.Url` at another server, follow *Another Ollama server* in
+[The Ollama app](services.md#the-ollama-app).
 
 ### ExcludeNewer
 
@@ -160,10 +159,9 @@ Such a name reaches a service only with a value the launcher sets, for example f
 other inherited variables, such as one by an older launcher. Such a service keeps its
 environment until `local-ai stop`.
 
-**The Ollama app** gets no allow-list. When the launcher starts it, itself or through
-`ollama list`, the app and its server inherit the whole environment of that window, until the
-app quits. An Ollama app that already ran keeps the environment it started with.
-[The Ollama app](services.md#the-ollama-app) says when `local-ai stop` quits it.
+**The Ollama app** gets no allow-list; see
+[Environment of the other services](../SECURITY.md#environment-of-the-other-services) in
+SECURITY.md.
 
 ## Signing in
 

@@ -1,7 +1,6 @@
 # Updates, backups and uninstall
 
-`local-ai update` brings the launcher to its latest release and every part to its pin. This
-page says:
+This page says:
 
 - how [the launcher](#the-launcher) updates, how to [roll it back](#rollback), and how `start`
   [checks for a newer release](#the-check-at-start);
