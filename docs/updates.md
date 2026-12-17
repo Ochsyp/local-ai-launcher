@@ -136,18 +136,6 @@ offer.
 An Ollama that answered when `update` began keeps running. If `update` had to start the
 Ollama app, it quits that app when it finishes or stops early, unless the stack runs then.
 
-**ComfyUI's venv.** `update` makes ComfyUI's `.venv` anew when it runs on the Microsoft Store
-Python:
-
-1. It moves it aside to `<ComfyUI.Dir>.local-ai-old-venv`.
-2. It creates a new one on a uv-managed Python and installs the same pinned packages into it.
-   uv takes them from its cache where it holds them, so PyTorch is not downloaded again.
-3. It deletes the old venv once the new one passes the torch check, and moves it back when it
-   does not.
-
-Models, input, output, user and custom_nodes stay; packages that you added to the venv by hand
-are not carried over.
-
 **Winget packages.** Ollama's installer stops the Ollama app and any loaded model, so
 `update -Tools` upgrades Ollama last. `-Tools` upgrades Node.js only when `install` put it in.
 Run `local-ai install` first when `install-stamp.json` records no install yet.
@@ -167,8 +155,7 @@ stops the stack and removes:
 
 - the Start menu shortcuts;
 - the uv tools `open-webui` and `mcpo`, when `install-stamp.json` records them;
-- ComfyUI's `.venv`, when `install` or `update` created it, and an old venv that `update` left
-  aside as `<ComfyUI.Dir>.local-ai-old-venv`;
+- ComfyUI's `.venv`, when `install` created it;
 - the files server, `files.key` and mcpo's configuration;
 - the working folders of the image gate and mcpo in `%LOCALAPPDATA%\local-ai`;
 - what an interrupted install left beside ComfyUI: `<ComfyUI.Dir>.local-ai-clone` and

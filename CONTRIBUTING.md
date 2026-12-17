@@ -244,9 +244,9 @@ The tests use made-up values only: the Windows homes of users `User` and `Test`,
 and tokens. The privacy rules run with the pack `base`.
 
 `.github/standard.conf` exempts these made-up values. It also exempts two findings of the rules
-that are not private data: the folder suffixes `.local-ai-clone`, `.local-ai-old-venv` and
-`.local-ai-removing`, and GitHub's support address in the sign-off of Dependabot's commits. A
-comment above each exemption says what it covers.
+that are not private data: the folder suffixes `.local-ai-clone` and `.local-ai-removing`, and
+GitHub's support address in the sign-off of Dependabot's commits. A comment above each exemption
+says what it covers.
 
 <!-- standard:begin releasing -->
 ## Releasing

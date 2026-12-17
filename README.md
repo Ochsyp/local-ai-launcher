@@ -138,7 +138,6 @@ To change a setting, put it in `%LOCALAPPDATA%\local-ai\settings.psd1`; see
 
 | What you see | Where the fix is |
 |---|---|
-| "The term 'Get-FileHash' is not recognized" from PowerShell 7 | [Where to run it](docs/install.md#where-to-run-it) |
 | Every verb but `status` refuses to run | [Where to run it](docs/install.md#where-to-run-it) |
 | Windows refuses to run downloaded scripts | [Install from a git clone](docs/install.md#install-from-a-git-clone) |
 | `start` stops at once with exit code 1 | [Commands](docs/reference.md#commands) |

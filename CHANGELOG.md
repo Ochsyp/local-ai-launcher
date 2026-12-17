@@ -18,6 +18,28 @@ All notable changes to this project are listed here. The format follows
   `tests\requirements.txt` says that Dependabot moves the packages aiohttp and yarl pull in.
 - Dependabot leaves aiohttp and yarl in `tests\requirements.txt` alone; they stay at the versions
   of ComfyUI's venv, which runs the image gate.
+- `update` no longer makes a ComfyUI venv on the Microsoft Store Python anew. `install`, `start`,
+  `status` and `update` stop on such a venv with one message that says to delete it and run
+  `local-ai install`.
+- `uninstall` no longer removes a `<ComfyUI.Dir>.local-ai-old-venv` folder, which an older
+  launcher's interrupted `update` could leave. Delete it by hand if it is there.
+- The docs no longer explain how to run launcher 1.1.0 and older from PowerShell 7.
+- The tests of the files server's live check keep only what CI's live run cannot show. They check
+  that it fails, with the right advice, when the server or the restart is wrong.
+- The comment above `Files.ServerVersion` in `config/defaults.psd1` keeps what you need to choose
+  a value. Its account of the server's releases moved here; the next bullets add what earlier
+  entries lack.
+- 2.4.2 holds the path-check fixes of every release from 2.0.1 on, GHSA-7rgq-gccq-qphx and
+  GHSA-4gxg-m5jx-9j57.
+- 2.4.2 also fixes GHSA-74fx-4rhc-wgcp, GHSA-wvx6-97c6-mr3g, GHSA-xchx-7969-4mm4 and
+  GHSA-v9mf-5f74-gfqh. They concern `--read-only-dir`, which the launcher never passes, and
+  allowed folders whose names are not UTF-8.
+- Since 2.1.0 the server serves a path that spells Root in another letter case, and
+  `get_file_info` has a `hardLinks` line.
+- Since 2.3.0 the description of `list_directory` names the hidden `list_directory_with_sizes`
+  and `directory_tree`.
+- The server's `file://` resources and `--confine-roots` go unused, since mcpo 0.0.20 serves only
+  tools and offers no MCP Roots.
 - The README's check of `install.ps1` prints `True` when its SHA-256 matches its line in
   `SHA256SUMS`, instead of two values to compare by eye.
 - Repository standard 1.5.0: the copies and blocks of this release.

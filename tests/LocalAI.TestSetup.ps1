@@ -90,6 +90,12 @@ function Invoke-ModuleFunction([string]$Name, [hashtable]$Arguments = @{}) {
 # The home that pyvenv.cfg names for a venv uv made on the Microsoft Store Python 3.13: the folder of its app execution alias.
 $storeHome = 'C:\Users\User\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0'
 
+# The one message install, start, status and update give for the venv $Venv on the Microsoft Store Python 3.13.14.
+function Get-TestStoreVenvMessage([string]$Venv) {
+    return ("$Venv runs on the Microsoft Store Python 3.13.14, whose launches can fail or hang until Windows restarts, and ComfyUI and the image gate " +
+        "with them. Run 'local-ai stop', delete $Venv, then run 'local-ai install', which makes a new venv on a uv-managed Python with the same pins.")
+}
+
 # Write the pyvenv.cfg uv writes into the venv folder $Venv for a base Python in the folder $BaseHome at $Version, creating the folder.
 function Write-TestPyVenvConfig([string]$Venv, [string]$BaseHome, [string]$Version) {
     $null = New-Item -ItemType Directory -Force -Path $Venv

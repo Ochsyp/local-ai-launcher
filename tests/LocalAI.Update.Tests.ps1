@@ -854,27 +854,24 @@ Describe 'Get-ComfyUIUpdatePlan' {
         & $writeMarker
         $result = & $plan
         @($result.Changes).Count | Should -Be 0
-        $result.Rebuild | Should -BeFalse
+        $result.Problem | Should -BeNullOrEmpty
     }
 
-    It 'plans a new venv for a venv on the Microsoft Store Python, at the pin and with the move to the tag alike' {
+    It 'refuses a venv on the Microsoft Store Python with one message that says what to do, at the pin and with the move to the tag alike' {
         $settings.ComfyUI.Python = '3.13'
-        Write-TestPyVenvConfig -Venv (Join-Path $dir '.venv') -BaseHome $storeHome -Version '3.13.14'
-        $change = 'venv on the Microsoft Store Python 3.13.14, whose launches can fail or hang until Windows restarts -> a new venv on a uv-managed Python 3.13'
+        $venv = Join-Path $dir '.venv'
+        Write-TestPyVenvConfig -Venv $venv -BaseHome $storeHome -Version '3.13.14'
         $git.Head = $pin
         $git.Origin = $repo
         $stamp.ComfyUI = @{ Dir = $dir; Commit = $pin; Ref = 'v0.42.5'; Python = $python }
         & $writeMarker
         $result = & $plan
-        $result.Rebuild | Should -BeTrue
-        $result.Migrate | Should -BeFalse
-        @($result.Changes) | Should -Be @($change)
+        $result.Problem | Should -BeExactly (Get-TestStoreVenvMessage -Venv $venv)
+        @($result.Changes).Count | Should -Be 0
         $git.Head = $old
         $moving = & $plan
-        $moving.Migrate | Should -BeTrue
-        $moving.Rebuild | Should -BeTrue
-        @($moving.Changes) | Should -Contain $change
-        @($moving.Changes) | Should -Contain 'venv: the requirements of v0.42.5, installed by uv as install does'
+        $moving.Problem | Should -BeExactly (Get-TestStoreVenvMessage -Venv $venv)
+        @($moving.Changes).Count | Should -Be 0
     }
 
     It 'plans the venv when its marker records other requirements, and torch when it is not the constrained version' {
@@ -1684,35 +1681,6 @@ Describe 'Update-ComfyUICheckout' {
         @($git.Calls | Where-Object { $_ -like 'checkout*' }).Count | Should -Be 0
     }
 
-    It 'makes the venv anew with Reset-ComfyUIVenv instead of Install-ComfyUI when the plan says so, naming the new venv in its line' {
-        $git.Head = $pin
-        $git.Branch = $null
-        $plan.Migrate = $false
-        $plan.Rebuild = $true
-        Mock Reset-ComfyUIVenv -ModuleName LocalAI -MockWith {
-            @{ Dir = $dir; Commit = $git.Head; Pinned = $true; Python = "$dir\.venv\Scripts\python.exe"; PythonVersion = '3.13.18'; Torch = '2.14.1+cu130'; Rebuilt = $true }
-        }
-        & $run 6>$null | Should -Be "ComfyUI: v0.42.5 ($pin) with origin $repo, torch 2.14.1+cu130, in a new venv on Python 3.13.18"
-        Should -Invoke Reset-ComfyUIVenv -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $RepoRoot -eq $TestDrive }
-        Should -Invoke Install-ComfyUI -ModuleName LocalAI -Times 0 -Exactly
-        (Read-LocalAIState -Path $paths.InstallStamp).ComfyUI.PythonVersion | Should -Be '3.13.18'
-    }
-
-    It "puts the checkout back and leaves the old venv's marker alone when the new venv fails after the move and the old one is back" {
-        $plan.Rebuild = $true
-        $markerPath = Join-Path $dir '.venv\local-ai-install.json'
-        Write-LocalAIState -Path $markerPath -State @{ CreatedVenv = $false; RequirementsSha256 = 'e' * 64 }
-        Write-TestPyVenvConfig -Venv (Join-Path $dir '.venv') -BaseHome $storeHome -Version '3.13.14'
-        Mock Reset-ComfyUIVenv -ModuleName LocalAI -MockWith {
-            throw "The new venv on a uv-managed Python failed: uv failed. ComfyUI's venv is back on the Microsoft Store Python, as it was."
-        }
-        { & $run 6>$null } | Should -Throw -ExpectedMessage ("ComfyUI's venv step failed after the move to v0.42.5: The new venv on a uv-managed Python failed: uv " +
-            "failed. ComfyUI's venv is back on the Microsoft Store Python, as it was. ComfyUI in $dir is back at $old with origin $oldOrigin.")
-        $git.Head | Should -Be $old
-        (Read-LocalAIState -Path $markerPath).RequirementsSha256 | Should -Be ('e' * 64)
-        Should -Invoke Install-ComfyUI -ModuleName LocalAI -Times 0 -Exactly
-    }
-
     It 'refuses to move a checkout whose tracked files changed after the plan' {
         $git.Modified = @('main.py')
         { & $run 6>$null } | Should -Throw -ExpectedMessage "$dir has changes to tracked files, so it was not moved: main.py."
@@ -1959,17 +1927,6 @@ Describe 'Update-LocalAI' {
             ($Folder -join '|') -eq "C:\uv\tools\open-webui|$($settings.ComfyUI.Dir)" -and ($File -join '|') -eq 'C:\uv\bin\open-webui.exe'
         }
         Should -Invoke Update-OpenWebUITool -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $ToolDir -eq 'C:\uv\tools' -and $Plan.Name -eq 'OpenWebUI' }
-    }
-
-    It "says in the plan how ComfyUI's venv is made anew only when the plan makes it anew" {
-        $text = ("ComfyUI's new venv gets the same pinned packages, from uv's cache where it holds them. The old venv is moved aside to " +
-            "$($settings.ComfyUI.Dir).local-ai-old-venv and deleted once the new one passes the torch check, or put back when it does not. Models, input, output, " +
-            'user and custom_nodes stay; packages added to the venv by hand are not carried over.')
-        (Invoke-UpdateVerb -Context $context).Printed | Should -Not -BeLike "*ComfyUI's new venv*"
-        $world.Plan.Components[1].Rebuild = $true
-        $run = Invoke-UpdateVerb -Context $context
-        $run.Code | Should -Be @(0)
-        $run.Printed | Should -BeLike "*Update plan:*ComfyUI: commit e087*$text*"
     }
 
     It 'leaves the whole stack running when it ran before, as Open WebUI was started against what the check started besides' {
@@ -2905,19 +2862,6 @@ Describe 'Uninstall-LocalAI' {
         $run.Printed | Should -BeLike "*$clone, which an interrupted install left*$download, which an interrupted install left*"
         Test-Path -LiteralPath $clone | Should -BeFalse
         Test-Path -LiteralPath $download | Should -BeFalse
-        Test-Path -LiteralPath (Join-Path $settings.ComfyUI.Dir 'models\checkpoints\model.safetensors') | Should -BeTrue
-    }
-
-    It 'removes the old venv that update moved aside beside ComfyUI.Dir, keeping the checkout and the venv install found in place' {
-        Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $false -CreatedVenv $false -NodeByLauncher $false
-        $oldVenv = $settings.ComfyUI.Dir + '.local-ai-old-venv'
-        Write-TestPyVenvConfig -Venv $oldVenv -BaseHome $storeHome -Version '3.13.14'
-        $world.Answers.Enqueue($true)
-        $run = Invoke-UninstallVerb -Context $context
-        $run.Code | Should -Be @(0)
-        $run.Printed | Should -BeLike "*ComfyUI's old venv $oldVenv, which update moved aside*"
-        Test-Path -LiteralPath $oldVenv | Should -BeFalse
-        Test-Path -LiteralPath (Join-Path $settings.ComfyUI.Dir '.venv') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $settings.ComfyUI.Dir 'models\checkpoints\model.safetensors') | Should -BeTrue
     }
 

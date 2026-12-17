@@ -134,7 +134,7 @@ Shortcuts that point at a git clone or another folder stay as they are.
 - **File tools folder**: whether `start` would serve `Files.Root`, and why not.
 - **Pins**: what `install-stamp.json` records against the pins. A difference names
   `local-ai update`; a missing part names `local-ai install`. A ComfyUI venv on the Microsoft
-  Store Python counts as a difference.
+  Store Python shows a line that says how to replace it.
 - **Doctor checks**: the PowerShell version, Group Policy execution policies, launcher files
   that carry the download mark (`Zone.Identifier`), and the page file.
 - **Logs**: the log files, the last error of the newest launcher run, and partial downloads

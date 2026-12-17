@@ -209,8 +209,8 @@
         # (--managed-python) through uv's link for this minor, so 'uv python upgrade' moves it to a new
         # patch version. Without that flag uv may take the Microsoft Store Python, whose launches can fail
         # or hang until Windows restarts. An existing .venv keeps its interpreter if the minor matches,
-        # except one on the Store Python: status and start flag it, and update makes it anew on a
-        # uv-managed CPython with the same pins.
+        # except one on the Store Python: install, start, status and update stop on it and say to
+        # delete it and run install again.
         Python               = '3.13'
         # uv --torch-backend: CUDA 13.0 wheels, because PyPI's Windows torch is CPU-only.
         TorchBackend         = 'cu130'
@@ -279,52 +279,18 @@
         # uploaded before this time. Empty lifts it, and the fastapi cap above still holds.
         McpoExcludeNewer     = '2026-10-13T00:00:00Z'
         # @modelcontextprotocol/server-filesystem, which needs node >= 24. Must equal the version that
-        # ServerPackage\package.json pins; install runs npm ci on that folder's lockfile.
-        # 2.4.2 has the path-check fixes of every release from 2.0.1 on (GHSA-7rgq-gccq-qphx,
-        # GHSA-4gxg-m5jx-9j57). It also fixes two races between a path check and its use, which it
-        # closes on Linux and macOS and only narrows on Windows: GHSA-p9cv-8g75-4xcg in
-        # read_text_file and GHSA-rq2p-q7c4-6g27 in the listing tools. It fixes GHSA-7m4x-rv66-mxhh in
-        # move_file, which DisabledTools hides, and GHSA-6ffx-f875-85xq, errors about links that named
-        # files outside Root. CHANGELOG.md holds the details.
-        # How 2.4.2 behaves, by the release each part came with:
-        # - 2.1.0: it serves a path that spells Root in another letter case, get_file_info has a hardLinks
-        #   line, and search_files stops once it visits more than 100000 entries or waits 15 s on one
-        #   filesystem call.
-        # - 2.2.0: it has the write tools append_file and copy_file, which DisabledTools hides. search_files
-        #   names the folders it could not read and fails on a pattern over 64 KB. read_text_file takes
-        #   head and tail as whole numbers and returns nothing for 0. A path through a dangling link reports
-        #   'Broken symlink', and a path that starts with ~\ means the home folder, which the path check
-        #   refuses unless it lies in Root.
-        # - 2.3.0: it serves the same 16 tools. On Windows it refuses alternate streams, device names and
-        #   names ending in a dot or a space, and cannot read a file in a folder longer than 258 characters
-        #   (see Root above). A bare name in search_files' excludePatterns matches at any depth, and
-        #   list_directory's description names the hidden list_directory_with_sizes and directory_tree.
-        # - 2.4.0: it can also serve Streamable HTTP on a port, but only with --transport streamable-http,
-        #   which the launcher never passes, so it speaks stdio to mcpo and opens no port. Its HTTP code
-        #   loads at every start all the same, and with it @modelcontextprotocol/node, @hono/node-server
-        #   and hono, whose functions stdio never calls.
-        # - 2.4.1: on Windows a listing tool refuses a path with a junction or a link on it, or one that
-        #   names another folder after the read: "a directory on the path changed during the
-        #   operation". An empty search_files result says what it searched.
-        # - 2.4.2: its other fixes (GHSA-74fx-4rhc-wgcp, GHSA-wvx6-97c6-mr3g, GHSA-xchx-7969-4mm4 and
-        #   GHSA-v9mf-5f74-gfqh) concern --read-only-dir and allowed folders whose names are not UTF-8.
-        # Its file:// resources and --confine-roots go unused, since mcpo 0.0.20 serves only tools and
-        # offers no MCP Roots.
+        # ServerPackage\package.json pins; install runs npm ci on that folder's lockfile. CHANGELOG.md
+        # says what each release fixed and changed.
         # The launcher starts it with --read-only, which withholds every tool it does not mark read-only
         # before mcpo connects; DisabledTools and start's route check stay a second guard. --read-only-dir
         # must stay unused: it adds a block to list_allowed_directories, which start's check reads as a
-        # second folder.
+        # second folder. --transport streamable-http stays unused too, so the server speaks stdio to mcpo
+        # and opens no port.
+        # Root above says which paths it refuses on Windows; a listing tool also refuses a path with a
+        # junction or a link on it.
         # The overrides in ServerPackage\package.json hold @modelcontextprotocol/server and core at 2.4.0,
-        # which server-filesystem's ^2.3.1 and @modelcontextprotocol/node's peer ^2.4.0 accept. They hold
-        # minimatch at 11.0.10 and brace-expansion at 5.0.13, which fix GHSA-hqmv-qgp3-jx75 and
-        # GHSA-cf2h-pxjq-68xw in minimatch and GHSA-6jwq-xf8q-xcwh in brace-expansion, patterns that
-        # could tie up search_files, GHSA-c859-jr93-m5j4 in minimatch's escape(), which the server
-        # does not call, and GHSA-3924-r96c-gp9w in minimatch's shared matcher cache, which only an
-        # options object with a __proto__ key reaches; the server passes only { dot: true }. The
-        # server's own ^11.0.8 and minimatch's own ^5.0.12 also admit unfixed versions, so the
-        # overrides keep a remade lockfile on the fixed ones. minimatch 11.0.10 needs
-        # @isaacs/nonrecursive-glob-match 1.1.0. 2.2.0 and later need no glob, so GHSA-3g3m-2fjr-6pw4
-        # does not apply.
+        # minimatch at 11.0.10 and brace-expansion at 5.0.13. The server's own ranges also admit unfixed
+        # versions of the last two, so the overrides keep a remade lockfile on the fixed ones.
         ServerVersion        = '2.4.2'
         ServerPackage        = 'config\files-server'
         # The tools Open WebUI offers the model, as the server names them. Open WebUI sees them under

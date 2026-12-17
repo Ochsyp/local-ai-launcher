@@ -96,10 +96,10 @@ Open WebUI's image button then renders 1024x1024 images in 6 steps through Comfy
 - ComfyUI runs with its core nodes only and with `--offline`. For the flags the launcher drops,
   see [Network](../SECURITY.md#network) in SECURITY.md.
 - The image gate runs on ComfyUI's `.venv` too.
-- `install` keeps a `.venv` that it finds in place, such as one the earlier scripts made. Such
-  a venv may run on the Microsoft Store Python, whose launches can fail or hang until Windows
-  restarts. ComfyUI and the image gate then fail with it. `status` and `start` warn about such a
-  venv, and `local-ai update` makes it anew (see [The parts](updates.md#the-parts)).
+- `install` keeps a `.venv` that it finds in place, unless it runs on the Microsoft Store
+  Python, whose launches can fail or hang until Windows restarts. `install`, `start`, `status`
+  and `update` stop on such a venv with one message: run `local-ai stop`, delete the `.venv`,
+  then run `local-ai install`, which makes a new one with the same pins.
 - Images are on only for a `start` that launches ComfyUI. Otherwise the image button is off.
 - Image editing is off, because no editing workflow is set up.
 - The workflow ends in a preview node, which ComfyUI keeps only in its temp folder until its
