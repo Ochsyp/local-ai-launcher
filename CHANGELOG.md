@@ -37,6 +37,11 @@ All notable changes to this project are listed here. The format follows
 - New versions no longer have to be 14 days old before the launcher takes them. The pins stay
   exact, and the lockfile keeps an integrity hash for every package.
 
+### Fixed
+
+- `tests\run-checks.ps1` fails when Pester runs no test: no test file found, a `-Filter` that
+  matches none, or every test skipped. It used to end with 0 then.
+
 ### Security
 
 - server-filesystem 2.4.0 and 2.4.1 fix GHSA-rq2p-q7c4-6g27: a folder swapped for a link between
