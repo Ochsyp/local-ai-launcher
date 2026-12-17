@@ -710,7 +710,7 @@ Describe 'Get-McpoPinDrift' {
 }
 
 Describe 'Resolve-FolderPath' {
-    It 'returns <Expected> for <Given>' -ForEach @(
+    It 'returns <Expected> for <Given>' -Tag 'Windows' -ForEach @(
         @{ Given = 'C:\Data\AI-Files\'; Expected = 'C:\Data\AI-Files' }
         @{ Given = 'C:\Data\notes\..\AI-Files\.'; Expected = 'C:\Data\AI-Files' }
         @{ Given = 'C:\'; Expected = 'C:\' }
@@ -734,25 +734,25 @@ Describe 'Resolve-OnDiskPath' {
         if ([IO.Directory]::Exists($junction)) { [IO.Directory]::Delete($junction, $false) }
     }
 
-    It 'spells every existing folder as on disk and finds no link' {
+    It 'spells every existing folder as on disk and finds no link' -Tag 'Windows' {
         $found = & $resolve (Join-Path $base 'REAL\inner').ToUpperInvariant()
         $found.Path | Should -BeExactly (Join-Path $onDiskBase 'Real\Inner')
         $found.Link | Should -BeNullOrEmpty
     }
 
-    It 'keeps a missing tail as given' {
+    It 'keeps a missing tail as given' -Tag 'Windows' {
         $found = & $resolve (Join-Path $base 'real\Missing\deeper')
         $found.Path | Should -BeExactly (Join-Path $onDiskBase 'Real\Missing\deeper')
         $found.Link | Should -BeNullOrEmpty
     }
 
-    It 'names the first junction on the path' {
+    It 'names the first junction on the path' -Tag 'Windows' {
         $found = & $resolve (Join-Path $junction 'Inner')
         $found.Link | Should -BeExactly (Join-Path $onDiskBase 'Via')
         $found.Path | Should -BeExactly (Join-Path $onDiskBase 'Via\Inner')
     }
 
-    It 'expands an 8.3 short name to the long one' {
+    It 'expands an 8.3 short name to the long one' -Tag 'Windows' {
         $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:ProgramFiles).ShortPath
         if ($short -eq $env:ProgramFiles) {
             Set-ItResult -Skipped -Because "$env:ProgramFiles has no 8.3 short name on this PC"
@@ -773,20 +773,20 @@ Describe 'Get-OutsideLinkCount' {
         $count = { param([string[]]$Paths) InModuleScope LocalAI -Parameters @{ Paths = $Paths } { param($Paths) Get-OutsideLinkCount -Path $Paths } }
     }
 
-    It 'counts 0 for a file with one name and for a hard link whose names are all listed' {
+    It 'counts 0 for a file with one name and for a hard link whose names are all listed' -Tag 'Windows' {
         (& $count @($first, $second, $alone)) -join ',' | Should -Be '0,0,0'
     }
 
-    It 'counts the names that are not listed, also in the \\?\ form' {
+    It 'counts the names that are not listed, also in the \\?\ form' -Tag 'Windows' {
         (& $count @("\\?\$first", $alone)) -join ',' | Should -Be '1,0'
     }
 
-    It 'counts a file another program holds open without sharing' {
+    It 'counts a file another program holds open without sharing' -Tag 'Windows' {
         $stream = [IO.File]::Open($first, 'Open', 'ReadWrite', 'None')
         try { (& $count @($first)) -join ',' | Should -Be '1' } finally { $stream.Dispose() }
     }
 
-    It 'gives -1 for a file that cannot be opened, and an empty list for none' {
+    It 'gives -1 for a file that cannot be opened, and an empty list for none' -Tag 'Windows' {
         (& $count @((Join-Path $base 'missing.txt'), $alone)) -join ',' | Should -Be '-1,0'
         (& $count @()) -join ',' | Should -BeExactly ''
     }

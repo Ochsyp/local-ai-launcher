@@ -3,9 +3,10 @@
 # -------------------------------------------------------
 #
 # Tracked defaults and every version pin. Override any key in
-# %LOCALAPPDATA%\local-ai\settings.psd1 using the same layout: tables merge key by key, single
-# values and lists replace. %VAR% expands in every string. Paths starting with config\ are
-# relative to this repository.
+# %LOCALAPPDATA%\local-ai\settings.psd1, on Linux ~/.config/local-ai/settings.psd1, using the same
+# layout: tables merge key by key, single values and lists replace. %VAR% expands in every string.
+# Paths starting with config\ are relative to this repository. On Linux the Linux table at the end
+# replaces the values it names.
 
 @{
     # Loopback ports for the services the launcher starts; each must be free and distinct.
@@ -390,5 +391,14 @@
         # Install only a release that GitHub marks immutable, whose tag and files cannot change
         # once it is published.
         RequireImmutable   = $true
+    }
+
+    # On Linux these values replace the ones above, before settings.psd1 merges; settings.psd1 itself
+    # has no Linux table. %XDG_DATA_HOME% stands for that folder, ~/.local/share while the variable is
+    # unset, and %XDG_CONFIG_HOME% likewise for ~/.config.
+    Linux     = @{
+        OpenWebUI = @{ DataDir = '%XDG_DATA_HOME%/open-webui' }
+        ComfyUI   = @{ Dir = '%HOME%/ComfyUI' }
+        Shortcuts = @{ Folder = '%XDG_DATA_HOME%/applications/local-ai' }
     }
 }

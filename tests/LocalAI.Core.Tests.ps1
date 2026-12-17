@@ -17,21 +17,154 @@ BeforeAll {
 
 Describe 'Get-LocalAIPaths' {
     It 'places every runtime path under Root' {
-        $paths = Get-LocalAIPaths -Root 'C:\Data\local-ai'
-        $paths.Root | Should -Be 'C:\Data\local-ai'
-        $paths.Logs | Should -Be 'C:\Data\local-ai\logs'
-        $paths.State | Should -Be 'C:\Data\local-ai\state.json'
-        $paths.Settings | Should -Be 'C:\Data\local-ai\settings.psd1'
-        $paths.InstallStamp | Should -Be 'C:\Data\local-ai\install-stamp.json'
-        $paths.Backups | Should -Be 'C:\Data\local-ai\backups'
-        $paths.Modelfile | Should -Be 'C:\Data\local-ai\local-chat.Modelfile'
-        $paths.FilesKey | Should -Be 'C:\Data\local-ai\files.key'
-        $paths.McpoConfig | Should -Be 'C:\Data\local-ai\mcpo.json'
-        $paths.FilesServer | Should -Be 'C:\Data\local-ai\files-server'
+        $root = Join-Path $TestDrive 'local-ai'
+        $paths = Get-LocalAIPaths -Root $root
+        $paths.Root | Should -Be $root
+        $paths.Logs | Should -Be (Join-Path $root 'logs')
+        $paths.State | Should -Be (Join-Path $root 'state.json')
+        $paths.Settings | Should -Be (Join-Path $root 'settings.psd1')
+        $paths.InstallStamp | Should -Be (Join-Path $root 'install-stamp.json')
+        $paths.Backups | Should -Be (Join-Path $root 'backups')
+        $paths.Modelfile | Should -Be (Join-Path $root 'local-chat.Modelfile')
+        $paths.FilesKey | Should -Be (Join-Path $root 'files.key')
+        $paths.McpoConfig | Should -Be (Join-Path $root 'mcpo.json')
+        $paths.FilesServer | Should -Be (Join-Path $root 'files-server')
     }
 
-    It 'defaults Root to %LOCALAPPDATA%\local-ai' {
+    It 'puts settings.psd1 and local-chat.Modelfile in ConfigRoot when given, and the rest under Root' {
+        $root = Join-Path $TestDrive 'data'
+        $config = Join-Path $TestDrive 'config'
+        $paths = Get-LocalAIPaths -Root $root -ConfigRoot $config
+        $paths.Settings | Should -Be (Join-Path $config 'settings.psd1')
+        $paths.Modelfile | Should -Be (Join-Path $config 'local-chat.Modelfile')
+        $paths.State | Should -Be (Join-Path $root 'state.json')
+        $paths.FilesKey | Should -Be (Join-Path $root 'files.key')
+    }
+
+    It 'defaults Root to %LOCALAPPDATA%\local-ai' -Tag 'Windows' {
         (Get-LocalAIPaths).Root | Should -Be (Join-Path $env:LOCALAPPDATA 'local-ai')
+    }
+
+    It 'defaults Root to local-ai in XDG_DATA_HOME' -Tag 'Linux' {
+        (Get-LocalAIPaths).Root | Should -Be "$($env:XDG_DATA_HOME.TrimEnd('/'))/local-ai"
+    }
+}
+
+Describe 'The platform layer' {
+    BeforeAll {
+        $saved = @{}
+        foreach ($name in 'HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'LOCALAPPDATA') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+    }
+
+    AfterEach {
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    }
+
+    It 'says whether this is Windows' {
+        # Windows PowerShell 5.1 has no $IsWindows and runs on Windows alone.
+        $expected = if ($PSVersionTable.PSEdition -eq 'Desktop') { $true } else { [bool](Get-Variable -Name IsWindows -ValueOnly) }
+        Invoke-ModuleFunction 'Test-LocalAIWindows' | Should -Be $expected
+    }
+
+    It 'takes an XDG folder from its variable only when that is a full path' -ForEach @(
+        @{ Value = '/data/x'; Expected = '/data/x' }
+        @{ Value = '/data/x/'; Expected = '/data/x' }
+        @{ Value = '/'; Expected = '/' }
+        @{ Value = ''; Expected = '/test-home/.local/share' }
+        @{ Value = 'relative/x'; Expected = '/test-home/.local/share' }
+    ) {
+        Invoke-ModuleFunction 'Get-LocalAIXdgFolder' @{ Value = $Value; HomeFolder = '/test-home'; Fallback = '.local/share' } | Should -BeExactly $Expected
+    }
+
+    It 'gives no XDG folder when neither the variable nor HOME is a full path' {
+        Invoke-ModuleFunction 'Get-LocalAIXdgFolder' @{ Value = 'x'; HomeFolder = 'home'; Fallback = '.config' } | Should -BeNullOrEmpty
+    }
+
+    Context 'on Linux' {
+        BeforeEach {
+            Mock Test-LocalAIWindows -ModuleName LocalAI { $false }
+        }
+
+        It 'puts the data in local-ai below XDG_DATA_HOME and the settings below XDG_CONFIG_HOME' {
+            $env:XDG_DATA_HOME = '/data/share'
+            $env:XDG_CONFIG_HOME = '/data/config'
+            Invoke-ModuleFunction 'Get-LocalAIDataRoot' | Should -BeExactly '/data/share/local-ai'
+            Invoke-ModuleFunction 'Get-LocalAIConfigRoot' | Should -BeExactly '/data/config/local-ai'
+        }
+
+        It 'falls back to ~/.local/share and ~/.config while those variables are unset' {
+            $env:HOME = '/test-home'
+            Remove-Item -LiteralPath 'Env:\XDG_DATA_HOME', 'Env:\XDG_CONFIG_HOME' -ErrorAction SilentlyContinue
+            Invoke-ModuleFunction 'Get-LocalAIDataRoot' | Should -BeExactly '/test-home/.local/share/local-ai'
+            Invoke-ModuleFunction 'Get-LocalAIConfigRoot' | Should -BeExactly '/test-home/.config/local-ai'
+            $folders = Invoke-ModuleFunction 'Get-LocalAIFolderVariable'
+            $folders.XDG_DATA_HOME | Should -BeExactly '/test-home/.local/share'
+            $folders.XDG_CONFIG_HOME | Should -BeExactly '/test-home/.config'
+        }
+
+        It 'throws when no variable names a folder for the data' {
+            $env:HOME = 'home'
+            Remove-Item -LiteralPath 'Env:\XDG_DATA_HOME', 'Env:\XDG_CONFIG_HOME' -ErrorAction SilentlyContinue
+            { Invoke-ModuleFunction 'Get-LocalAIDataRoot' } | Should -Throw -ExpectedMessage '*no folder for its data*'
+            { Invoke-ModuleFunction 'Get-LocalAIConfigRoot' } | Should -Throw -ExpectedMessage '*no folder for its settings*'
+        }
+
+        It 'counts a path as full when it starts with /' -ForEach @(
+            @{ Path = '/test-home/ComfyUI'; Expected = $true }
+            @{ Path = 'ComfyUI'; Expected = $false }
+            @{ Path = 'C:\ComfyUI'; Expected = $false }
+            @{ Path = ''; Expected = $false }
+        ) {
+            Invoke-ModuleFunction 'Test-LocalAIFullPath' @{ Path = $Path } | Should -Be $Expected
+        }
+
+        It 'turns the backslashes of a config\ path into slashes, and leaves a full path as given' -Tag 'Linux' {
+            Invoke-ModuleFunction 'Resolve-RepoPath' @{ Path = 'config\comfyui\a.json'; RepoRoot = '/repo' } | Should -BeExactly '/repo/config/comfyui/a.json'
+            Invoke-ModuleFunction 'Resolve-RepoPath' @{ Path = '/srv/flows/a\b.json'; RepoRoot = '/repo' } | Should -BeExactly '/srv/flows/a\b.json'
+        }
+
+        It 'puts the data in /local-ai when XDG_DATA_HOME is /' {
+            $env:XDG_DATA_HOME = '/'
+            Invoke-ModuleFunction 'Get-LocalAIDataRoot' | Should -BeExactly '/local-ai'
+        }
+
+        It 'refuses a verb that does not run on Linux before it touches anything' {
+            $root = Join-Path $TestDrive 'refused'
+            $output = Invoke-LocalAI -Verb install -Root $root -LockName "Local\LocalAITest-$([guid]::NewGuid().ToString('N'))" 6>&1
+            $output[-1] | Should -Be 1
+            ($output -join "`n") | Should -BeLike "*'local-ai install' does not run on Linux yet*Nothing was changed*"
+            Test-Path -LiteralPath $root | Should -BeFalse
+        }
+    }
+
+    Context 'on Windows' {
+        BeforeEach {
+            Mock Test-LocalAIWindows -ModuleName LocalAI { $true }
+        }
+
+        It 'puts the data and the settings in local-ai below LOCALAPPDATA, and expands no XDG folder' {
+            $env:LOCALAPPDATA = Join-Path $TestDrive 'Local'
+            Invoke-ModuleFunction 'Get-LocalAIDataRoot' | Should -BeExactly (Join-Path $env:LOCALAPPDATA 'local-ai')
+            Invoke-ModuleFunction 'Get-LocalAIConfigRoot' | Should -BeExactly (Join-Path $env:LOCALAPPDATA 'local-ai')
+            (Invoke-ModuleFunction 'Get-LocalAIFolderVariable').Count | Should -Be 0
+        }
+
+        It 'throws when LOCALAPPDATA is not set' {
+            Remove-Item -LiteralPath 'Env:\LOCALAPPDATA' -ErrorAction SilentlyContinue
+            { Invoke-ModuleFunction 'Get-LocalAIDataRoot' } | Should -Throw -ExpectedMessage '*LOCALAPPDATA is not set*'
+        }
+
+        It 'counts a path as full only on a drive letter' -ForEach @(
+            @{ Path = 'C:\ComfyUI'; Expected = $true }
+            @{ Path = '/test-home/ComfyUI'; Expected = $false }
+            @{ Path = '\\server\share\x'; Expected = $false }
+        ) {
+            Invoke-ModuleFunction 'Test-LocalAIFullPath' @{ Path = $Path } | Should -Be $Expected
+        }
+
+        It 'runs every verb on Windows only for now' {
+            foreach ($spec in (Invoke-ModuleFunction 'Get-LocalAIVerb').Values) { $spec.Linux | Should -BeFalse }
+        }
     }
 }
 
@@ -75,6 +208,8 @@ Describe 'Get-LocalAIVersion' {
 
 Describe 'Get-LocalAISettings' {
     BeforeAll {
+        # The rules for Windows, whatever this host is; the Context 'on Linux' below has those for Linux.
+        Mock Test-LocalAIWindows -ModuleName LocalAI { $true }
         $env:LOCALAI_TEST_DIR = 'C:\LocalAITest'
         $defaults = Write-TestFile 'settings\defaults.psd1' @'
 @{
@@ -352,6 +487,87 @@ Describe 'Get-LocalAISettings' {
         { Get-LocalAISettings -DefaultsPath $defaults -UserPath $user } |
             Should -Throw -ExpectedMessage "*Cannot read settings file '*user.psd1'*dynamic expression*"
     }
+
+    Context 'with a Linux table in the defaults' {
+        BeforeAll {
+            $linuxDefaults = Write-TestFile 'settings\linux-defaults.psd1' ([IO.File]::ReadAllText($defaults).TrimEnd().TrimEnd('}') + @'
+    Linux     = @{
+        OpenWebUI = @{ DataDir = '%XDG_DATA_HOME%/open-webui' }
+        ComfyUI   = @{ Dir = '%HOME%/ComfyUI' }
+        Shortcuts = @{ Folder = '%XDG_DATA_HOME%/applications/local-ai' }
+    }
+}
+'@)
+            $savedHome = $env:HOME
+            $savedData = $env:XDG_DATA_HOME
+        }
+
+        AfterEach {
+            $env:HOME = $savedHome
+            $env:XDG_DATA_HOME = $savedData
+        }
+
+        It 'drops the table on Windows' {
+            $settings = Get-LocalAISettings -DefaultsPath $linuxDefaults
+            $settings.ContainsKey('Linux') | Should -BeFalse
+            $settings.OpenWebUI.DataDir | Should -BeExactly 'C:\LocalAITest\data'
+        }
+
+        It 'refuses a Linux table in settings.psd1' {
+            $user = Write-UserSetting "@{ Linux = @{ ComfyUI = @{ Dir = '/srv/ComfyUI' } } }"
+            { Get-LocalAISettings -DefaultsPath $linuxDefaults -UserPath $user } | Should -Throw -ExpectedMessage "*Unknown setting 'Linux'*"
+        }
+
+        Context 'on Linux' {
+            BeforeEach {
+                Mock Test-LocalAIWindows -ModuleName LocalAI { $false }
+                $env:HOME = '/test-home'
+                $env:XDG_DATA_HOME = ''
+            }
+
+            It 'takes the values of the table, with %XDG_DATA_HOME% as ~/.local/share while that variable is unset' {
+                $settings = Get-LocalAISettings -DefaultsPath $linuxDefaults
+                $settings.ContainsKey('Linux') | Should -BeFalse
+                $settings.OpenWebUI.DataDir | Should -BeExactly '/test-home/.local/share/open-webui'
+                $settings.ComfyUI.Dir | Should -BeExactly '/test-home/ComfyUI'
+                $settings.Shortcuts.Folder | Should -BeExactly '/test-home/.local/share/applications/local-ai'
+                $settings.Ports.OpenWebUI | Should -Be 8080
+            }
+
+            It 'expands %XDG_DATA_HOME% to the folder that variable names' {
+                $env:XDG_DATA_HOME = '/data/share'
+                (Get-LocalAISettings -DefaultsPath $linuxDefaults).OpenWebUI.DataDir | Should -BeExactly '/data/share/open-webui'
+            }
+
+            It 'lets settings.psd1 replace a value of the table' {
+                $user = Write-UserSetting "@{ ComfyUI = @{ Dir = '/srv/ComfyUI' } }"
+                (Get-LocalAISettings -DefaultsPath $linuxDefaults -UserPath $user).ComfyUI.Dir | Should -BeExactly '/srv/ComfyUI'
+            }
+
+            It 'accepts a ComfyUI folder longer than 133 characters, which only Windows limits' {
+                $user = Write-UserSetting "@{ ComfyUI = @{ Dir = '/$('d' * 140)' } }"
+                (Get-LocalAISettings -DefaultsPath $linuxDefaults -UserPath $user).ComfyUI.Dir.Length | Should -Be 141
+            }
+
+            It 'rejects <Name> as no full path' -ForEach @(
+                @{ Name = 'a path on a drive letter'; Text = "@{ OpenWebUI = @{ DataDir = 'C:\open-webui' } }"
+                    Message = "*'OpenWebUI.DataDir' = 'C:\open-webui' must be a full path, such as %XDG_DATA_HOME%/open-webui.*" }
+                @{ Name = 'a relative ComfyUI folder'; Text = "@{ ComfyUI = @{ Dir = 'ComfyUI' } }"; Message = "*'ComfyUI.Dir' = 'ComfyUI' must be a full path, such as %HOME%/ComfyUI.*" }
+                @{ Name = 'a relative file-tools folder'; Text = "@{ Files = @{ Root = 'AI-Files' } }"
+                    Message = "*'Files.Root' = 'AI-Files' must be empty or a full path, such as %HOME%/AI-Files.*" }
+                @{ Name = 'an empty shortcuts folder'; Text = "@{ Shortcuts = @{ Folder = '' } }"
+                    Message = "*'Shortcuts.Folder' = '' must be a full path, such as %XDG_DATA_HOME%/applications/local-ai.*" }
+            ) {
+                $user = Write-UserSetting $Text
+                { Get-LocalAISettings -DefaultsPath $linuxDefaults -UserPath $user } | Should -Throw -ExpectedMessage $Message
+            }
+
+            It 'throws naming the defaults when their Linux table names a setting they lack' {
+                $bad = Write-TestFile 'settings\bad-linux.psd1' "@{ Ports = @{ OpenWebUI = 8080 }; Linux = @{ Ports = @{ Bogus = 1 } } }"
+                { Get-LocalAISettings -DefaultsPath $bad } | Should -Throw -ExpectedMessage "*The Linux table of *bad-linux.psd1 does not fit the defaults*Unknown setting 'Ports.Bogus'*"
+            }
+        }
+    }
 }
 
 Describe 'ConvertTo-LocalAIHashtable' {
@@ -483,12 +699,12 @@ Describe 'Read-LocalAIState and Write-LocalAIState' {
 
     It 'names the file when it is not valid JSON' {
         $path = Write-TestFile 'corrupt\state.json' '{ not json'
-        { Read-LocalAIState -Path $path } | Should -Throw -ExpectedMessage '*corrupt\state.json*not valid JSON*'
+        { Read-LocalAIState -Path $path } | Should -Throw -ExpectedMessage '*corrupt?state.json*not valid JSON*'
     }
 
     It 'rejects JSON that is not an object' {
         $path = Write-TestFile 'array\state.json' '[1, 2]'
-        { Read-LocalAIState -Path $path } | Should -Throw -ExpectedMessage '*array\state.json*does not hold a JSON object*'
+        { Read-LocalAIState -Path $path } | Should -Throw -ExpectedMessage '*array?state.json*does not hold a JSON object*'
     }
 
     It 'replaces an existing file and leaves no .tmp behind' {
@@ -500,7 +716,7 @@ Describe 'Read-LocalAIState and Write-LocalAIState' {
         @(Get-ChildItem -LiteralPath $folder -Force | ForEach-Object Name) | Should -Be @('state.json')
     }
 
-    It 'names the file and removes the .tmp when the replace fails' {
+    It 'names the file and removes the .tmp when the replace fails' -Tag 'Windows' {
         $folder = Join-Path $TestDrive 'locked'
         $path = Join-Path $folder 'state.json'
         Write-LocalAIState -Path $path -State @{ Run = 1 }
@@ -529,7 +745,7 @@ Describe 'Read-LocalAIState and Write-LocalAIState' {
         @(Get-ChildItem -LiteralPath $folder -Force | ForEach-Object Name) | Should -Be @('state.json')
     }
 
-    It 'keeps the new file under its temporary name, and names it, when it cannot be moved into place either' {
+    It 'keeps the new file under its temporary name, and names it, when it cannot be moved into place either' -Tag 'Windows' {
         $folder = Join-Path $TestDrive 'replace-held'
         $path = Join-Path $folder 'state.json'
         Write-LocalAIState -Path $path -State @{ Run = 1 }
@@ -571,7 +787,7 @@ Describe 'Invoke-LogRotation' {
         { Invoke-LogRotation -Path (Join-Path $TestDrive 'none\service.log') -Keep 5 } | Should -Not -Throw
     }
 
-    It 'names the log when a running process still holds it open' {
+    It 'names the log when a running process still holds it open' -Tag 'Windows' {
         $log = Write-TestFile 'held\service.log' 'current'
         $writer = [IO.File]::Open($log, 'Open', 'Write', 'Read')
         try {
@@ -615,7 +831,7 @@ Describe 'Remove-OldLogs' {
     }
 }
 
-Describe 'Invoke-Native' {
+Describe 'Invoke-Native' -Tag 'Windows' {
     BeforeAll {
         # A console program that, given --argv <file>, writes each further argument to <file> in
         # brackets; otherwise it writes UTF-8 bytes to stdout, then a blank line and text to stderr.
@@ -643,22 +859,22 @@ public static class LocalAITestProgram {
 '@
     }
 
-    It 'returns an exit code listed in SuccessCode' {
+    It 'returns an exit code listed in SuccessCode' -Tag 'Windows' {
         Invoke-Native -FilePath 'cmd.exe' -ArgumentList '/c', 'exit 3' -SuccessCode 0, 3 | Should -Be 3
     }
 
-    It 'throws with the program, its arguments and the code for any other exit code' {
+    It 'throws with the program, its arguments and the code for any other exit code' -Tag 'Windows' {
         { Invoke-Native -FilePath 'cmd.exe' -ArgumentList '/c', 'exit 3' } |
             Should -Throw -ExpectedMessage "*'cmd.exe /c exit 3' failed with exit code 3*"
     }
 
-    It 'returns only the code when the program writes to stderr' {
+    It 'returns only the code when the program writes to stderr' -Tag 'Windows' {
         $result = @(Invoke-Native -FilePath 'cmd.exe' -ArgumentList '/c', 'echo to-stdout & echo to-stderr 1>&2')
         $result.Count | Should -Be 1
         $result[0] | Should -Be 0
     }
 
-    It 'prints stderr text, blank lines and UTF-8 output as they are' {
+    It 'prints stderr text, blank lines and UTF-8 output as they are' -Tag 'Windows' {
         $log = Join-Path $TestDrive 'native\output.log'
         $null = Start-Transcript -LiteralPath $log
         try {
@@ -672,24 +888,24 @@ public static class LocalAITestProgram {
         $text | Should -Not -BeLike '*RemoteException*'
     }
 
-    It 'passes empty arguments, quotes, spaces and trailing backslashes intact' {
+    It 'passes empty arguments, quotes, spaces and trailing backslashes intact' -Tag 'Windows' {
         $received = Join-Path $TestDrive 'native\argv.txt'
         $sent = @('first', '', 'C:\My Models\', 'say "hi"', 'a "b c" d', "tab`tx", 'x\\', '\\server\share\', 'trail\', '"', 'q"x', 'last')
         $null = Invoke-Native -FilePath $program -ArgumentList (@('--argv', $received) + $sent)
         @([IO.File]::ReadAllLines($received)) | Should -Be @($sent | ForEach-Object { "[$_]" })
     }
 
-    It 'throws for an argument that 5.1 cannot pass intact' {
+    It 'throws for an argument that 5.1 cannot pass intact' -Tag 'Windows' {
         { Invoke-Native -FilePath $program -ArgumentList '--argv', 'unused.txt', '"a b"' } |
             Should -Throw -ExpectedMessage "*cannot pass the argument '`"a b`"' intact*"
     }
 
-    It 'throws when the program cannot be found' {
+    It 'throws when the program cannot be found' -Tag 'Windows' {
         { Invoke-Native -FilePath 'local-ai-no-such-program.exe' } |
             Should -Throw -ExpectedMessage "*Cannot find the program 'local-ai-no-such-program.exe'*"
     }
 
-    It 'adds stdout and stderr lines to -Capture instead of printing them' {
+    It 'adds stdout and stderr lines to -Capture instead of printing them' -Tag 'Windows' {
         $lines = New-Object System.Collections.Generic.List[string]
         $log = Join-Path $TestDrive 'native\capture.log'
         $null = Start-Transcript -LiteralPath $log
@@ -705,47 +921,47 @@ public static class LocalAITestProgram {
         [IO.File]::ReadAllText($log) | Should -Not -BeLike '*captured-out*'
     }
 
-    It 'keeps the exit-code contract with -Capture' {
+    It 'keeps the exit-code contract with -Capture' -Tag 'Windows' {
         $lines = New-Object System.Collections.Generic.List[string]
         { Invoke-Native -FilePath 'cmd.exe' -ArgumentList '/c', 'exit 3' -Capture $lines } |
             Should -Throw -ExpectedMessage "*'cmd.exe /c exit 3' failed with exit code 3*"
     }
 
-    It 'returns only the exit code with -Console' {
+    It 'returns only the exit code with -Console' -Tag 'Windows' {
         $result = @(Invoke-Native -FilePath 'cmd.exe' -ArgumentList '/c', 'echo on-the-console& exit 3' -SuccessCode 0, 3 -Console)
         $result | Should -Be @(3)
     }
 
-    It 'throws for an exit code outside SuccessCode with -Console' {
+    It 'throws for an exit code outside SuccessCode with -Console' -Tag 'Windows' {
         { Invoke-Native -FilePath 'cmd.exe' -ArgumentList '/c', 'exit 4' -Console } |
             Should -Throw -ExpectedMessage "*'cmd.exe /c exit 4' failed with exit code 4*"
     }
 
-    It 'passes empty arguments, quotes, spaces and trailing backslashes intact with -Console' {
+    It 'passes empty arguments, quotes, spaces and trailing backslashes intact with -Console' -Tag 'Windows' {
         $received = Join-Path $TestDrive 'native\argv-console.txt'
         $sent = @('first', '', 'C:\My Models\', 'say "hi"', 'a "b c" d', "tab`tx", 'x\\', '\\server\share\', 'trail\', '"', 'q"x', 'last')
         $null = Invoke-Native -FilePath $program -ArgumentList (@('--argv', $received) + $sent) -Console
         @([IO.File]::ReadAllLines($received)) | Should -Be @($sent | ForEach-Object { "[$_]" })
     }
 
-    It 'does not wait for a process the program leaves running with -Console' {
+    It 'does not wait for a process the program leaves running with -Console' -Tag 'Windows' {
         $timer = [Diagnostics.Stopwatch]::StartNew()
         $null = Invoke-Native -FilePath 'cmd.exe' -ArgumentList '/c', 'start /b ping -n 6 127.0.0.1 >nul' -Console
         $timer.Elapsed.TotalSeconds | Should -BeLessThan 3
     }
 
-    It 'stops a program that outlasts -TimeoutSeconds with -Console, and throws' {
+    It 'stops a program that outlasts -TimeoutSeconds with -Console, and throws' -Tag 'Windows' {
         $timer = [Diagnostics.Stopwatch]::StartNew()
         { Invoke-Native -FilePath 'ping.exe' -ArgumentList '-n', '30', '127.0.0.1' -Console -TimeoutSeconds 1 } |
             Should -Throw -ExpectedMessage "*'ping.exe -n 30 127.0.0.1' did not finish within 1 s and was stopped*"
         $timer.Elapsed.TotalSeconds | Should -BeLessThan 10
     }
 
-    It 'returns the exit code of a program that ends within -TimeoutSeconds' {
+    It 'returns the exit code of a program that ends within -TimeoutSeconds' -Tag 'Windows' {
         Invoke-Native -FilePath 'cmd.exe' -ArgumentList '/c', 'exit 3' -SuccessCode 3 -Console -TimeoutSeconds 30 | Should -Be 3
     }
 
-    It 'keeps the exit code of a program that ends at once with -Console, as it holds the handle from the start and runs no Start-Process' {
+    It 'keeps the exit code of a program that ends at once with -Console, as it holds the handle from the start and runs no Start-Process' -Tag 'Windows' {
         Mock Start-Process -ModuleName LocalAI -MockWith { throw 'Start-Process can lose the exit code of a program that ends before its handle opens.' }
         foreach ($attempt in 1..25) {
             Invoke-Native -FilePath 'cmd.exe' -ArgumentList '/c', 'exit 3' -SuccessCode 0, 3 -Console | Should -Be 3
@@ -753,7 +969,7 @@ public static class LocalAITestProgram {
         Should -Invoke Start-Process -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'runs the program in the current location with -Console, as Start-Process did' {
+    It 'runs the program in the current location with -Console, as Start-Process did' -Tag 'Windows' {
         $folder = Join-Path $TestDrive 'native\here'
         $null = New-Item -ItemType Directory -Force -Path $folder
         [IO.File]::WriteAllText((Join-Path $folder 'marker.txt'), 'x')
@@ -765,7 +981,7 @@ public static class LocalAITestProgram {
         }
     }
 
-    It 'throws naming the program when Windows cannot start it with -Console' {
+    It 'throws naming the program when Windows cannot start it with -Console' -Tag 'Windows' {
         $broken = Write-TestFile 'native\broken.exe' 'not a program'
         { Invoke-Native -FilePath $broken -ArgumentList '/x' -Console } | Should -Throw -ExpectedMessage "Cannot start '$broken /x': *"
     }
@@ -824,12 +1040,12 @@ Describe 'Enter-LocalAILock and Exit-LocalAILock' {
 }
 
 Describe 'Set-LocalAIKeepAwake' {
-    It 'sets and clears the request' {
+    It 'sets and clears the request' -Tag 'Windows' {
         { Set-LocalAIKeepAwake -Enabled $true; Set-LocalAIKeepAwake -Enabled $false } | Should -Not -Throw
         'LocalAI.NativeMethods' -as [type] | Should -Not -BeNullOrEmpty
     }
 
-    It 'does not compile the binding again once it exists' {
+    It 'does not compile the binding again once it exists' -Tag 'Windows' {
         Set-LocalAIKeepAwake -Enabled $false
         Mock Add-Type -ModuleName LocalAI
         Set-LocalAIKeepAwake -Enabled $true
@@ -866,7 +1082,7 @@ Describe 'Invoke-LocalAI' {
         }
 
         # Return a verb table like Get-LocalAIVerb's that maps every verb to $Function, accepting $Switches, with its transcripts in Root\logs but for
-        # uninstall, and only status running inside an app package's container.
+        # uninstall, only status running inside an app package's container, and every verb running on Linux.
         function Get-TestVerbTable([string]$Function, [string[]]$Switches = @('Json')) {
             $table = @{}
             $locks = @{ start = 'Fail'; status = 'Probe' }
@@ -874,7 +1090,7 @@ Describe 'Invoke-LocalAI' {
                 $lock = if ($locks.ContainsKey($verb)) { $locks[$verb] } else { 'Wait' }
                 $redirected = if ($verb -eq 'status') { 'Warn' } else { 'Refuse' }
                 $table[$verb] = @{ Function = $Function; Switches = $Switches; SettingsOptional = ($verb -ne 'start'); TranscriptInTemp = ($verb -eq 'uninstall'); Lock = $lock
-                    Redirected = $redirected }
+                    Redirected = $redirected; Linux = $true }
             }
             return $table
         }
@@ -968,7 +1184,7 @@ Describe 'Invoke-LocalAI' {
         $run.Printed | Should -BeLike "*Invalid settings*Unknown setting 'Ports.Bogus'*"
     }
 
-    It 'keeps the uninstall transcript in %TEMP% and leaves Root uncreated' {
+    It 'keeps the uninstall transcript in %TEMP% and leaves Root uncreated' -Tag 'Windows' {
         Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
         $temp = Join-Path $TestDrive 'temp'
         $null = New-Item -ItemType Directory -Force -Path $temp
@@ -985,7 +1201,7 @@ Describe 'Invoke-LocalAI' {
         @(Get-ChildItem -LiteralPath $temp -Filter 'local-ai-launcher-*-uninstall.log').Count | Should -Be 1
     }
 
-    It 'rejects a switch that does not apply to the verb' {
+    It 'rejects a switch that does not apply to the verb' -Tag 'Windows' {
         $run = Invoke-Dispatcher @{ Verb = 'shortcuts'; RemoveData = $true; Root = $root; LockName = $lock }
         $run.Code | Should -Be @(1)
         $run.Printed | Should -BeLike "*-RemoveData does not apply to 'shortcuts'.*"
@@ -998,7 +1214,7 @@ Describe 'Invoke-LocalAI' {
         $run.Printed | Should -BeLike "*Unknown command 'bogus'*"
     }
 
-    It 'gives up at once when start finds another run holding the lock' {
+    It 'gives up at once when start finds another run holding the lock' -Tag 'Windows' {
         $holder = Enter-MutexOnOtherThread -Name $lock
         try {
             $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -1049,7 +1265,7 @@ Describe 'Invoke-LocalAI' {
         (InModuleScope -ModuleName LocalAI -ScriptBlock { $script:TestContext }).NoBrowser | Should -BeTrue
     }
 
-    It 'rejects -NoBrowser for stop' {
+    It 'rejects -NoBrowser for stop' -Tag 'Windows' {
         $run = Invoke-Dispatcher @{ Verb = 'stop'; NoBrowser = $true; Root = $root; LockName = $lock }
         $run.Code | Should -Be @(1)
         $run.Printed | Should -BeLike "*-NoBrowser does not apply to 'stop'.*"
@@ -1066,7 +1282,7 @@ Describe 'Invoke-LocalAI' {
         (Get-Command -Name 'Set-LocalAIShortcut' -CommandType Function).ModuleName | Should -Be 'LocalAI'
     }
 
-    It 'maps uninstall to Uninstall-LocalAI with -RemoveData, without settings and with its transcript in %TEMP%' {
+    It 'maps uninstall to Uninstall-LocalAI with -RemoveData, without settings and with its transcript in %TEMP%' -Tag 'Windows' {
         $verbs = InModuleScope -ModuleName LocalAI -ScriptBlock { Get-LocalAIVerb }
         $verbs.uninstall.Function | Should -Be 'Uninstall-LocalAI'
         $verbs.uninstall.Switches | Should -Be @('RemoveData')
@@ -1161,7 +1377,7 @@ Describe 'Invoke-LocalAI' {
             Should -Be @(3..21 | ForEach-Object { 'launcher-20261027-1100{0:00}-000-status.log' -f $_ })
     }
 
-    It 'keeps the status transcript in %TEMP%, so status writes nothing below Root, and never takes the lock for status' {
+    It 'keeps the status transcript in %TEMP%, so status writes nothing below Root, and never takes the lock for status' -Tag 'Windows' {
         $verbs = InModuleScope -ModuleName LocalAI -ScriptBlock { Get-LocalAIVerb }
         $verbs.status.TranscriptInTemp | Should -BeTrue
         $verbs.status.Lock | Should -Be 'Probe'
@@ -1205,7 +1421,7 @@ Describe 'Invoke-LocalAI' {
         foreach ($verb in 'install', 'start', 'stop', 'update', 'uninstall', 'shortcuts') { $verbs[$verb].Redirected | Should -Be 'Refuse' }
     }
 
-    It 'refuses <Verb> inside an app package''s container before it locks, starts a transcript, loads the settings or writes below Root' -ForEach @(
+    It 'refuses <Verb> inside an app package''s container before it locks, starts a transcript, loads the settings or writes below Root' -Tag 'Windows' -ForEach @(
         @{ Verb = 'install'; Route = '' }
         @{ Verb = 'start'; Route = ", or use the Start menu shortcut 'Start Local AI'" }
         @{ Verb = 'stop'; Route = ", or use the Start menu shortcut 'Stop Local AI'" }
@@ -1233,7 +1449,7 @@ Describe 'Invoke-LocalAI' {
         InModuleScope -ModuleName LocalAI -ScriptBlock { $script:TestContext } | Should -BeNullOrEmpty
     }
 
-    It 'refuses inside an app package''s container with one JSON document, and nothing else, with -Json' {
+    It 'refuses inside an app package''s container with one JSON document, and nothing else, with -Json' -Tag 'Windows' {
         Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
         Mock Get-AppDataRedirection -ModuleName LocalAI -MockWith { @{ Package = 'Fake_123'; Store = 'C:\Store' } }
         $run = Invoke-Dispatcher @{ Verb = 'stop'; Json = $true; Root = $root; LockName = $lock }
@@ -1249,7 +1465,7 @@ Describe 'Invoke-LocalAI' {
         Test-Path -LiteralPath $root | Should -BeFalse
     }
 
-    It 'still runs status inside an app package''s container, passing the redirection and both AppData folders to it' {
+    It 'still runs status inside an app package''s container, passing the redirection and both AppData folders to it' -Tag 'Windows' {
         Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
         Mock Get-AppDataRedirection -ModuleName LocalAI -MockWith { @{ Package = 'Fake_123'; Store = 'C:\Store' } }
         $local = Join-Path $TestDrive 'status-local'
@@ -1264,7 +1480,7 @@ Describe 'Invoke-LocalAI' {
         Should -Invoke Get-AppDataRedirection -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $LocalAppData -eq $local }
     }
 
-    It 'names the command with the switches given, and a Start menu shortcut only for one that runs it, when it refuses <Line>' -ForEach @(
+    It 'names the command with the switches given, and a Start menu shortcut only for one that runs it, when it refuses <Line>' -Tag 'Windows' -ForEach @(
         @{ Line = 'shortcuts -Remove'; Arguments = @{ Verb = 'shortcuts'; Remove = $true }; Route = '' }
         @{ Line = 'update -Tools'; Arguments = @{ Verb = 'update'; Tools = $true }; Route = '' }
         @{ Line = 'uninstall -RemoveData'; Arguments = @{ Verb = 'uninstall'; RemoveData = $true }; Route = '' }
@@ -1280,7 +1496,7 @@ Describe 'Invoke-LocalAI' {
         InModuleScope -ModuleName LocalAI -ScriptBlock { $script:TestContext } | Should -BeNullOrEmpty
     }
 
-    It 'also probes the known LocalAppData folder when %LOCALAPPDATA% names another, and refuses when only that one is redirected' {
+    It 'also probes the known LocalAppData folder when %LOCALAPPDATA% names another, and refuses when only that one is redirected' -Tag 'Windows' {
         Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
         $shell = Join-Path $TestDrive 'shell-LocalAppData'
         Mock Get-AppDataRedirection -ModuleName LocalAI -MockWith { if ($LocalAppData -eq $shell) { @{ Package = 'Fake_123'; Store = 'C:\Store' } } }
@@ -1293,7 +1509,7 @@ Describe 'Invoke-LocalAI' {
         Test-Path -LiteralPath $root | Should -BeFalse
     }
 
-    It 'probes once when the known LocalAppData folder is %LOCALAPPDATA%, whatever its case or a trailing backslash' {
+    It 'probes once when the known LocalAppData folder is %LOCALAPPDATA%, whatever its case or a trailing backslash' -Tag 'Windows' {
         Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
         Mock Get-AppDataRedirection -ModuleName LocalAI
         $local = Join-Path $TestDrive 'same-LocalAppData'
@@ -1302,7 +1518,7 @@ Describe 'Invoke-LocalAI' {
         Should -Invoke Get-AppDataRedirection -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $LocalAppData -eq $local }
     }
 
-    It 'passes no redirection to the verb outside a package''s container, after making and deleting its probe' {
+    It 'passes no redirection to the verb outside a package''s container, after making and deleting its probe' -Tag 'Windows' {
         Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
         # A store of another package, which does not get the probe: what this PC looks like from a console window.
         $local = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
@@ -1329,7 +1545,7 @@ Describe 'Invoke-LocalAI' {
         }
     }
 
-    It 'refuses <Verb> while a package store holds a private copy of Root, naming it, and leaves no probe behind' -ForEach @(
+    It 'refuses <Verb> while a package store holds a private copy of Root, naming it, and leaves no probe behind' -Tag 'Windows' -ForEach @(
         @{ Verb = 'install' }
         @{ Verb = 'start' }
         @{ Verb = 'stop' }
@@ -1358,7 +1574,7 @@ Describe 'Invoke-LocalAI' {
         InModuleScope -ModuleName LocalAI -ScriptBlock { $script:TestContext } | Should -BeNullOrEmpty
     }
 
-    It 'names every private copy of Root when several package stores hold one' {
+    It 'names every private copy of Root when several package stores hold one' -Tag 'Windows' {
         Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' -Switches @('Json', 'Tools') }
         $local = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $root = Join-Path $local 'local-ai'
@@ -1428,7 +1644,7 @@ Describe 'Invoke-LocalAI' {
         InModuleScope -ModuleName LocalAI -ScriptBlock { $script:TestContext } | Should -BeNullOrEmpty
     }
 
-    It 'refuses <Case>' -ForEach @(
+    It 'refuses <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = '-Rollback for start'; Arguments = @{ Verb = 'start'; Rollback = $true }; Message = "*-Rollback does not apply to 'start'.*" }
         @{ Case = '-ActivateLauncher for status'; Arguments = @{ Verb = 'status'; ActivateLauncher = 'v1.1.0' }; Message = "*-ActivateLauncher does not apply to 'status'.*" }
         @{ Case = '-ActivateLauncher without a tag'; Arguments = @{ Verb = 'update'; ActivateLauncher = 'latest' }; Message = "*-ActivateLauncher 'latest' names no launcher version vX.Y.Z.*" }
@@ -1601,7 +1817,7 @@ Describe 'Get-AppDataRedirection and Find-LocalAIPrivateCopy' {
         [IO.File]::ReadAllText((Join-Path $local 'local-ai-probe-full\keep.txt')) | Should -Be 'keep'
     }
 
-    It 'finds the private copy of a folder below LocalAppData in any package store, and changes nothing' {
+    It 'finds the private copy of a folder below LocalAppData in any package store, and changes nothing' -Tag 'Windows' {
         $copy = Join-Path $local 'Packages\Fake_123\LocalCache\Local\local-ai'
         $null = New-Item -ItemType Directory -Force -Path $copy
         # Names only: a listing reads folder times from the parent's index, which NTFS updates lazily, so those of folders just made can still change.
@@ -1612,14 +1828,14 @@ Describe 'Get-AppDataRedirection and Find-LocalAIPrivateCopy' {
         @(Get-ChildItem -LiteralPath $local -Recurse -Force | ForEach-Object { $_.FullName }) | Should -Be $before
     }
 
-    It 'finds the private copy of a folder below AppData in the Roaming part of the stores' {
+    It 'finds the private copy of a folder below AppData in the Roaming part of the stores' -Tag 'Windows' {
         $roaming = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $copy = Join-Path $local 'Packages\Fake_123\LocalCache\Roaming\open-webui'
         $null = New-Item -ItemType Directory -Force -Path $copy, (Join-Path $local 'Packages\Fake_123\LocalCache\Local\open-webui')
         Invoke-ModuleFunction 'Find-LocalAIPrivateCopy' @{ Path = (Join-Path $roaming 'open-webui'); LocalAppData = $local; AppData = $roaming } | Should -Be @($copy)
     }
 
-    It 'looks for a copy of the folder itself, not of its parent, which every store may hold' {
+    It 'looks for a copy of the folder itself, not of its parent, which every store may hold' -Tag 'Windows' {
         Invoke-ModuleFunction 'Find-LocalAIPrivateCopy' @{ Path = (Join-Path $local 'Microsoft\local-ai'); LocalAppData = $local } | Should -BeNullOrEmpty
         $copy = Join-Path $local 'Packages\Other_456\LocalCache\Local\Microsoft\local-ai'
         $null = New-Item -ItemType Directory -Force -Path $copy
@@ -1686,7 +1902,7 @@ Describe 'Resolve-OllamaUrl' {
 }
 
 Describe 'Get-ListenerAddress and Test-LoopbackListener' {
-    It 'returns each listening address once, sorted' {
+    It 'returns each listening address once, sorted' -Tag 'Windows' {
         Mock Get-NetTCPConnection -ModuleName LocalAI -MockWith {
             [pscustomobject]@{ LocalAddress = '::1'; LocalPort = 11434 }
             [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = 11434 }
@@ -1696,7 +1912,7 @@ Describe 'Get-ListenerAddress and Test-LoopbackListener' {
         Should -Invoke Get-NetTCPConnection -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $State -eq 'Listen' -and $LocalPort -eq 11434 }
     }
 
-    It 'returns nothing and writes no error record when no program listens on the port' {
+    It 'returns nothing and writes no error record when no program listens on the port' -Tag 'Windows' {
         # As the cmdlet does, the mock reports the miss as an error that -ErrorAction governs.
         Mock Get-NetTCPConnection -ModuleName LocalAI -MockWith {
             $reason = New-Object System.Exception 'No matching MSFT_NetTCPConnection objects found by CIM query.'
@@ -1710,12 +1926,12 @@ Describe 'Get-ListenerAddress and Test-LoopbackListener' {
         Should -Invoke Get-NetTCPConnection -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters['ErrorAction'] -eq 'SilentlyContinue' }
     }
 
-    It 'throws any other Get-NetTCPConnection error' {
+    It 'throws any other Get-NetTCPConnection error' -Tag 'Windows' {
         Mock Get-NetTCPConnection -ModuleName LocalAI -MockWith { throw 'The CIM server is unavailable.' }
         { Get-ListenerAddress -Port 11434 } | Should -Throw -ExpectedMessage '*CIM server is unavailable*'
     }
 
-    It 'throws, as it was reported, another error the cmdlet reports without stopping' {
+    It 'throws, as it was reported, another error the cmdlet reports without stopping' -Tag 'Windows' {
         Mock Get-NetTCPConnection -ModuleName LocalAI -MockWith {
             $reason = New-Object System.Exception 'Access denied.'
             $record = New-Object System.Management.Automation.ErrorRecord $reason, 'HRESULT 0x80041003,Get-NetTCPConnection', 'PermissionDenied', $null
@@ -1729,7 +1945,7 @@ Describe 'Get-ListenerAddress and Test-LoopbackListener' {
         "$($caught.CategoryInfo.Category)" | Should -Be 'PermissionDenied'
     }
 
-    It 'returns nothing for a real loopback port nothing listens on' {
+    It 'returns nothing for a real loopback port nothing listens on' -Tag 'Windows' {
         $probe = New-Object System.Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0
         $probe.Start()
         $free = $probe.LocalEndpoint.Port

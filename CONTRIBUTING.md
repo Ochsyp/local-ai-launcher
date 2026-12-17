@@ -144,6 +144,14 @@ Run these from the repository root.
   powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-checks.ps1
   ```
 
+- On Linux, in PowerShell 7.5 or later with Pester 6.2.0 installed: the Pester tests that hold
+  there, as the `system` stage runs them. The script points `XDG_DATA_HOME` and
+  `XDG_CONFIG_HOME` at temporary folders too.
+
+  ```sh
+  pwsh -NoProfile -File tests/run-checks.ps1 -SkipAnalyzer
+  ```
+
 - The image gate tests, with a Python 3.12 or newer that has the packages in
   `tests\requirements.txt`:
 
@@ -166,7 +174,8 @@ Run these from the repository root.
 CI adds the rest:
 
 - The `ci` workflow runs the stages `lint` and `test` (`ci/lint.ps1` and `ci/test.ps1` on
-  Windows), `hooks-windows`, the gate `all-passed`, and the job `standard`. That job checks:
+  Windows) and `system` (`ci/system` on Ubuntu), `hooks-windows`, the gate `all-passed`, and the
+  job `standard`. That job checks:
   - the standard's copies, the config, actionlint and the standard's suites;
   - the privacy rules over the tree, and the documents against `docs/writing.md`;
   - `VERSION` against `CHANGELOG.md`, and the pull request's title and changelog entry.
@@ -180,9 +189,12 @@ CI fails on any skipped bats test. A Pester test skips only where the runner lac
 such as 8.3 short names. The Pester summary line shows how many skipped.
 
 The module's Pester tests are split by area into `tests\LocalAI.<Area>.Tests.ps1`, which share
-`tests\LocalAI.TestSetup.ps1`. A new test checks the key words of a message, not its whole
-sentence, unless the line is one that people or scripts rely on, such as `update`'s
-`Launcher: <from> -> <to>`.
+`tests\LocalAI.TestSetup.ps1`. A test that holds on one platform only carries `-Tag 'Windows'` or
+`-Tag 'Linux'`; the rest run on both. A test of the other platform's rules mocks
+`Test-LocalAIWindows`, which alone tells the module where it runs.
+
+A new test checks the key words of a message, not its whole sentence, unless the line is one that
+people or scripts rely on, such as `update`'s `Launcher: <from> -> <to>`.
 
 On a CI runner, `ci/test.ps1` ends with `ci/files-server-live.ps1`. That script installs the
 pinned mcpo and files server, and fails unless each of these holds:

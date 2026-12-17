@@ -176,7 +176,8 @@ docs\              the pages above, shipped in the release zip; release-contract
                    writing.md are for contributors and stay out of it
 tests\             Pester tests, one file per area, the image gate's unittest, and
                    run-checks.ps1, which runs PSScriptAnalyzer and Pester
-ci\                the CI stages lint and test, the files server's live check, the release build
+ci\                the CI stages lint, test and system, the files server's live check, the release
+                   build
 .github\           the repository standard's workflows and tools, standard.conf and Dependabot
 .githooks\         the standard's hooks: no commit or push to main, no private data
 ```

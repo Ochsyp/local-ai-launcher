@@ -6,11 +6,15 @@
 # PSScriptAnalyzerSettings.psd1, then Pester 6.2.0 over the *.Tests.ps1 files in tests, as CI
 # does. Run it in Windows PowerShell 5.1 from the repository root:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-checks.ps1
+# On Linux, run it in PowerShell 7 with -SkipAnalyzer, as ci/system does:
+#   pwsh -NoProfile -File tests/run-checks.ps1 -SkipAnalyzer
+# Tests tagged Windows run on Windows only, those tagged Linux on Linux only, and the rest on both.
 # -SkipAnalyzer or -SkipPester leaves that step out, and -Filter runs only the tests whose full
-# name matches it, such as -Filter '*Invoke-Native*'. While it runs, %LOCALAPPDATA% is a new
-# empty folder below the temp folder, so no test reaches a real install; that folder is removed
-# at the end and %LOCALAPPDATA% set back. Exits 0 when the analyzer finds nothing and no test
-# fails, else 1; also 1 when Pester runs no test at all.
+# name matches it, such as -Filter '*Invoke-Native*'. While it runs, %LOCALAPPDATA%, and on Linux
+# XDG_DATA_HOME and XDG_CONFIG_HOME, are new empty folders below the temp folder, so no test
+# reaches a real install; that folder is removed at the end and the variables set back. Exits 0
+# when the analyzer finds nothing and no test fails, else 1; also 1 when Pester runs no test at
+# all.
 
 param(
     [switch]$SkipAnalyzer,
@@ -38,7 +42,9 @@ function Import-PinnedModule {
 }
 
 $repoRoot = Split-Path $PSScriptRoot -Parent
+$onWindows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
 $savedLocalAppData = $env:LOCALAPPDATA
+$savedXdg = @{ XDG_DATA_HOME = $env:XDG_DATA_HOME; XDG_CONFIG_HOME = $env:XDG_CONFIG_HOME }
 $checkLocalAppData = Join-Path ([IO.Path]::GetTempPath()) ('localai-checks-' + [guid]::NewGuid().ToString('N'))
 $exitCode = 1
 Push-Location -LiteralPath $repoRoot
@@ -46,6 +52,12 @@ try {
     $null = New-Item -ItemType Directory -Path $checkLocalAppData
     $env:LOCALAPPDATA = $checkLocalAppData
     Write-Output "LOCALAPPDATA=$env:LOCALAPPDATA"
+    if (-not $onWindows) {
+        # The launcher's data and settings folders on Linux, below the same new folder.
+        $env:XDG_DATA_HOME = Join-Path $checkLocalAppData 'share'
+        $env:XDG_CONFIG_HOME = Join-Path $checkLocalAppData 'config'
+        Write-Output "XDG_DATA_HOME=$env:XDG_DATA_HOME XDG_CONFIG_HOME=$env:XDG_CONFIG_HOME"
+    }
     $failed = $false
 
     if (-not $SkipAnalyzer) {
@@ -68,6 +80,8 @@ try {
         $config.Run.PassThru = $true
         $config.Output.Verbosity = 'Normal'
         if ($Filter) { $config.Filter.FullName = $Filter }
+        # The other platform's tests count as not run, which no check below mistakes for a skip.
+        $config.Filter.ExcludeTag = if ($onWindows) { 'Linux' } else { 'Windows' }
         # Splatted, since the analyzer's 5.1 profile knows only the in-box Pester 3.4, whose Invoke-Pester has no -Configuration.
         $pesterArguments = @{ Configuration = $config }
         $result = Invoke-Pester @pesterArguments
@@ -91,6 +105,7 @@ try {
     Write-Host $_.ScriptStackTrace
 } finally {
     $env:LOCALAPPDATA = $savedLocalAppData
+    if (-not $onWindows) { foreach ($name in $savedXdg.Keys) { [Environment]::SetEnvironmentVariable($name, $savedXdg[$name]) } }
     Pop-Location
     try {
         if ([IO.Directory]::Exists($checkLocalAppData)) {

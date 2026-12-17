@@ -7,6 +7,17 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The groundwork for Linux: the module asks one function which platform it runs on. Each verb
+  still says on Linux that it runs on Windows only, and changes nothing.
+- On Linux the launcher keeps its data in `~/.local/share/local-ai` and its settings in
+  `~/.config/local-ai`, or below `XDG_DATA_HOME` and `XDG_CONFIG_HOME` when those are set.
+- `config/defaults.psd1` has a `Linux` table with the folders that differ there. On Linux a
+  folder setting must be a full path starting with `/`.
+- CI runs the Pester tests that hold on Linux in PowerShell 7, on GitHub's Ubuntu runner, as the
+  stage `system`. Tests tagged `Windows` run only on Windows.
+
 ### Changed
 
 - Repository standard 2.2.1: the copies and blocks of this release.

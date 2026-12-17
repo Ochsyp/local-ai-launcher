@@ -166,7 +166,7 @@ Describe 'Get-LocalAIStatus' {
         Mock Start-Process -ModuleName LocalAI -MockWith { throw 'status started a program' }
     }
 
-    It 'returns 0 and prints every service, Ollama, the GPU and the pins when everything runs as pinned' {
+    It 'returns 0 and prints every service, Ollama, the GPU and the pins when everything runs as pinned' -Tag 'Windows' {
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(0)
         $run.Warnings | Should -BeNullOrEmpty
@@ -193,7 +193,7 @@ Describe 'Get-LocalAIStatus' {
         Should -Invoke Test-ComfyUIDevice -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Url -eq 'http://127.0.0.1:18432' }
     }
 
-    It 'never writes state.json, the stamp, the settings or the key, and never starts or stops anything' {
+    It 'never writes state.json, the stamp, the settings or the key, and never starts or stops anything' -Tag 'Windows' {
         $null = Write-TestFile ((Split-Path $root -Leaf) + '\settings.psd1') '@{ }'
         $files = @($paths.State, $paths.InstallStamp, $paths.Settings, $paths.FilesKey)
         $before = @(foreach ($file in $files) { '{0}|{1}' -f (Get-TestFileSha256 $file), (Get-Item -LiteralPath $file).LastWriteTimeUtc.Ticks })
@@ -211,7 +211,7 @@ Describe 'Get-LocalAIStatus' {
         @($git.Calls | Select-Object -Unique) | Should -Be @('config --get remote.origin.url')
     }
 
-    It 'returns 1 and prints in red that Open WebUI does not run when its recorded process has exited' {
+    It 'returns 1 and prints in red that Open WebUI does not run when its recorded process has exited' -Tag 'Windows' {
         foreach ($id in 4100, 4101) { $null = $world.Live.Remove($id) }
         $world.Listeners.Remove(18431)
         $run = Invoke-StatusVerb -Context $context
@@ -221,21 +221,21 @@ Describe 'Get-LocalAIStatus' {
         Should -Invoke Get-OpenWebUIVersion -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'returns 1 when Open WebUI runs but does not answer as Open WebUI' {
+    It 'returns 1 when Open WebUI runs but does not answer as Open WebUI' -Tag 'Windows' {
         $world.Versions.OpenWebUI = $null
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(1)
         $run.Printed | Should -BeLike '*Open WebUI: runs (PID 4100, listener PID 4101), but does not answer at http://127.0.0.1:18431 as Open WebUI: Unable to connect*'
     }
 
-    It 'returns 1 when Open WebUI runs but does not listen yet, naming its logs' {
+    It 'returns 1 when Open WebUI runs but does not listen yet, naming its logs' -Tag 'Windows' {
         $world.Listeners.Remove(18431)
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(1)
         $run.Printed | Should -BeLike "*Open WebUI: runs (PID 4100, listener PID 4101), but nothing listens on port 18431: it may still be starting*Its logs are $($paths.Logs)\open-webui.err.log*"
     }
 
-    It 'returns 1 when Ollama does not answer, without asking it anything else' {
+    It 'returns 1 when Ollama does not answer, without asking it anything else' -Tag 'Windows' {
         $world.Ollama = $null
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(1)
@@ -243,7 +243,7 @@ Describe 'Get-LocalAIStatus' {
         Should -Invoke Invoke-RestMethod -ModuleName LocalAI -Times 1 -Exactly
     }
 
-    It 'names the program that holds a port the launcher did not start, and what it answers as' {
+    It 'names the program that holds a port the launcher did not start, and what it answers as' -Tag 'Windows' {
         foreach ($id in 4100, 4101) { $null = $world.Live.Remove($id) }
         $world.Versions.OpenWebUI = '0.12.3'
         $world.Owner = [pscustomobject]@{ Id = 9100; Name = 'python'; Path = 'C:\old\python.exe'; StartTicks = 5 }
@@ -255,7 +255,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -Not -BeLike "*it answers as Open WebUI 0.12.3. Run 'local-ai start'.*"
     }
 
-    It 'returns 2 with a warning when an optional service is down' {
+    It 'returns 2 with a warning when an optional service is down' -Tag 'Windows' {
         $null = $world.Live.Remove(4200)
         $world.Listeners.Remove(18432)
         $run = Invoke-StatusVerb -Context $context
@@ -264,7 +264,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -BeLike '*Status: degraded, with 1 warning(s); see above.'
     }
 
-    It 'returns 2 when a service has no record at all' {
+    It 'returns 2 when a service has no record at all' -Tag 'Windows' {
         $state = Read-LocalAIState -Path $paths.State
         $state.Services.Remove('Files')
         [IO.File]::WriteAllText($paths.State, (ConvertTo-Json -InputObject $state -Depth 6))
@@ -274,7 +274,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Warnings | Should -BeLike "*File tools: not running. Run 'local-ai start'.*"
     }
 
-    It 'returns 2 when <Name> listens beyond loopback' -ForEach @(
+    It 'returns 2 when <Name> listens beyond loopback' -Tag 'Windows' -ForEach @(
         @{ Name = 'ComfyUI'; Port = 18432; Address = '0.0.0.0'; Message = '*ComfyUI: IS OPEN TO THE NETWORK: port 18432 listens on 0.0.0.0, not only on 127.0.0.1 or ::1*' }
         @{ Name = 'Ollama'; Port = 11434; Address = '::'; Message = "*Ollama IS OPEN TO THE NETWORK: port 11434 listens on ::, not only on 127.0.0.1 or ::1*Turn off 'Expose Ollama to the network'*" }
     ) {
@@ -284,7 +284,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Warnings | Should -BeLike $Message
     }
 
-    It 'returns 2 when a loaded model is not wholly in VRAM, and lists its context and unload time' {
+    It 'returns 2 when a loaded model is not wholly in VRAM, and lists its context and unload time' -Tag 'Windows' {
         $world.Loaded = @([pscustomobject]@{ name = 'local-chat:latest'; size = 8000000000; size_vram = 6000000000; context_length = 32768; expires_at = 'soon' })
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(2)
@@ -292,21 +292,21 @@ Describe 'Get-LocalAIStatus' {
         $run.Warnings | Should -BeLike "*local-chat:latest has only 75 percent of its 7.5 GB in VRAM, so the rest runs on the CPU*'ollama stop local-chat:latest'*"
     }
 
-    It 'says when no model is loaded' {
+    It 'says when no model is loaded' -Tag 'Windows' {
         $world.Loaded = @()
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(0)
         $run.Printed | Should -BeLike '*No model is loaded.*'
     }
 
-    It 'returns 2 when Ollama has no Model.Alias' {
+    It 'returns 2 when Ollama has no Model.Alias' -Tag 'Windows' {
         $world.Tags = @('other:latest')
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(2)
         $run.Warnings | Should -BeLike "*Ollama has no model 'local-chat', so chat cannot answer. Run 'local-ai install' to create it.*"
     }
 
-    It 'notes a superseded alias Ollama still holds without changing the exit code, and none while the list is empty' {
+    It 'notes a superseded alias Ollama still holds without changing the exit code, and none while the list is empty' -Tag 'Windows' {
         $world.Tags += 'old-chat:latest'
         $run = Invoke-StatusVerb -Context $context
         $run.Printed | Should -Not -BeLike '*superseded alias*'
@@ -317,14 +317,14 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -Not -BeLike '*gone-chat*'
     }
 
-    It 'notes the Ollama version install recorded when another one runs' {
+    It 'notes the Ollama version install recorded when another one runs' -Tag 'Windows' {
         $world.Ollama = '0.40.12'
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(0)
         $run.Printed | Should -BeLike '*Ollama 0.40.12 answers at http://127.0.0.1:11434; install recorded 0.40.11.*'
     }
 
-    It 'says the Ollama app was not started by local-ai when state.json records none, in the text and in -Json' {
+    It 'says the Ollama app was not started by local-ai when state.json records none, in the text and in -Json' -Tag 'Windows' {
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(0)
         $run.Printed | Should -BeLike '*Ollama 0.40.11 answers at http://127.0.0.1:11434.*Not started by local-ai; local-ai stop leaves it running.*'
@@ -336,7 +336,7 @@ Describe 'Get-LocalAIStatus' {
         $document.ollama.appStartedUtc | Should -BeNullOrEmpty
     }
 
-    It 'says local-ai started the Ollama app, so stop quits it, with its PID and start time in -Json' {
+    It 'says local-ai started the Ollama app, so stop quits it, with its PID and start time in -Json' -Tag 'Windows' {
         $state = Read-LocalAIState -Path $paths.State
         $state.Ollama['App'] = @{ Pid = 4600; StartTicks = $started; Path = 'C:\Ollama\ollama app.exe'; Port = 11434; How = 'start' }
         Write-LocalAIState -Path $paths.State -State $state
@@ -352,7 +352,7 @@ Describe 'Get-LocalAIStatus' {
         $document.ollama.appStartedUtc | Should -Be ([datetime]::new($started, [DateTimeKind]::Utc).ToString('o', [Globalization.CultureInfo]::InvariantCulture))
     }
 
-    It 'says the Ollama at Ollama.Url was not started by local-ai when state.json records the app for <Case>, naming that app' -ForEach @(
+    It 'says the Ollama at Ollama.Url was not started by local-ai when state.json records the app for <Case>, naming that app' -Tag 'Windows' -ForEach @(
         @{ Case = 'another port'; Url = ''; Port = 11500; Expected = 'http://127.0.0.1:11434' }
         @{ Case = 'this PC while Ollama.Url names another computer on the same port'; Url = 'http://192.0.2.20:11434'; Port = 11434; Expected = 'http://192.0.2.20:11434' }
     ) {
@@ -375,7 +375,7 @@ Describe 'Get-LocalAIStatus' {
         Should -Invoke Write-LocalAIState -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'notes a stale app record without changing the exit code, and leaves it for stop to drop' {
+    It 'notes a stale app record without changing the exit code, and leaves it for stop to drop' -Tag 'Windows' {
         $state = Read-LocalAIState -Path $paths.State
         $state.Ollama['App'] = @{ Pid = 4600; StartTicks = $started; Path = 'C:\Ollama\ollama app.exe'; Port = 11434; How = 'start' }
         Write-LocalAIState -Path $paths.State -State $state
@@ -387,21 +387,21 @@ Describe 'Get-LocalAIStatus' {
         (Read-LocalAIState -Path $paths.State).Ollama.App.Pid | Should -Be 4600
     }
 
-    It 'returns 2 when ComfyUI renders on the CPU' {
+    It 'returns 2 when ComfyUI renders on the CPU' -Tag 'Windows' {
         $world.Cuda = $false
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(2)
         $run.Warnings | Should -BeLike '*ComfyUI reports cpu (type cpu), not a CUDA GPU*'
     }
 
-    It 'returns 2 when nvidia-smi is missing' {
+    It 'returns 2 when nvidia-smi is missing' -Tag 'Windows' {
         $world.Gpu = $null
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(2)
         $run.Warnings | Should -BeLike "*nvidia-smi cannot report the GPU (Cannot find the program 'nvidia-smi'.), so Ollama and ComfyUI may run on the CPU.*"
     }
 
-    It 'reports OLLAMA_KV_CACHE_TYPE from this process' {
+    It 'reports OLLAMA_KV_CACHE_TYPE from this process' -Tag 'Windows' {
         $saved = $env:OLLAMA_KV_CACHE_TYPE
         try {
             $env:OLLAMA_KV_CACHE_TYPE = 'q8_0'
@@ -412,14 +412,14 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -BeLike "*OLLAMA_KV_CACHE_TYPE is 'q8_0' in this window and * in the User environment*unset means f16.*"
     }
 
-    It 'returns 2 with the reason when Files.Root is not served' {
+    It 'returns 2 with the reason when Files.Root is not served' -Tag 'Windows' {
         $world.Served = $false
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(2)
         $run.Warnings | Should -BeLike "*Files.Root '*' is not served, so the file tools are off: *id_rsa.*"
     }
 
-    It 'says the file tools are off without running the folder check when Files.Root is empty' {
+    It 'says the file tools are off without running the folder check when Files.Root is empty' -Tag 'Windows' {
         $settings.Files.Root = ''
         $state = Read-LocalAIState -Path $paths.State
         $state.Services.Remove('Files')
@@ -430,14 +430,14 @@ Describe 'Get-LocalAIStatus' {
         Should -Invoke Test-FilesRoot -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'notes a service the settings leave out that still runs from an earlier start' {
+    It 'notes a service the settings leave out that still runs from an earlier start' -Tag 'Windows' {
         $settings.Files.Root = ''
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(0)
         $run.Printed | Should -BeLike "*File tools: still runs from an earlier start (PID 4400), although the settings now leave it out. 'local-ai stop' stops it.*"
     }
 
-    It 'says which services the settings turn off' {
+    It 'says which services the settings turn off' -Tag 'Windows' {
         $settings.Images.Enabled = $false
         $settings.Files.Root = ''
         Write-LocalAIState -Path $paths.State -State @{ Services = @{ OpenWebUI = (Read-LocalAIState -Path $paths.State).Services.OpenWebUI } }
@@ -446,7 +446,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -BeLike '*ComfyUI and the image gate are off: Images.Enabled is $false.*The file tools are off: Files.Root is empty.*'
     }
 
-    It 'returns 2 when a service runs but this window cannot inspect it' {
+    It 'returns 2 when a service runs but this window cannot inspect it' -Tag 'Windows' {
         Mock Get-RecordedProcessState -ModuleName LocalAI -MockWith { if ([int]$Record.Pid -eq 4200) { 'unreadable' } elseif ($world.Live -contains [int]$Record.Pid) { 'match' } else { 'other' } }
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(2)
@@ -454,7 +454,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Warnings | Should -BeLike "*ComfyUI: runs (PID 4200), but this window may not inspect it, as when it was started from an elevated window*"
     }
 
-    It 'returns 2 when Open WebUI runs another version than the one install put in' {
+    It 'returns 2 when Open WebUI runs another version than the one install put in' -Tag 'Windows' {
         $world.Versions.OpenWebUI = '0.12.3'
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(2)
@@ -462,7 +462,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Warnings | Should -BeLike "*Open WebUI: 0.12.3 runs, but install has put in 0.12.4, the pin. Run 'local-ai stop', then 'local-ai start'*"
     }
 
-    It 'returns 2 and names local-ai update when install recorded another <Case>' -ForEach @(
+    It 'returns 2 and names local-ai update when install recorded another <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'Open WebUI version'; Part = 'OpenWebUI'; Field = 'Version'; Value = '0.12.3'; Message = '*Open WebUI 0.12.3 is installed, but OpenWebUI.Version pins 0.12.4. Run ''local-ai update''.*' }
         @{ Case = 'Open WebUI Python'; Part = 'OpenWebUI'; Field = 'Python'; Value = '3.11.17'; Message = '*Open WebUI runs on Python 3.11.17, but OpenWebUI.Python pins 3.12. Run ''local-ai update''.*' }
         @{ Case = 'Open WebUI cut-off it never recorded'; Part = 'OpenWebUI'; Field = 'ExcludeNewer'; Value = $null; Message = "*Open WebUI's packages were resolved at an unrecorded time, but OpenWebUI.ExcludeNewer pins *. Run 'local-ai update'.*" }
@@ -487,13 +487,13 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -Not -BeLike '*Everything install-stamp.json records matches its pin.*'
     }
 
-    It 'judges the Modelfile in the launcher folder, which replaces the tracked one' {
+    It 'judges the Modelfile in the launcher folder, which replaces the tracked one' -Tag 'Windows' {
         $own = Write-TestFile ((Split-Path $root -Leaf) + '\local-chat.Modelfile') "FROM $($settings.Model.Source)`r`nPARAMETER num_ctx 16384`r`n"
         $run = Invoke-StatusVerb -Context $context
         $run.Warnings | Should -BeLike "*local-chat was created from another Modelfile than $own.*"
     }
 
-    It 'returns 2 and names local-ai install when install-stamp.json records no <What>' -ForEach @(
+    It 'returns 2 and names local-ai install when install-stamp.json records no <What>' -Tag 'Windows' -ForEach @(
         @{ What = 'Open WebUI install'; Part = 'OpenWebUI' }
         @{ What = 'ComfyUI install, which Images.Enabled asks for'; Part = 'ComfyUI' }
         @{ What = 'file tools install, which Files.Root asks for'; Part = 'Files' }
@@ -506,7 +506,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Warnings | Should -BeLike "*install-stamp.json records no $What. Run 'local-ai install'.*"
     }
 
-    It 'gives the doctor advice <Case> without changing the exit code' -ForEach @(
+    It 'gives the doctor advice <Case> without changing the exit code' -Tag 'Windows' -ForEach @(
         @{ Case = 'for a Group Policy execution policy'; Message = '*Advice: Group Policy sets the execution policy AllSigned for MachinePolicy, which overrides the RemoteSigned*' }
         @{ Case = 'for scripts marked as downloaded'; Message = "*Advice: 1 launcher file(s) carry the Zone.Identifier mark*: tests\Config.Tests.ps1. Unblock them with: Get-ChildItem -LiteralPath '*' -Recurse -File | Unblock-File*" }
         @{ Case = 'for a system-managed page file'; Message = '*Page file: system-managed; now C:\pagefile.sys 4096 MB. Commit limit 19.1 GB.*Advice: Images.UnloadChat makes Ollama reload local-chat after every image*fixed page file of about 20 GB or more*' }
@@ -528,7 +528,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -BeLike $Message
     }
 
-    It 'gives no page file advice while Images.UnloadChat is off' {
+    It 'gives no page file advice while Images.UnloadChat is off' -Tag 'Windows' {
         $settings.Images.UnloadChat = $false
         $state = Read-LocalAIState -Path $paths.State
         $state.Services.Remove('ImageGate')
@@ -540,7 +540,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -Not -BeLike '*Advice: Images.UnloadChat*'
     }
 
-    It "reads nothing in Open WebUI's data folder and runs no Python, whatever it holds" {
+    It "reads nothing in Open WebUI's data folder and runs no Python, whatever it holds" -Tag 'Windows' {
         foreach ($name in 'webui.db', 'webui.db-wal', 'config.json') { $null = Write-TestFile ((Split-Path $root -Leaf) + "\open-webui\$name") 'x' }
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(0)
@@ -549,7 +549,7 @@ Describe 'Get-LocalAIStatus' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $FilePath -like '*python*' }
     }
 
-    It 'lists the log files, the newest launcher log other than status ones with its last error, and mcpo''s session errors' {
+    It 'lists the log files, the newest launcher log other than status ones with its last error, and mcpo''s session errors' -Tag 'Windows' {
         $logs = Split-Path $root -Leaf
         $start = Write-TestFile "$logs\logs\launcher-20261028-100000-000-start.log" "Transcript`r`nError: first`r`nwork`r`nError: Port 18431 is held.`r`nLog: x`r`n"
         $status = Write-TestFile "$logs\logs\launcher-20261028-110000-000-status.log" "Error: from status`r`n"
@@ -564,7 +564,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -BeLike "*mcpo's error log $($paths.Logs)\files.err.log holds 2 'Session closed during call' line(s).*"
     }
 
-    It 'prints exactly one line of JSON with -Json, holding the facts, the lines and the exit code but not the key' {
+    It 'prints exactly one line of JSON with -Json, holding the facts, the lines and the exit code but not the key' -Tag 'Windows' {
         $context.Json = $true
         $null = $world.Live.Remove(4200)
         $world.Listeners.Remove(18432)
@@ -593,7 +593,7 @@ Describe 'Get-LocalAIStatus' {
         $document.launcher.settingsLoaded | Should -BeTrue
     }
 
-    It 'keeps a single-line list and a list of one service as JSON lists' {
+    It 'keeps a single-line list and a list of one service as JSON lists' -Tag 'Windows' {
         $context.Json = $true
         $settings.Images.Enabled = $false
         $settings.Files.Root = ''
@@ -606,7 +606,7 @@ Describe 'Get-LocalAIStatus' {
         $document.files.lines.Count | Should -Be 1
     }
 
-    It 'works without settings from state.json and the stamp, printing why the settings do not load' {
+    It 'works without settings from state.json and the stamp, printing why the settings do not load' -Tag 'Windows' {
         $context.Settings = $null
         $context.SettingsError = "Invalid settings (defaults.psd1 with settings.psd1):`n  Unknown setting 'Ports.Bogus'."
         $run = Invoke-StatusVerb -Context $context
@@ -621,7 +621,7 @@ Describe 'Get-LocalAIStatus' {
         Should -Invoke Test-FilesRoot -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'returns 1 without settings when state.json records no Open WebUI' {
+    It 'returns 1 without settings when state.json records no Open WebUI' -Tag 'Windows' {
         $context.Settings = $null
         $context.SettingsError = 'Invalid settings'
         Remove-Item -LiteralPath $paths.State
@@ -630,7 +630,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -BeLike "*Open WebUI: not running, as state.json records no start of it. Run 'local-ai start'.*"
     }
 
-    It 'reads a state.json that is not JSON as empty, with a warning' {
+    It 'reads a state.json that is not JSON as empty, with a warning' -Tag 'Windows' {
         [IO.File]::WriteAllText($paths.State, '{ broken')
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(1)
@@ -639,7 +639,7 @@ Describe 'Get-LocalAIStatus' {
             '0.12.4. Close that program*or set Ports.OpenWebUI in settings.psd1, then run ''local-ai start''.*')
     }
 
-    It 'notes another launcher run that is in progress, in the text and in -Json' {
+    It 'notes another launcher run that is in progress, in the text and in -Json' -Tag 'Windows' {
         $context.LockHeld = $true
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(0)
@@ -649,7 +649,7 @@ Describe 'Get-LocalAIStatus' {
         $document.launcher.otherRunActive | Should -BeTrue
     }
 
-    It 'names the launcher version that VERSION holds, in the text and as launcher.version in -Json' {
+    It 'names the launcher version that VERSION holds, in the text and as launcher.version in -Json' -Tag 'Windows' {
         $world.Version = '1.2.0'
         # Not $repoRoot, which RepoRoot would hide inside the filter; variable names ignore case.
         $checkout = $repoRoot
@@ -664,7 +664,7 @@ Describe 'Get-LocalAIStatus' {
         @($document.launcher.lines | Where-Object { $_.text -eq 'Launcher 1.2.0.' }).level | Should -Be 'fact'
     }
 
-    It 'says that no VERSION file names the version, as in a git checkout before the first release, without changing the exit code' {
+    It 'says that no VERSION file names the version, as in a git checkout before the first release, without changing the exit code' -Tag 'Windows' {
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(0)
         $run.Warnings | Should -BeNullOrEmpty
@@ -677,7 +677,7 @@ Describe 'Get-LocalAIStatus' {
         ($null -eq $document.launcher.version) | Should -BeTrue
     }
 
-    It 'returns 2, saying that only status runs here, inside an app package''s container, in the text and in -Json' {
+    It 'returns 2, saying that only status runs here, inside an app package''s container, in the text and in -Json' -Tag 'Windows' {
         $context.Redirection = @{ Package = 'Fake_123'; Store = 'C:\Users\Test\AppData\Local\Packages\Fake_123\LocalCache\Local' }
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(2)
@@ -696,7 +696,7 @@ Describe 'Get-LocalAIStatus' {
         $document.launcher.privateCopies | Should -BeNullOrEmpty
     }
 
-    It 'returns 2 with a warning for each private copy of Root and of the data folder that a package store holds' {
+    It 'returns 2 with a warning for each private copy of Root and of the data folder that a package store holds' -Tag 'Windows' {
         $roaming = Join-Path $TestDrive "$leaf-roaming"
         $settings.OpenWebUI.DataDir = Join-Path $roaming "$leaf-open-webui"
         $context.LocalAppData = $TestDrive
@@ -722,7 +722,7 @@ Describe 'Get-LocalAIStatus' {
         @($document.launcher.privateCopies) | Should -Be @($rootCopy, $dataCopy)
     }
 
-    It 'says what still uses a superseded alias: Qwen Code, with the command that points it at Model.Alias' {
+    It 'says what still uses a superseded alias: Qwen Code, with the command that points it at Model.Alias' -Tag 'Windows' {
         $settings.Model.SupersededAliases = @('old-chat')
         $world.Tags += 'old-chat:latest'
         Mock Get-QwenCodeModel -ModuleName LocalAI -MockWith { 'old-chat' }
@@ -732,7 +732,7 @@ Describe 'Get-LocalAIStatus' {
             'in its settings.json); point Qwen Code at local-chat first with: ollama launch qwen --model local-chat --config --yes*')
     }
 
-    It 'reports, rather than fails, when the data folder and ComfyUI lie on a drive this PC does not have now' {
+    It 'reports, rather than fails, when the data folder and ComfyUI lie on a drive this PC does not have now' -Tag 'Windows' {
         $used = @([IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1).ToUpperInvariant() })
         $free = @('Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z' | Where-Object { $used -notcontains $_ })[0]
         $settings.OpenWebUI.DataDir = "${free}:\owui"
@@ -745,7 +745,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -BeLike '*== Doctor checks ==*== Logs ==*'
     }
 
-    It 'names local-ai install for a ComfyUI entry whose venv uninstall removed, which keeps only Dir and Cloned' {
+    It 'names local-ai install for a ComfyUI entry whose venv uninstall removed, which keeps only Dir and Cloned' -Tag 'Windows' {
         $stamp.ComfyUI = @{ Dir = $settings.ComfyUI.Dir; Cloned = $true }
         Write-LocalAIState -Path $paths.InstallStamp -State $stamp
         $run = Invoke-StatusVerb -Context $context
@@ -754,7 +754,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Warnings | Should -Not -BeLike "*is at commit , but ComfyUI.Commit pins*"
     }
 
-    It 'returns 2 and names local-ai update, as update would change it, for a checkout at the pin whose <Case>' -ForEach @(
+    It 'returns 2 and names local-ai update, as update would change it, for a checkout at the pin whose <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'origin is another remote'; Message = "*ComfyUI in *ComfyUI: origin https://github.com/comfyanonymous/ComfyUI.git -> https://github.com/Comfy-Org/ComfyUI.git. Run 'local-ai update'.*" }
         @{ Case = 'venv was set up for other constraints'; Message = "*ComfyUI in *ComfyUI: venv set up for another ConstraintsSha256 -> requirements.txt, the constraints, cu130 and 2026-10-23T00:07:14Z. Run 'local-ai update'.*" }
         @{ Case = 'torch is not the constrained version'; Message = "*ComfyUI in *ComfyUI: torch 2.13.0+cu130 -> 2.14.1. Run 'local-ai update'.*" }
@@ -775,7 +775,7 @@ Describe 'Get-LocalAIStatus' {
         @($plan.Changes) | Should -Contain $change
     }
 
-    It 'returns 2 and says what to do for a venv on the Microsoft Store Python, which update does not replace' {
+    It 'returns 2 and says what to do for a venv on the Microsoft Store Python, which update does not replace' -Tag 'Windows' {
         $venv = Join-Path $settings.ComfyUI.Dir '.venv'
         Write-TestPyVenvConfig -Venv $venv -BaseHome $storeHome -Version '3.13.14'
         $run = Invoke-StatusVerb -Context $context
@@ -786,14 +786,14 @@ Describe 'Get-LocalAIStatus' {
         @($document.pins.drift | Where-Object { $_.setting -eq 'ComfyUI.Python' }).Count | Should -Be 0
     }
 
-    It 'notes, without changing the exit code, when the origin of a checkout at the pin cannot be read' {
+    It 'notes, without changing the exit code, when the origin of a checkout at the pin cannot be read' -Tag 'Windows' {
         $git.Fail['config'] = @{ Code = 128; Lines = @('fatal: not a git repository') }
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(0)
         $run.Printed | Should -BeLike "*ComfyUI's origin and venv in $($settings.ComfyUI.Dir) cannot be checked: *fatal: not a git repository*"
     }
 
-    It 'checks no answer of mcpo when files.key cannot be read, and never prints or creates it' {
+    It 'checks no answer of mcpo when files.key cannot be read, and never prints or creates it' -Tag 'Windows' {
         Remove-Item -LiteralPath $paths.FilesKey
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(2)
@@ -804,7 +804,7 @@ Describe 'Get-LocalAIStatus' {
         $run.Printed | Should -Not -BeLike "*$key*"
     }
 
-    It 'returns 2 with its degraded line when <Case>' -ForEach @(
+    It 'returns 2 with its degraded line when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'api/ps throws'; Message = '*Ollama does not list its loaded models at http://127.0.0.1:11434/api/ps: boom*' }
         @{ Case = 'api/tags throws'; Message = '*Ollama does not list its models at http://127.0.0.1:11434/api/tags: boom*' }
         @{ Case = 'the service table cannot be built'; Message = '*The service table cannot be built from the settings, so the services are judged by their state.json records: plan boom*' }
@@ -825,14 +825,14 @@ Describe 'Get-LocalAIStatus' {
         $run.Warnings | Should -BeLike $Message
     }
 
-    It 'looks for partial downloads below ComfyUI.Dir\models only, not below %USERPROFILE%\models' {
+    It 'looks for partial downloads below ComfyUI.Dir\models only, not below %USERPROFILE%\models' -Tag 'Windows' {
         $null = Invoke-StatusVerb -Context $context
         Should -Invoke Find-LocalAIFile -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Extension -contains '.part' }
         Should -Invoke Find-LocalAIFile -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Root -eq (Join-Path $settings.ComfyUI.Dir 'models') }
         Should -Invoke Find-LocalAIFile -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $Root -eq (Join-Path $env:USERPROFILE 'models') }
     }
 
-    It "adds the launcher's kind and its last release check to the launcher section, the kind git for this checkout" {
+    It "adds the launcher's kind and its last release check to the launcher section, the kind git for this checkout" -Tag 'Windows' {
         $context.Json = $true
         $document = ConvertFrom-LocalAIJson -Text ([string](Invoke-StatusVerb -Context $context).Records[0].MessageData)
         $document.exitCode | Should -Be 0
@@ -845,7 +845,7 @@ Describe 'Get-LocalAIStatus' {
         @($document.launcher.lines | Where-Object { $_.text -like 'This is a git checkout*' }).level | Should -Be 'fact'
     }
 
-    It 'reports what Get-LauncherStatus finds, a release folder that changed as degraded, without asking GitHub' {
+    It 'reports what Get-LauncherStatus finds, a release folder that changed as degraded, without asking GitHub' -Tag 'Windows' {
         $checkout = $repoRoot
         Mock Get-LauncherStatus -ModuleName LocalAI -MockWith {
             @{ Data = [ordered]@{ kind = 'release'; latest = 'v1.2.0'; checkedAt = '2026-11-04T11:00:00Z'; updateAvailable = $true; checkError = $null }
@@ -881,7 +881,7 @@ Describe 'Get-LocalAIStatus' {
             }
         }
 
-        It 'adds no line and gives settingsCurrent true while every service runs with what a start would record now, the real image workflow included' {
+        It 'adds no line and gives settingsCurrent true while every service runs with what a start would record now, the real image workflow included' -Tag 'Windows' {
             $run = Invoke-StatusVerb -Context $context
             $run.Code | Should -Be @(0)
             $run.Printed | Should -Not -BeLike '*older settings*'
@@ -894,7 +894,7 @@ Describe 'Get-LocalAIStatus' {
             $current.ImageGate | Should -BeNullOrEmpty
         }
 
-        It 'names local-ai start for the file tools, as advice that keeps the exit code, when <Case> changed' -ForEach @(
+        It 'names local-ai start for the file tools, as advice that keeps the exit code, when <Case> changed' -Tag 'Windows' -ForEach @(
             @{ Case = 'Files.Root'; Code = 0 }
             @{ Case = 'Files.DisabledTools'; Code = 0 }
             @{ Case = 'Ports.Files'; Code = 2 }
@@ -915,7 +915,7 @@ Describe 'Get-LocalAIStatus' {
             (Get-TestSettingsCurrent -Context $context).Files | Should -BeFalse
         }
 
-        It 'names local-ai start for an mcpo record without ConfigSha256, which an older launcher wrote' {
+        It 'names local-ai start for an mcpo record without ConfigSha256, which an older launcher wrote' -Tag 'Windows' {
             $state = Read-LocalAIState -Path $paths.State
             $state.Services.Files.Remove('ConfigSha256')
             [IO.File]::WriteAllText($paths.State, (ConvertTo-Json -InputObject $state -Depth 6))
@@ -925,7 +925,7 @@ Describe 'Get-LocalAIStatus' {
             (Get-TestSettingsCurrent -Context $context).Files | Should -BeFalse
         }
 
-        It 'names local-ai stop, then local-ai start, for a ComfyUI whose inherited variables changed' {
+        It 'names local-ai stop, then local-ai start, for a ComfyUI whose inherited variables changed' -Tag 'Windows' {
             $settings.ComfyUI.InheritEnvironment = @('HIP_VISIBLE_DEVICES')
             $run = Invoke-StatusVerb -Context $context
             $run.Code | Should -Be @(0)
@@ -936,7 +936,7 @@ Describe 'Get-LocalAIStatus' {
             $current.OpenWebUI | Should -BeTrue
         }
 
-        It 'names local-ai stop, then local-ai start, for an Open WebUI whose <Case> changed while every part runs, below its own lines' -ForEach @(
+        It 'names local-ai stop, then local-ai start, for an Open WebUI whose <Case> changed while every part runs, below its own lines' -Tag 'Windows' -ForEach @(
             @{ Case = 'inherited variables' }
             # Only the real workflow carries the steps, so this proves status reads it.
             @{ Case = 'image steps' }
@@ -951,7 +951,7 @@ Describe 'Get-LocalAIStatus' {
             (Get-TestSettingsCurrent -Context $context).OpenWebUI | Should -BeFalse
         }
 
-        It 'gives Open WebUI no line and settingsCurrent null while <Name>, which its settings depend on, is down' -ForEach @(
+        It 'gives Open WebUI no line and settingsCurrent null while <Name>, which its settings depend on, is down' -Tag 'Windows' -ForEach @(
             @{ Name = 'ComfyUI'; Id = 4200; Port = 18432 }
             @{ Name = 'ImageGate'; Id = 4300; Port = 18434 }
             @{ Name = 'Files'; Id = 4400; Port = 18433 }
@@ -967,7 +967,7 @@ Describe 'Get-LocalAIStatus' {
             $current[$Name] | Should -BeNullOrEmpty
         }
 
-        It 'gives Open WebUI no line and settingsCurrent null while mcpo runs but does not answer, as without files.key' {
+        It 'gives Open WebUI no line and settingsCurrent null while mcpo runs but does not answer, as without files.key' -Tag 'Windows' {
             $settings.OpenWebUI.InheritEnvironment = @('HF_ENDPOINT')
             Remove-Item -LiteralPath $paths.FilesKey
             $run = Invoke-StatusVerb -Context $context
@@ -975,7 +975,7 @@ Describe 'Get-LocalAIStatus' {
             (Get-TestSettingsCurrent -Context $context).OpenWebUI | Should -BeNullOrEmpty
         }
 
-        It 'gives Open WebUI no line and settingsCurrent null when the image workflow cannot be read' {
+        It 'gives Open WebUI no line and settingsCurrent null when the image workflow cannot be read' -Tag 'Windows' {
             $settings.Images.Workflow = Join-Path $TestDrive "$leaf-missing-workflow.json"
             $run = Invoke-StatusVerb -Context $context
             $run.Printed | Should -Not -BeLike '*Open WebUI: runs with older settings*'
@@ -986,7 +986,7 @@ Describe 'Get-LocalAIStatus' {
             $current.Files | Should -BeTrue
         }
 
-        It 'does not fail for a Files.Root that no longer exists, and names local-ai start' {
+        It 'does not fail for a Files.Root that no longer exists, and names local-ai start' -Tag 'Windows' {
             $settings.Files.Root = Join-Path $TestDrive "$leaf-gone"
             $run = Invoke-StatusVerb -Context $context
             $run.Other | Should -BeNullOrEmpty
@@ -994,7 +994,7 @@ Describe 'Get-LocalAIStatus' {
             $run.Printed | Should -BeLike '*== Doctor checks ==*'
         }
 
-        It 'gives a service that does not run, or that the settings leave out, no line and settingsCurrent null' {
+        It 'gives a service that does not run, or that the settings leave out, no line and settingsCurrent null' -Tag 'Windows' {
             $settings.ComfyUI.InheritEnvironment = @('HIP_VISIBLE_DEVICES')
             $null = $world.Live.Remove(4200)
             $world.Listeners.Remove(18432)
@@ -1007,7 +1007,7 @@ Describe 'Get-LocalAIStatus' {
             $current.Files | Should -BeNullOrEmpty
         }
 
-        It 'stays read-only and never shows the key, on screen or in -Json, when settings changed' {
+        It 'stays read-only and never shows the key, on screen or in -Json, when settings changed' -Tag 'Windows' {
             $settings.Ports.Files = 18435
             $settings.OpenWebUI.InheritEnvironment = @('HF_ENDPOINT')
             $before = Get-TestFileSha256 $paths.State
@@ -1076,7 +1076,7 @@ Describe 'Status helpers' {
         InModuleScope LocalAI -Parameters @{ Path = (Join-Path $TestDrive 'shared\none.log') } { param($Path) Read-SharedText -Path $Path } | Should -BeNullOrEmpty
     }
 
-    It 'reads the page file through CIM, with the commit limit in bytes' {
+    It 'reads the page file through CIM, with the commit limit in bytes' -Tag 'Windows' {
         Mock Get-CimInstance -ModuleName LocalAI -ParameterFilter { $ClassName -eq 'Win32_ComputerSystem' } -MockWith { [pscustomobject]@{ AutomaticManagedPagefile = $false } }
         Mock Get-CimInstance -ModuleName LocalAI -ParameterFilter { $ClassName -eq 'Win32_PageFileSetting' } -MockWith {
             [pscustomobject]@{ Name = 'C:\pagefile.sys'; InitialSize = [uint32]20480; MaximumSize = [uint32]20480 }
@@ -1110,7 +1110,7 @@ Describe 'Status helpers' {
         InModuleScope LocalAI { Get-OllamaIcon } | Should -BeNullOrEmpty
     }
 
-    It 'gives a WScript.Shell whose CreateShortcut writes nothing before Save' {
+    It 'gives a WScript.Shell whose CreateShortcut writes nothing before Save' -Tag 'Windows' {
         $path = Join-Path $TestDrive 'shell-probe\none.lnk'
         $null = New-Item -ItemType Directory -Force -Path (Split-Path $path -Parent)
         # The shell may create Microsoft\Windows\Caches below %LOCALAPPDATA%.
@@ -1154,12 +1154,12 @@ Describe 'Find-LocalAIFile and Get-ZoneMarkedFile' {
         if ([IO.Directory]::Exists($link)) { [IO.Directory]::Delete($link, $false) }
     }
 
-    It 'returns the marked scripts, in any case of extension, outside .git and without entering links' {
+    It 'returns the marked scripts, in any case of extension, outside .git and without entering links' -Tag 'Windows' {
         $found = @(InModuleScope LocalAI -Parameters @{ Root = $base } { param($Root) Get-ZoneMarkedFile -Root $Root }) | Sort-Object
         $found | Should -Be @($marked, $deep)
     }
 
-    It 'finds files by extension without entering links, and stops after MaxEntries entries' {
+    It 'finds files by extension without entering links, and stops after MaxEntries entries' -Tag 'Windows' {
         $all = @(InModuleScope LocalAI -Parameters @{ Root = $base } { param($Root) Find-LocalAIFile -Root $Root -Extension '.ps1', '.txt' } | ForEach-Object { $_.Name }) | Sort-Object
         $all | Should -Be @('a.ps1', 'c.ps1', 'e.txt')
         @(InModuleScope LocalAI -Parameters @{ Root = $base } { param($Root) Find-LocalAIFile -Root $Root -Extension '.ps1', '.cmd', '.txt', '.psd1' -MaxEntries 1 }).Count | Should -BeLessOrEqual 1
@@ -1190,7 +1190,7 @@ Describe 'Set-LocalAIShortcut' {
         Mock Update-SessionPath -ModuleName LocalAI
     }
 
-    It 'creates Start, Stop, Status and Update shortcuts that run local-ai.cmd with their verb in a normal window, with the Ollama icon' {
+    It 'creates Start, Stop, Status and Update shortcuts that run local-ai.cmd with their verb in a normal window, with the Ollama icon' -Tag 'Windows' {
         $run = Invoke-ShortcutVerb -Context $context
         $run.Code | Should -Be @(0)
         foreach ($verb in 'Start', 'Stop', 'Status', 'Update') {
@@ -1219,7 +1219,7 @@ Describe 'Set-LocalAIShortcut' {
         $store[(Join-Path $folder 'Start Local AI.lnk')].Description | Should -BeExactly 'Start Open WebUI and the file tools, with local-chat in Ollama'
     }
 
-    It 'leaves shortcuts that already match alone' {
+    It 'leaves shortcuts that already match alone' -Tag 'Windows' {
         $null = Invoke-ShortcutVerb -Context $context
         $run = Invoke-ShortcutVerb -Context $context
         $run.Code | Should -Be @(0)
@@ -1253,7 +1253,7 @@ Describe 'Set-LocalAIShortcut' {
         $store[$old].Arguments | Should -BeExactly 'start'
     }
 
-    It 'updates a shortcut whose target matches but whose description differs' {
+    It 'updates a shortcut whose target matches but whose description differs' -Tag 'Windows' {
         $null = Invoke-ShortcutVerb -Context $context
         $store[(Join-Path $folder 'Stop Local AI.lnk')].Description = 'old text'
         $run = Invoke-ShortcutVerb -Context $context
@@ -1267,13 +1267,13 @@ Describe 'Set-LocalAIShortcut' {
         $store[(Join-Path $folder 'Start Local AI.lnk')].IconLocation | Should -BeExactly ',0'
     }
 
-    It 'throws when the repository has no local-ai.cmd' {
+    It 'throws when the repository has no local-ai.cmd' -Tag 'Windows' {
         $context.RepoRoot = Join-Path $TestDrive 'not-a-repo'
         { Set-LocalAIShortcut -Context $context 6>$null } | Should -Throw -ExpectedMessage '*Cannot find *not-a-repo\local-ai.cmd, which the shortcuts run.'
         $saves.Count | Should -Be 0
     }
 
-    It 'with -Remove deletes only the four shortcuts, and the folder once nothing else is in it' {
+    It 'with -Remove deletes only the four shortcuts, and the folder once nothing else is in it' -Tag 'Windows' {
         $null = Invoke-ShortcutVerb -Context $context
         $other = Join-Path $folder 'Other.lnk'
         [IO.File]::WriteAllText($other, 'lnk')
@@ -1293,7 +1293,7 @@ Describe 'Set-LocalAIShortcut' {
         $run.Printed | Should -BeLike "*$folder holds none of the launcher's shortcuts.*"
     }
 
-    It 'writes shortcuts that WScript.Shell reads back, and removes them again' {
+    It 'writes shortcuts that WScript.Shell reads back, and removes them again' -Tag 'Windows' {
         Mock Get-WScriptShell -ModuleName LocalAI -MockWith { New-Object -ComObject WScript.Shell }
         # The shell creates Microsoft\Windows\Caches below %LOCALAPPDATA% when it saves a shortcut.
         $savedLocal = $env:LOCALAPPDATA
@@ -1331,7 +1331,7 @@ Describe 'Set-LocalAIShortcut' {
         }
     }
 
-    It 'replaces the shortcuts of a git checkout once a release install runs the verb, saying what they ran' {
+    It 'replaces the shortcuts of a git checkout once a release install runs the verb, saying what they ran' -Tag 'Windows' {
         $null = Invoke-ShortcutVerb -Context $context
         $install = Write-TestLauncherInstall -Tags @('v1.0.0') -Current 'v1.0.0' -Shim
         $context.RepoRoot = Join-Path $install.Versions 'v1.0.0'
@@ -1461,7 +1461,7 @@ Describe 'local-ai.cmd' {
         $cmd = Join-Path $folder 'local-ai.cmd'
     }
 
-    It 'pauses <When>: <Arguments>, exit code <Code>' -ForEach @(
+    It 'pauses <When>: <Arguments>, exit code <Code>' -Tag 'Windows' -ForEach @(
         @{ When = 'after status'; Arguments = 'status'; Code = 0; Pauses = $true }
         @{ When = 'after a degraded status'; Arguments = 'STATUS'; Code = 2; Pauses = $true }
         @{ When = 'not after status -Json'; Arguments = 'status -Json'; Code = 0; Pauses = $false }
@@ -1493,7 +1493,7 @@ Describe 'local-ai.cmd' {
         ($after.Count -gt 0) | Should -Be $Pauses
     }
 
-    It 'gives Windows PowerShell its own module path, also when PowerShell 7 hands it one that names its own modules first' {
+    It 'gives Windows PowerShell its own module path, also when PowerShell 7 hands it one that names its own modules first' -Tag 'Windows' {
         # As PowerShell 7 does when it runs local-ai.cmd: its module path, which cmd.exe passes on unchanged, names its own Microsoft.PowerShell.Utility
         # first. Windows PowerShell cannot load that module and then lacks the commands its own one adds, such as Get-FileHash.
         $probeFolder = Join-Path $TestDrive 'cmd-modules'

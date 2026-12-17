@@ -388,7 +388,7 @@ Describe 'Wait-OllamaServer' {
 }
 
 Describe 'Ollama app helpers' {
-    It 'lists the Ollama apps Win32_Process holds with their UTC start ticks' {
+    It 'lists the Ollama apps Win32_Process holds with their UTC start ticks' -Tag 'Windows' {
         $created = [datetime]::new(2026, 11, 2, 9, 30, 0, [DateTimeKind]::Local)
         Mock Get-CimInstance -ModuleName LocalAI -MockWith {
             [pscustomobject]@{ ProcessId = [uint32]100; ExecutablePath = 'C:\Ollama\ollama app.exe'; CreationDate = $created; ParentProcessId = [uint32]9 }
@@ -404,7 +404,7 @@ Describe 'Ollama app helpers' {
         Should -Invoke Get-CimInstance -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $ClassName -eq 'Win32_Process' -and $Filter -eq "Name='ollama app.exe'" }
     }
 
-    It 'throws when Win32_Process cannot be read, rather than reporting no app' {
+    It 'throws when Win32_Process cannot be read, rather than reporting no app' -Tag 'Windows' {
         Mock Get-CimInstance -ModuleName LocalAI -MockWith { throw 'The RPC server is unavailable.' }
         { Invoke-ModuleFunction 'Get-OllamaAppProcess' } | Should -Throw -ExpectedMessage '*RPC server*'
     }
@@ -420,7 +420,7 @@ Describe 'Ollama app helpers' {
         Invoke-ModuleFunction 'Resolve-OllamaAppPath' | Should -BeNullOrEmpty
     }
 
-    It 'starts the app hidden, with the CLI''s arguments, from its own folder and without the console, returning its PID' {
+    It 'starts the app hidden, with the CLI''s arguments, from its own folder and without the console, returning its PID' -Tag 'Windows' {
         Mock Start-Process -ModuleName LocalAI -MockWith { [pscustomobject]@{ Id = 4321 } }
         Invoke-ModuleFunction 'Start-OllamaApp' @{ Path = 'C:\Ollama\ollama app.exe' } | Should -Be 4321
         Should -Invoke Start-Process -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter {
@@ -640,7 +640,7 @@ Describe 'Test-LocalHostName' {
         }
     }
 
-    It 'treats <HostName> as this PC' -ForEach @(
+    It 'treats <HostName> as this PC' -Tag 'Windows' -ForEach @(
         @{ HostName = 'localhost' }
         @{ HostName = '127.0.0.1' }
         @{ HostName = '127.0.0.2' }
@@ -651,15 +651,15 @@ Describe 'Test-LocalHostName' {
         Test-LocalHostName -HostName $HostName | Should -BeTrue
     }
 
-    It 'treats the computer name as this PC' {
+    It 'treats the computer name as this PC' -Tag 'Windows' {
         Test-LocalHostName -HostName ([Environment]::MachineName) | Should -BeTrue
     }
 
-    It 'treats an address no adapter holds as another computer' {
+    It 'treats an address no adapter holds as another computer' -Tag 'Windows' {
         Test-LocalHostName -HostName '203.0.113.5' | Should -BeFalse
     }
 
-    It 'treats a name DNS cannot resolve as another computer' {
+    It 'treats a name DNS cannot resolve as another computer' -Tag 'Windows' {
         Test-LocalHostName -HostName 'local-ai-no-such-host.invalid' | Should -BeFalse
     }
 }
@@ -692,19 +692,19 @@ Describe 'Test-ChatModelPin' {
 }
 
 Describe 'Test-FreeSpace' {
-    It 'passes when the drive has the bytes plus 10 percent free' {
+    It 'passes when the drive has the bytes plus 10 percent free' -Tag 'Windows' {
         Mock Get-PSDrive -ModuleName LocalAI -MockWith { [pscustomobject]@{ Free = 12GB } }
         { Test-FreeSpace -Path 'C:\Users\User\.ollama\models' -RequiredBytes 10GB } | Should -Not -Throw
         Should -Invoke Get-PSDrive -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Name -eq 'C' }
     }
 
-    It 'throws naming the drive, the free and the needed GB' {
+    It 'throws naming the drive, the free and the needed GB' -Tag 'Windows' {
         Mock Get-PSDrive -ModuleName LocalAI -MockWith { [pscustomobject]@{ Free = 5GB } }
         { Test-FreeSpace -Path 'd:\models' -RequiredBytes 10GB } |
             Should -Throw -ExpectedMessage "*Drive D: has 5.0 GB free, but 'd:\models' needs 11.0 GB (10.0 GB plus 10 percent headroom)*"
     }
 
-    It 'counts the 10 percent headroom' {
+    It 'counts the 10 percent headroom' -Tag 'Windows' {
         Mock Get-PSDrive -ModuleName LocalAI -MockWith { [pscustomobject]@{ Free = 10.5GB } }
         { Test-FreeSpace -Path 'C:\models' -RequiredBytes 10GB } | Should -Throw -ExpectedMessage '*needs 11.0 GB*'
     }
@@ -1632,7 +1632,7 @@ Describe 'Install-Mcpo' {
         Mock Get-Process -ModuleName LocalAI -MockWith { $running.Processes }
     }
 
-    It 'installs the pins on a uv-managed Python, on the console, after a free-space check, when uv lists no mcpo' {
+    It 'installs the pins on a uv-managed Python, on the console, after a free-space check, when uv lists no mcpo' -Tag 'Windows' {
         $uv.Lines = @('No tools installed')
         $tool = Install-Mcpo -Settings $settings -Recorded $null 6>$null
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter {
@@ -1656,7 +1656,7 @@ Describe 'Install-Mcpo' {
         Should -Invoke Test-FreeSpace -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'reinstalls with the same pins and --reinstall when <Case>, since uv would keep the old packages' -ForEach @(
+    It 'reinstalls with the same pins and --reinstall when <Case>, since uv would keep the old packages' -Tag 'Windows' -ForEach @(
         @{ Case = 'uv lists another mcpo'; Lines = @('mcpo v0.0.19 [CPython 3.12.16] (C:\x\mcpo)', '- mcpo (C:\x\mcpo.exe)'); Change = @{} }
         @{ Case = 'mcpo runs on another Python'; Lines = @('mcpo v0.0.20 [CPython 3.11.17] (C:\x\mcpo)', '- mcpo (C:\x\mcpo.exe)'); Change = @{} }
         @{ Case = 'the stamp records other --with pins'; Lines = $null; Change = @{ With = @('mcp<2') } }
@@ -1678,7 +1678,7 @@ Describe 'Install-Mcpo' {
         $tool.Version | Should -Be '0.0.20'
     }
 
-    It 'refuses to <Case> while <Program> runs, naming the PID, and runs no uv install' -ForEach @(
+    It 'refuses to <Case> while <Program> runs, naming the PID, and runs no uv install' -Tag 'Windows' -ForEach @(
         @{ Case = 'reinstall'; Program = 'the mcpo.exe entry point'; Lines = @('mcpo v0.0.19 [CPython 3.12.16] (C:\x\mcpo)', '- mcpo (C:\Users\User\.local\bin\mcpo.exe)')
             Path = 'C:\Users\User\.local\bin\mcpo.exe' }
         @{ Case = 'reinstall'; Program = "the tool environment's python.exe"; Lines = @('mcpo v0.0.19 [CPython 3.12.16] (C:\x\mcpo)', '- mcpo (C:\x\mcpo.exe)')
@@ -1697,7 +1697,7 @@ Describe 'Install-Mcpo' {
         Should -Invoke Get-Process -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'reinstalls when only another tool runs from the uv tool folder' {
+    It 'reinstalls when only another tool runs from the uv tool folder' -Tag 'Windows' {
         $uv.Lines = @('mcpo v0.0.19 [CPython 3.12.16] (C:\x\mcpo)', '- mcpo (C:\x\mcpo.exe)')
         $running.Processes += [pscustomobject]@{ Id = 7951; Path = 'C:\Users\User\AppData\Roaming\uv\tools\mcpo-other\Scripts\python.exe' }
         $null = Install-Mcpo -Settings $settings -Recorded $recorded 6>$null
@@ -1716,7 +1716,7 @@ Describe 'Install-Mcpo' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $ArgumentList[1] -eq 'install' }
     }
 
-    It 'leaves out --exclude-newer when McpoExcludeNewer is empty' {
+    It 'leaves out --exclude-newer when McpoExcludeNewer is empty' -Tag 'Windows' {
         $uv.Lines = @('No tools installed')
         $settings.Files.McpoExcludeNewer = ''
         $null = Install-Mcpo -Settings $settings 6>$null
@@ -1725,14 +1725,14 @@ Describe 'Install-Mcpo' {
         }
     }
 
-    It 'installs nothing when the free-space check fails' {
+    It 'installs nothing when the free-space check fails' -Tag 'Windows' {
         $uv.Lines = @('No tools installed')
         Mock Test-FreeSpace -ModuleName LocalAI -MockWith { throw 'Drive C: has 0.1 GB free' }
         { Install-Mcpo -Settings $settings 6>$null } | Should -Throw -ExpectedMessage '*Drive C: has 0.1 GB free*'
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $ArgumentList[1] -eq 'install' }
     }
 
-    It 'throws when uv still lists no mcpo after the install, or shows no entry point' {
+    It 'throws when uv still lists no mcpo after the install, or shows no entry point' -Tag 'Windows' {
         $uv.Lines = @()
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $ArgumentList[1] -eq 'install' } -MockWith { 0 }
         { Install-Mcpo -Settings $settings 6>$null } | Should -Throw -ExpectedMessage "*'uv tool install mcpo==0.0.20' succeeded, but 'uv tool list' does not list mcpo*"
@@ -1870,7 +1870,7 @@ Describe 'Get-FilesKey' {
         $path = Join-Path $folder 'files.key'
     }
 
-    It 'creates a key of 64 lowercase hex characters once and returns the same key afterwards' {
+    It 'creates a key of 64 lowercase hex characters once and returns the same key afterwards' -Tag 'Windows' {
         $key = Get-FilesKey -Path $path -Create
         $key | Should -MatchExactly '^[0-9a-f]{64}$'
         Get-FilesKey -Path $path -Create | Should -BeExactly $key
@@ -1879,7 +1879,7 @@ Describe 'Get-FilesKey' {
         Test-Path -LiteralPath "$path.tmp" | Should -BeFalse
     }
 
-    It 'gives only the current user access, with no inherited entries' {
+    It 'gives only the current user access, with no inherited entries' -Tag 'Windows' {
         $null = Get-FilesKey -Path $path -Create
         $acl = Get-Acl -LiteralPath $path
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -1893,19 +1893,19 @@ Describe 'Get-FilesKey' {
         $acl.GetOwner([Security.Principal.SecurityIdentifier]) | Should -Be $user
     }
 
-    It 'makes a different key for each new file' {
+    It 'makes a different key for each new file' -Tag 'Windows' {
         $first = Get-FilesKey -Path $path -Create
         $second = Get-FilesKey -Path (Join-Path $folder 'other.key') -Create
         $second | Should -Not -Be $first
     }
 
-    It 'prints nothing, so the key reaches no transcript' {
+    It 'prints nothing, so the key reaches no transcript' -Tag 'Windows' {
         $output = @(Get-FilesKey -Path $path -Create 3>&1 6>&1)
         $output.Count | Should -Be 1
         $output[0] | Should -BeOfType [string]
     }
 
-    It 'replaces a .tmp an interrupted run left behind' {
+    It 'replaces a .tmp an interrupted run left behind' -Tag 'Windows' {
         $null = Write-TestFile ((Split-Path $folder -Leaf) + '\files.key.tmp') 'partial'
         Get-FilesKey -Path $path -Create | Should -MatchExactly '^[0-9a-f]{64}$'
         Test-Path -LiteralPath "$path.tmp" | Should -BeFalse
@@ -2089,7 +2089,7 @@ Describe 'Get-ImageWorkflow' {
         $workflow.'1'.inputs.ckpt_name | Should -BeExactly 'DreamShaperXL_Lightning.safetensors'
     }
 
-    It 'throws naming <Setting> and the file when it <Case>' -ForEach @(
+    It 'throws naming <Setting> and the file when it <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'is not JSON'; Setting = 'Workflow'; Text = '{ "1": '; Message = "*Cannot read Images.Workflow '*workflow.json'*" }
         @{ Case = 'is missing'; Setting = 'WorkflowNodes'; Text = $null; Message = "*Cannot read Images.WorkflowNodes '*nodes.json'*" }
         @{ Case = 'holds a list of nodes'; Setting = 'Workflow'; Text = '[{"class_type": "KSampler", "inputs": {}}]'; Message = "*Images.Workflow '*workflow.json' must hold a JSON object of nodes*" }
@@ -2111,13 +2111,13 @@ Describe 'Get-ImageWorkflow' {
         { Get-ImageWorkflow -Settings $settings -RepoRoot $TestDrive } | Should -Throw -ExpectedMessage $Message
     }
 
-    It 'throws when a mapped node id differs from the workflow only in case' {
+    It 'throws when a mapped node id differs from the workflow only in case' -Tag 'Windows' {
         $settings.Images.Workflow = Write-TestFile "$folder\letters.json" '{"ks": {"class_type": "KSampler", "inputs": {"steps": 20}}}'
         $settings.Images.WorkflowNodes = Write-TestFile "$folder\upper.json" '[{"type": "steps", "key": "steps", "node_ids": ["KS"]}]'
         { Get-ImageWorkflow -Settings $settings -RepoRoot $TestDrive } | Should -Throw -ExpectedMessage "*maps node 'KS', which the workflow lacks*"
     }
 
-    It 'throws when the workflow would not fit in an environment variable' {
+    It 'throws when the workflow would not fit in an environment variable' -Tag 'Windows' {
         [IO.File]::WriteAllText($settings.Images.Workflow, $workflowText.Replace('"old.safetensors"', '"' + ('x' * 33000) + '"'))
         $settings.Images.WorkflowNodes = Write-TestFile "$folder\none.json" '[{"type": "steps", "key": "steps", "node_ids": ["3"]}]'
         { Get-ImageWorkflow -Settings $settings -RepoRoot $TestDrive } | Should -Throw -ExpectedMessage "*Images.Workflow '*workflow.json' is * characters as compact JSON; an environment variable takes at most 32766*"
@@ -2308,7 +2308,7 @@ Describe 'Install-ComfyUI' {
         }
     }
 
-    It 'clones Ref beside a missing Dir and moves it in, creates a uv-managed venv, installs under the constraints, checks CUDA and writes the marker' {
+    It 'clones Ref beside a missing Dir and moves it in, creates a uv-managed venv, installs under the constraints, checks CUDA and writes the marker' -Tag 'Windows' {
         $result = Install-ComfyUI -Settings $settings -RepoRoot $TestDrive 6>$null
         Should -Invoke Test-FreeSpace -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Path -eq $dir -and $RequiredBytes -eq 4552284304 }
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter {
@@ -2392,7 +2392,7 @@ Describe 'Install-ComfyUI' {
         Test-Path -LiteralPath $clone | Should -BeFalse
     }
 
-    It 'clones beside Dir also when ComfyUI.Dir ends in a backslash' {
+    It 'clones beside Dir also when ComfyUI.Dir ends in a backslash' -Tag 'Windows' {
         $settings.ComfyUI.Dir = "$dir\"
         $null = Install-ComfyUI -Settings $settings -RepoRoot $TestDrive 6>$null
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $ArgumentList -contains 'clone' -and $ArgumentList[-1] -eq $clone }
@@ -2604,7 +2604,7 @@ Describe 'Install-ComfyUI' {
         (Read-LocalAIState -Path $marker).Backend | Should -Be 'auto'
     }
 
-    It 'refuses to run pip while a process runs from the venv, naming it' {
+    It 'refuses to run pip while a process runs from the venv, naming it' -Tag 'Windows' {
         Write-TestCheckout -Dir $dir -Version '3.13.14'
         Mock Get-Process -ModuleName LocalAI -MockWith {
             [pscustomobject]@{ Id = 7804; Path = $python }
@@ -2870,7 +2870,7 @@ public static class LocalAITestTokenPrivilege
         if ($oddTop) { [IO.Directory]::Delete('\\?\' + $oddTop, $true) }
     }
 
-    It 'refuses a folder whose path holds <Name>, as server-filesystem 2.3.0 and later refuse every path through it' -ForEach @(
+    It 'refuses a folder whose path holds <Name>, as server-filesystem 2.3.0 and later refuse every path through it' -Tag 'Windows' -ForEach @(
         @{ Name = 'aux' }
         @{ Name = 'Con.d' }
     ) {
@@ -2885,14 +2885,14 @@ public static class LocalAITestTokenPrivilege
         $run.Warnings | Should -BeLike "*is not served*the name '$Name' on its path is a Windows device name or ends in a dot or a space*"
     }
 
-    It 'serves a folder whose file names match no deny pattern, warning about nothing' {
+    It 'serves a folder whose file names match no deny pattern, warning about nothing' -Tag 'Windows' {
         $run = Invoke-RootTest -Settings $settings -Paths $paths -UserProfile $userProfile
         $run.Result | Should -Be @($true)
         $run.Warnings.Count | Should -Be 0
         $run.Printed | Should -BeNullOrEmpty
     }
 
-    It 'refuses a folder holding <Name>, naming it by its path inside Files.Root' -ForEach @(
+    It 'refuses a folder holding <Name>, naming it by its path inside Files.Root' -Tag 'Windows' -ForEach @(
         @{ Name = 'a hidden key file deep down'; File = 'notes\deep\server.key'; Hidden = $true }
         @{ Name = 'a file with secret in its name'; File = 'my-secret-notes.txt'; Hidden = $false }
         @{ Name = 'an SSH key in capitals'; File = 'notes\ID_RSA'; Hidden = $false }
@@ -2908,7 +2908,7 @@ public static class LocalAITestTokenPrivilege
             "Files.DenyPatterns: $File. Move them out of it*")
     }
 
-    It 'refuses a folder holding the file <File>, which a default pattern names' -ForEach @(
+    It 'refuses a folder holding the file <File>, which a default pattern names' -Tag 'Windows' -ForEach @(
         @{ File = 'putty.ppk' }, @{ File = 'app.jks' }, @{ File = 'app.keystore' }, @{ File = 'mail.gpg' }, @{ File = '.npmrc' }, @{ File = '.netrc' }
         @{ File = '_netrc' }, @{ File = '.pypirc' }, @{ File = 'credentials' }, @{ File = 'Credentials.json' }, @{ File = 'key4.db' }, @{ File = 'logins.json' }
     ) {
@@ -2918,7 +2918,7 @@ public static class LocalAITestTokenPrivilege
         $run.Warnings[0] | Should -BeLike "*it holds 1 file(s) or folder(s) whose names match Files.DenyPatterns: notes\$File. Move them*"
     }
 
-    It 'refuses a folder holding a folder named <Folder>, counted as one hit and not entered' -ForEach @(
+    It 'refuses a folder holding a folder named <Folder>, counted as one hit and not entered' -Tag 'Windows' -ForEach @(
         @{ Folder = '.git' }, @{ Folder = '.ssh' }, @{ Folder = '.aws' }, @{ Folder = '.azure' }, @{ Folder = '.gnupg' }, @{ Folder = '.kube' }, @{ Folder = '.docker' }
     ) {
         $null = Write-TestFile "$leaf\AI-Files\project\$Folder\config" 'remote with a token'
@@ -2930,14 +2930,14 @@ public static class LocalAITestTokenPrivilege
         $run.Warnings[0] | Should -BeLike "*it holds 1 file(s) or folder(s) whose names match Files.DenyPatterns: project\$Folder. Move them*"
     }
 
-    It 'lists five matches, sorted, and says how many more there are' {
+    It 'lists five matches, sorted, and says how many more there are' -Tag 'Windows' {
         foreach ($name in 'g', 'a', 'f', 'b', 'e', 'c', 'd') { $null = Write-TestFile "$leaf\AI-Files\keys\$name.key" 'secret' }
         $run = Invoke-RootTest -Settings $settings -Paths $paths -UserProfile $userProfile
         $run.Result | Should -Be @($false)
         $run.Warnings[0] | Should -BeLike '*it holds 7 file(s) or folder(s) whose names match Files.DenyPatterns: keys\a.key, keys\b.key, keys\c.key, keys\d.key, keys\e.key and 2 more.*'
     }
 
-    It 'finds a deny-pattern file whose path is longer than 260 characters, which the files server can read' {
+    It 'finds a deny-pattern file whose path is longer than 260 characters, which the files server can read' -Tag 'Windows' {
         $deep = $root
         foreach ($i in 1..5) { $deep = Join-Path $deep ("deep$i-" + ('x' * 45)) }
         $longTop = Join-Path $root ("deep1-" + ('x' * 45))
@@ -2950,7 +2950,7 @@ public static class LocalAITestTokenPrivilege
         $run.Warnings[0] | Should -BeLike "*whose names match Files.DenyPatterns: deep1-x*\deep5-x*\server.key. Move them*"
     }
 
-    It 'refuses a folder holding a folder this account cannot list, which the server could still read files in by name' {
+    It 'refuses a folder holding a folder this account cannot list, which the server could still read files in by name' -Tag 'Windows' {
         $locked = Join-Path $root 'notes\locked'
         $null = Write-TestFile "$leaf\AI-Files\notes\locked\server-notes.txt" 'hidden'
         $folder = New-Object IO.DirectoryInfo -ArgumentList $locked
@@ -2968,7 +2968,7 @@ public static class LocalAITestTokenPrivilege
             'Choose another folder, or let this account list them.')
     }
 
-    It 'follows neither a junction loop nor a junction to outside, lists both and still serves the folder' {
+    It 'follows neither a junction loop nor a junction to outside, lists both and still serves the folder' -Tag 'Windows' {
         $loop = Join-Path $root 'notes\loop'
         $exit = Join-Path $root 'ext'
         $null = New-Item -ItemType Junction -Path $loop -Target $root
@@ -2983,7 +2983,7 @@ public static class LocalAITestTokenPrivilege
         $run.Printed | Should -BeLike '*Files.Root holds 2 link(s), which the deny check does not follow*refuses those that lead outside Files.Root: ext, notes\loop.*'
     }
 
-    It 'refuses a folder that is a junction itself' {
+    It 'refuses a folder that is a junction itself' -Tag 'Windows' {
         $junction = Join-Path $base 'linked'
         $null = New-Item -ItemType Junction -Path $junction -Target $root
         $links.Add($junction)
@@ -2993,7 +2993,7 @@ public static class LocalAITestTokenPrivilege
         $run.Warnings[0] | Should -BeLike '*is not served*it is a link (a junction or symbolic link). Set it to the folder the link leads to.'
     }
 
-    It 'refuses a folder reached through a junction above it, which the other checks could not see through' {
+    It 'refuses a folder reached through a junction above it, which the other checks could not see through' -Tag 'Windows' {
         $via = Join-Path $base 'via'
         $null = New-Item -ItemType Junction -Path $via -Target $base
         $links.Add($via)
@@ -3006,7 +3006,7 @@ public static class LocalAITestTokenPrivilege
         $run.Warnings[0] | Should -BeLike "*is not served*the folder *\$leaf\via on its path is a link (a junction or symbolic link). Set it to the path the link leads to."
     }
 
-    It 'compares folders by their long names, so an 8.3 short name does not get past <Case>' -ForEach @(
+    It 'compares folders by their long names, so an 8.3 short name does not get past <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'a forbidden folder given short'; Short = 'DataDir' }
         @{ Case = 'Files.Root given short'; Short = 'Root' }
     ) {
@@ -3027,7 +3027,7 @@ public static class LocalAITestTokenPrivilege
         $run.Warnings[0] | Should -BeLike "*it is inside or holds OpenWebUI.DataDir, $long. Choose a folder*"
     }
 
-    It 'refuses <Case>' -ForEach @(
+    It 'refuses <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'a drive root'; Target = 'C:\'; Message = '*it is a drive root. Choose a folder that holds only what the model may read.' }
         @{ Case = 'a relative path'; Target = 'AI-Files'; Message = '*it is not a full path on a drive letter.' }
         @{ Case = 'a missing folder'; Target = 'missing'; Message = '*it is not an existing folder.' }
@@ -3053,7 +3053,7 @@ public static class LocalAITestTokenPrivilege
         $run.Warnings[0] | Should -BeLike $Message
     }
 
-    It "refuses <Case>, which holds the launcher's own code or tool environments" -ForEach @(
+    It "refuses <Case>, which holds the launcher's own code or tool environments" -Tag 'Windows' -ForEach @(
         @{ Case = "a folder inside the launcher's repository"; Target = 'repo\config'; Message = "*it is inside or holds the launcher's repository, *repo.*" }
         @{ Case = "a folder that holds uv's tool folder"; Target = 'uv'; Message = "*it is inside or holds uv's tool folder, *uv\tools.*" }
         @{ Case = "a folder inside uv's tool folder"; Target = 'uv\tools\mcpo'; Message = "*it is inside or holds uv's tool folder, *uv\tools.*" }
@@ -3066,12 +3066,12 @@ public static class LocalAITestTokenPrivilege
         $run.Warnings[0] | Should -BeLike $Message
     }
 
-    It 'serves a folder beside the repository and the tool folder it is given' {
+    It 'serves a folder beside the repository and the tool folder it is given' -Tag 'Windows' {
         $run = Invoke-RootTest -Settings $settings -Paths $paths -UserProfile $userProfile -RepoRoot (Join-Path $base 'repo') -ToolDir (Join-Path $base 'uv\tools')
         $run.Result | Should -Be @($true)
     }
 
-    It 'refuses a hard link to a file outside the folder, naming it by its path inside, and leaves the file alone' {
+    It 'refuses a hard link to a file outside the folder, naming it by its path inside, and leaves the file alone' -Tag 'Windows' {
         $null = New-Item -ItemType HardLink -Path (Join-Path $root 'notes\copy.txt') -Target (Join-Path $outside 'server.key')
         $run = Invoke-RootTest -Settings $settings -Paths $paths -UserProfile $userProfile
         $run.Result | Should -Be @($false)
@@ -3081,14 +3081,14 @@ public static class LocalAITestTokenPrivilege
         [IO.File]::ReadAllText((Join-Path $outside 'server.key')) | Should -BeExactly 'secret'
     }
 
-    It 'serves a folder whose hard links all have their names inside it' {
+    It 'serves a folder whose hard links all have their names inside it' -Tag 'Windows' {
         $null = New-Item -ItemType HardLink -Path (Join-Path $root 'notes\readme-again.md') -Target (Join-Path $root 'readme.md')
         $run = Invoke-RootTest -Settings $settings -Paths $paths -UserProfile $userProfile
         $run.Result | Should -Be @($true)
         $run.Warnings.Count | Should -Be 0
     }
 
-    It 'refuses a folder holding a file whose names it cannot count, as when the file went away during the check' {
+    It 'refuses a folder holding a file whose names it cannot count, as when the file went away during the check' -Tag 'Windows' {
         Mock Get-OutsideLinkCount -ModuleName LocalAI -MockWith { , [int[]]@(foreach ($item in $Path) { if ($item -like '*plan.txt') { -1 } else { 0 } }) }
         $run = Invoke-RootTest -Settings $settings -Paths $paths -UserProfile $userProfile
         $run.Result | Should -Be @($false)
@@ -3103,13 +3103,13 @@ public static class LocalAITestTokenPrivilege
         Should -Invoke Get-OutsideLinkCount -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'refuses a folder with more entries than it scans, which keeps a start bounded' {
+    It 'refuses a folder with more entries than it scans, which keeps a start bounded' -Tag 'Windows' {
         $run = Invoke-RootTest -Settings $settings -Paths $paths -UserProfile $userProfile -MaxEntries 3
         $run.Result | Should -Be @($false)
         $run.Warnings[0] | Should -BeLike '*it holds more than 3 files and folders, more than start checks against Files.DenyPatterns. Choose a smaller folder.'
     }
 
-    It 'trims a trailing backslash before it compares folders' {
+    It 'trims a trailing backslash before it compares folders' -Tag 'Windows' {
         $settings.Files.Root = "$root\"
         (Invoke-RootTest -Settings $settings -Paths $paths -UserProfile $userProfile).Result | Should -Be @($true)
     }

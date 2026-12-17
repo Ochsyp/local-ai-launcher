@@ -13,26 +13,113 @@
 
 # Errors stop the module's functions whatever preference the importing session has.
 $ErrorActionPreference = 'Stop'
+# PowerShell 7 reads a time in JSON, such as a cut-off in install-stamp.json, as a [datetime], where Windows PowerShell 5.1 keeps the text
+# that the comparisons and messages want. A table of the module's own, so it holds only for the module's functions.
+if ($PSVersionTable.PSEdition -eq 'Core') { $PSDefaultParameterValues = @{ 'ConvertFrom-Json:DateKind' = 'String' } }
+
+# The platform layer: the functions below alone ask which system this is, so the rest of the module takes paths and choices from them.
+# Windows is the platform the launcher runs on; on Linux, Get-LocalAIVerb says which verbs run.
+
+# True when this runs on Windows: Windows PowerShell 5.1, or PowerShell 7 on Windows. Tests mock it to try the other platform. Pure.
+function Test-LocalAIWindows {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    return [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+}
+
+# Return the folder an XDG base directory variable names: $Value when it is an absolute path, else $Fallback below $HomeFolder, as the XDG Base
+# Directory Specification asks of a variable that is unset, empty or relative. $null when neither gives a full path. Pure.
+function Get-LocalAIXdgFolder {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowEmptyString()][AllowNull()][string]$Value,
+        [AllowEmptyString()][AllowNull()][string]$HomeFolder,
+        [Parameter(Mandatory)][string]$Fallback
+    )
+    # '/' itself stays '/', which the callers join without a second slash.
+    if ($Value -and $Value.StartsWith('/')) { $folder = $Value.TrimEnd('/'); if ($folder) { return $folder } else { return '/' } }
+    if ($HomeFolder -and $HomeFolder.StartsWith('/')) { return "$($HomeFolder.TrimEnd('/'))/$Fallback" }
+    return $null
+}
+
+# Return the folders that %XDG_DATA_HOME% and %XDG_CONFIG_HOME% stand for in the settings on Linux, also when those variables are unset, as
+# @{ XDG_DATA_HOME; XDG_CONFIG_HOME }; an empty table on Windows. Reads only the environment.
+function Get-LocalAIFolderVariable {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param()
+    if (Test-LocalAIWindows) { return @{} }
+    $folders = @{}
+    $data = Get-LocalAIXdgFolder -Value $env:XDG_DATA_HOME -HomeFolder $env:HOME -Fallback '.local/share'
+    $config = Get-LocalAIXdgFolder -Value $env:XDG_CONFIG_HOME -HomeFolder $env:HOME -Fallback '.config'
+    if ($data) { $folders['XDG_DATA_HOME'] = $data }
+    if ($config) { $folders['XDG_CONFIG_HOME'] = $config }
+    return $folders
+}
+
+# Return the folder of the launcher's state, logs, backups and keys: %LOCALAPPDATA%\local-ai on Windows, local-ai below XDG_DATA_HOME
+# (by default ~/.local/share) on Linux. Throws when the environment names no such folder. Reads only the environment.
+function Get-LocalAIDataRoot {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    if (Test-LocalAIWindows) {
+        if (-not $env:LOCALAPPDATA) { throw 'LOCALAPPDATA is not set, so the launcher has no folder for its data.' }
+        return Join-Path $env:LOCALAPPDATA 'local-ai'
+    }
+    $data = (Get-LocalAIFolderVariable).XDG_DATA_HOME
+    if (-not $data) { throw 'HOME is not a full path and XDG_DATA_HOME is not set, so the launcher has no folder for its data.' }
+    return "$($data.TrimEnd('/'))/local-ai"
+}
+
+# Return the folder of the files the user writes, settings.psd1 and local-chat.Modelfile: the data folder on Windows, local-ai below
+# XDG_CONFIG_HOME (by default ~/.config) on Linux. Throws when the environment names no such folder. Reads only the environment.
+function Get-LocalAIConfigRoot {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    if (Test-LocalAIWindows) { return Get-LocalAIDataRoot }
+    $config = (Get-LocalAIFolderVariable).XDG_CONFIG_HOME
+    if (-not $config) { throw 'HOME is not a full path and XDG_CONFIG_HOME is not set, so the launcher has no folder for its settings.' }
+    return "$($config.TrimEnd('/'))/local-ai"
+}
+
+# True when $Path is a full path on this platform: on a drive letter, such as C:\AI-Files, on Windows, and starting with / on Linux. A
+# \\server\share path counts as none, since cmd.exe, which starts the services on Windows, cannot run in one. Pure.
+function Test-LocalAIFullPath {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [AllowEmptyString()][AllowNull()][string]$Path
+    )
+    if (-not $Path) { return $false }
+    if (Test-LocalAIWindows) { return $Path -match '^[A-Za-z]:\\' }
+    return $Path.StartsWith('/')
+}
 
 # Return the launcher's runtime paths under $Root: Root, Logs, State (state.json), Settings (settings.psd1), InstallStamp
 # (install-stamp.json), Backups, Modelfile (local-chat.Modelfile, which replaces the tracked one when it exists), FilesKey
-# (files.key, mcpo's API key), McpoConfig (mcpo.json) and FilesServer (the files server's npm folder). Pure: touches no files.
+# (files.key, mcpo's API key), McpoConfig (mcpo.json) and FilesServer (the files server's npm folder). Settings and Modelfile lie in
+# $ConfigRoot, which is $Root unless given. Pure: touches no files.
 function Get-LocalAIPaths {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '',
         Justification = 'The launcher design names this function.')]
     [CmdletBinding()]
     [OutputType([hashtable])]
     param(
-        [string]$Root = (Join-Path $env:LOCALAPPDATA 'local-ai')
+        [string]$Root = (Get-LocalAIDataRoot),
+        [string]$ConfigRoot = $Root
     )
     return @{
         Root         = $Root
         Logs         = Join-Path $Root 'logs'
         State        = Join-Path $Root 'state.json'
-        Settings     = Join-Path $Root 'settings.psd1'
+        Settings     = Join-Path $ConfigRoot 'settings.psd1'
         InstallStamp = Join-Path $Root 'install-stamp.json'
         Backups      = Join-Path $Root 'backups'
-        Modelfile    = Join-Path $Root 'local-chat.Modelfile'
+        Modelfile    = Join-Path $ConfigRoot 'local-chat.Modelfile'
         FilesKey     = Join-Path $Root 'files.key'
         McpoConfig   = Join-Path $Root 'mcpo.json'
         FilesServer  = Join-Path $Root 'files-server'
@@ -131,21 +218,45 @@ function Merge-LocalAISetting {
     }
 }
 
-# Return a copy of $Value with %VAR% expanded in every string, recursing into tables and lists.
-# Lists stay lists, even with one element; other values come back unchanged.
+# Return a copy of $Value with %VAR% expanded in every string, recursing into tables and lists. A %NAME% whose NAME is a key of $Folders
+# (Get-LocalAIFolderVariable) becomes that folder first, also while the variable is unset. Lists stay lists, even with one element; other
+# values come back unchanged.
 function Expand-LocalAISetting {
-    param($Value)
-    if ($Value -is [string]) { return [Environment]::ExpandEnvironmentVariables($Value) }
+    param($Value, [hashtable]$Folders = @{})
+    if ($Value -is [string]) {
+        foreach ($name in $Folders.Keys) { $Value = $Value.Replace("%$name%", [string]$Folders[$name]) }
+        return [Environment]::ExpandEnvironmentVariables($Value)
+    }
     if ($Value -is [hashtable]) {
         $copy = @{}
-        foreach ($key in $Value.Keys) { $copy[$key] = Expand-LocalAISetting -Value $Value[$key] }
+        foreach ($key in $Value.Keys) { $copy[$key] = Expand-LocalAISetting -Value $Value[$key] -Folders $Folders }
         return $copy
     }
     if ($Value -is [array]) {
-        $items = @(foreach ($item in $Value) { Expand-LocalAISetting -Value $item })
+        $items = @(foreach ($item in $Value) { Expand-LocalAISetting -Value $item -Folders $Folders })
         return , $items
     }
     return $Value
+}
+
+# Return the tracked defaults at $Path for this platform: on Linux, the values of their Linux table replace those it names; on Windows that
+# table is dropped. Either way the result holds no Linux key, so a settings.psd1 cannot name one. Throws as Import-LocalAIDataFile does, and
+# when the Linux table names a setting the defaults lack.
+function Import-LocalAIDefault {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][string]$Path
+    )
+    $defaults = Import-LocalAIDataFile -Path $Path
+    $linux = $defaults['Linux']
+    $defaults.Remove('Linux')
+    if ($linux -is [hashtable] -and -not (Test-LocalAIWindows)) {
+        $problems = New-Object System.Collections.Generic.List[string]
+        Merge-LocalAISetting -Base $defaults -Overlay $linux -Errors $problems
+        if ($problems.Count -gt 0) { throw ("The Linux table of {0} does not fit the defaults:`n  {1}" -f $Path, ($problems -join "`n  ")) }
+    }
+    return $defaults
 }
 
 # Return one message per rule the merged $Settings break, nothing when all hold: each value against the rule table below, every Ports key
@@ -155,18 +266,27 @@ function Test-LocalAISetting {
     param([hashtable]$Settings)
     # Ports 1024 to 65535, *Sha256, ComfyUI.Commit and the ExcludeNewer times, Images.Revision, Model.Alias and SupersededAliases, Logs.Keep, Update.KeepBackups,
     # *TimeoutSeconds, the folders (OpenWebUI.DataDir, ComfyUI.Dir, Shortcuts.Folder, Files.Root), Images.Resolution and Steps, winget Scopes, Files,
-    # the InheritEnvironment lists, and Launcher.Repo, CheckIntervalHours and KeepVersions.
+    # the InheritEnvironment lists, and Launcher.Repo, CheckIntervalHours and KeepVersions. The folders are full paths as Test-LocalAIFullPath
+    # has them; the texts name this platform's form.
+    $onWindows = Test-LocalAIWindows
+    $fullPath = if ($onWindows) { 'a full path on a drive letter' } else { 'a full path' }
+    $example = if ($onWindows) {
+        @{ DataDir = '%LOCALAPPDATA%\open-webui'; ComfyUI = '%USERPROFILE%\ComfyUI'; Shortcuts = '%APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI'
+            Files = 'C:\AI-Files' }
+    } else {
+        @{ DataDir = '%XDG_DATA_HOME%/open-webui'; ComfyUI = '%HOME%/ComfyUI'; Shortcuts = '%XDG_DATA_HOME%/applications/local-ai'; Files = '%HOME%/AI-Files' }
+    }
     $rules = @(
         @{ Like = 'Ports.*'; Text = 'must be a whole number from 1024 to 65535'
             Test = { param($v) $v -is [int] -and $v -ge 1024 -and $v -le 65535 } }
-        # A relative path would follow the current folder, and cmd.exe, which starts the services,
-        # cannot run in a \\server\share folder.
-        @{ Like = 'OpenWebUI.DataDir'; Text = 'must be a full path on a drive letter, such as %LOCALAPPDATA%\open-webui'
-            Test = { param($v) $v -is [string] -and $v -match '^[A-Za-z]:\\' } }
+        # A relative path would follow the current folder, and cmd.exe, which starts the services on
+        # Windows, cannot run in a \\server\share folder.
+        @{ Like = 'OpenWebUI.DataDir'; Text = "must be $fullPath, such as $($example.DataDir)"
+            Test = { param($v) $v -is [string] -and (Test-LocalAIFullPath -Path $v) } }
         # The Python files a ComfyUI v0.42.5 .venv imports add up to 126 characters below the folder,
         # and Windows limits a path to 259 unless long paths are turned on.
-        @{ Like = 'ComfyUI.Dir'; Text = 'must be a full path on a drive letter of at most 133 characters, such as %USERPROFILE%\ComfyUI'
-            Test = { param($v) $v -is [string] -and $v -match '^[A-Za-z]:\\' -and $v.Length -le 133 } }
+        @{ Like = 'ComfyUI.Dir'; Text = $(if ($onWindows) { "must be $fullPath of at most 133 characters, such as $($example.ComfyUI)" } else { "must be $fullPath, such as $($example.ComfyUI)" })
+            Test = { param($v) $v -is [string] -and (Test-LocalAIFullPath -Path $v) -and (-not $onWindows -or $v.Length -le 133) } }
         @{ Like = '*Sha256'; Text = 'must be 64 hexadecimal characters or empty'
             Test = { param($v) $v -is [string] -and $v -match '^(?:[0-9a-fA-F]{64})?\z' } }
         # git rev-parse prints a commit in lowercase. A branch name such as 'main' would move under the pin.
@@ -186,8 +306,8 @@ function Test-LocalAISetting {
         # Passed to 'ollama rm' as one argument.
         @{ Like = 'Model.SupersededAliases'; Text = "must list Ollama model names such as 'old-chat' or 'old-chat:latest'"
             Test = { param($v) @($v | Where-Object { -not ($_ -is [string] -and $_ -cmatch '^[A-Za-z0-9][A-Za-z0-9._/-]*(?::[A-Za-z0-9._-]+)?\z') }).Count -eq 0 } }
-        @{ Like = 'Shortcuts.Folder'; Text = 'must be a full path on a drive letter, such as %APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI'
-            Test = { param($v) $v -is [string] -and $v -match '^[A-Za-z]:\\' } }
+        @{ Like = 'Shortcuts.Folder'; Text = "must be $fullPath, such as $($example.Shortcuts)"
+            Test = { param($v) $v -is [string] -and (Test-LocalAIFullPath -Path $v) } }
         @{ Like = 'Logs.Keep'; Text = 'must be a whole number from 1 to 20'
             Test = { param($v) $v -is [int] -and $v -ge 1 -and $v -le 20 } }
         @{ Like = 'Update.KeepBackups'; Text = 'must be a whole number from 1 to 20'
@@ -196,8 +316,8 @@ function Test-LocalAISetting {
             Test = { param($v) $v -is [int] -and $v -ge 1 -and $v -le 3600 } }
         @{ Like = 'Winget.Packages.*.Scope'; Text = "must be 'user' or 'machine'"
             Test = { param($v) $v -is [string] -and @('user', 'machine') -contains $v } }
-        @{ Like = 'Files.Root'; Text = 'must be empty or a full path on a drive letter, such as C:\AI-Files'
-            Test = { param($v) $v -is [string] -and ($v -eq '' -or $v -match '^[A-Za-z]:\\') } }
+        @{ Like = 'Files.Root'; Text = "must be empty or $fullPath, such as $($example.Files)"
+            Test = { param($v) $v -is [string] -and ($v -eq '' -or (Test-LocalAIFullPath -Path $v)) } }
         # mcpo is installed with ==, and package.json pins the server exactly.
         @{ Like = 'Files.*Version'; Text = "must be an exact version such as '2.0.1'"
             Test = { param($v) $v -is [string] -and $v -cmatch '^\d+\.\d+\.\d+\z' } }
@@ -279,8 +399,8 @@ function Test-LocalAISetting {
     }
 }
 
-# Load the tracked defaults, deep-merge the optional user file over them, expand %VAR% in every
-# string and validate. Returns the merged hashtable, or throws one error listing every unknown
+# Load the tracked defaults for this platform (Import-LocalAIDefault), deep-merge the optional user
+# file over them, expand %VAR% in every string and validate. Returns the merged hashtable, or throws one error listing every unknown
 # key and invalid value. Tables named in -OpenMaps (dotted paths) accept keys absent from defaults.
 function Get-LocalAISettings {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '',
@@ -292,7 +412,7 @@ function Get-LocalAISettings {
         [string]$UserPath,
         [string[]]$OpenMaps = @('OpenWebUI.Env')
     )
-    $settings = Import-LocalAIDataFile -Path $DefaultsPath
+    $settings = Import-LocalAIDefault -Path $DefaultsPath
     $problems = New-Object System.Collections.Generic.List[string]
     $source = $DefaultsPath
     if ($UserPath -and (Test-Path -LiteralPath $UserPath -PathType Leaf)) {
@@ -300,7 +420,7 @@ function Get-LocalAISettings {
         Merge-LocalAISetting -Base $settings -Overlay $user -OpenMaps $OpenMaps -Errors $problems
         $source = "$DefaultsPath with $UserPath"
     }
-    $settings = Expand-LocalAISetting -Value $settings
+    $settings = Expand-LocalAISetting -Value $settings -Folders (Get-LocalAIFolderVariable)
     foreach ($problem in @(Test-LocalAISetting -Settings $settings)) { $problems.Add($problem) }
     if ($problems.Count -gt 0) {
         throw ("Invalid settings ({0}):`n  {1}" -f $source, ($problems -join "`n  "))
@@ -337,14 +457,20 @@ function ConvertTo-LocalAIHashtable {
 }
 
 # Return the JSON $Text as hashtables and lists, as ConvertTo-LocalAIHashtable makes them, also when an object has an empty
-# key, such as the root package of an npm lockfile, which Windows PowerShell 5.1's ConvertFrom-Json refuses. Loads
-# System.Web.Extensions for its JavaScriptSerializer. Throws when $Text is not JSON.
+# key, such as the root package of an npm lockfile, which Windows PowerShell 5.1's ConvertFrom-Json refuses. There it loads
+# System.Web.Extensions for its JavaScriptSerializer; PowerShell 7, which lacks that, reads it with ConvertFrom-Json -AsHashtable.
+# Throws when $Text is not JSON.
 function ConvertFrom-LocalAIJson {
     [CmdletBinding()]
     [OutputType([hashtable], [object[]])]
     param(
         [Parameter(Mandatory)][AllowEmptyString()][string]$Text
     )
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        # Splatted, since the analyzer's 5.1 profile knows no -AsHashtable.
+        $options = @{ AsHashtable = $true; NoEnumerate = $true; Depth = 1024 }
+        return , (ConvertTo-LocalAIHashtable -InputObject (ConvertFrom-Json -InputObject $Text @options))
+    }
     Add-Type -AssemblyName System.Web.Extensions
     $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
     $serializer.MaxJsonLength = [int]::MaxValue
@@ -1607,7 +1733,8 @@ function Test-ChatModelPin {
 }
 
 # Return the settings path $Path unchanged when it is rooted, else joined to $RepoRoot, the repository whose
-# config\defaults.psd1 was loaded (Context.RepoRoot), as config\ paths in the settings are meant. Touches no files.
+# config\defaults.psd1 was loaded (Context.RepoRoot), as config\ paths in the settings are meant. On Linux the
+# backslashes of a relative path become slashes first. Touches no files.
 function Resolve-RepoPath {
     [CmdletBinding()]
     [OutputType([string])]
@@ -1615,6 +1742,8 @@ function Resolve-RepoPath {
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][string]$RepoRoot
     )
+    # The defaults spell config\ paths with backslashes, which name no folder on Linux. A full path is the user's own and stays as given.
+    if (-not (Test-LocalAIWindows) -and -not $Path.StartsWith('/')) { $Path = $Path.Replace('\', '/') }
     if ([IO.Path]::IsPathRooted($Path)) { return $Path }
     return Join-Path $RepoRoot $Path
 }
@@ -7850,7 +7979,7 @@ function Get-LocalAIFallbackSetting {
         [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Problems,
         [ref]$UserLoaded
     )
-    $settings = Import-LocalAIDataFile -Path $DefaultsPath
+    $settings = Import-LocalAIDefault -Path $DefaultsPath
     $loaded = $true
     if ($UserPath -and (Test-Path -LiteralPath $UserPath -PathType Leaf)) {
         try {
@@ -7869,7 +7998,7 @@ function Get-LocalAIFallbackSetting {
         }
     }
     if ($UserLoaded) { $UserLoaded.Value = $loaded }
-    return Expand-LocalAISetting -Value $settings
+    return Expand-LocalAISetting -Value $settings -Folders (Get-LocalAIFolderVariable)
 }
 
 # Return why uninstall -RemoveData must not delete the folder $Path, or $null when it may: it must be a full path on a drive letter with no junction or symbolic link on it,
@@ -10026,26 +10155,28 @@ function Start-LauncherCleanup {
 
 # Return the launcher verbs: the module function each runs, the switches it accepts, whether it
 # still runs when settings fail to load (Settings is then $null and SettingsError says why), whether its
-# transcript goes to %TEMP%, how it takes the single-instance lock (Lock), and Redirected.
+# transcript goes to %TEMP%, how it takes the single-instance lock (Lock), Redirected, and whether it runs on Linux.
 function Get-LocalAIVerb {
     # TranscriptInTemp: uninstall may delete Root, and status writes nothing below it. Lock: Fail
     # gives up when another run holds the lock, Wait waits up to 300 s for it, and Probe never takes
     # it, so a start is not refused, and only notes another run (LockHeld). Redirected: Refuse stops the
     # verb when Windows would put its AppData folders into an app package's private store, or Root has a
-    # private copy there; Warn runs it, so status can report both.
+    # private copy there; Warn runs it, so status can report both. Linux: $false refuses the verb there before
+    # it touches anything.
     return @{
-        install   = @{ Function = 'Install-LocalAI'; Switches = @(); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse' }
-        start     = @{ Function = 'Start-LocalAI'; Switches = @('NoBrowser'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Fail'; Redirected = 'Refuse' }
-        stop      = @{ Function = 'Stop-LocalAI'; Switches = @(); SettingsOptional = $true; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse' }
-        status    = @{ Function = 'Get-LocalAIStatus'; Switches = @('Json'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Probe'; Redirected = 'Warn' }
-        update    = @{ Function = 'Update-LocalAI'; Switches = @('Tools', 'Rollback'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse' }
-        uninstall = @{ Function = 'Uninstall-LocalAI'; Switches = @('RemoveData'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Wait'; Redirected = 'Refuse' }
-        shortcuts = @{ Function = 'Set-LocalAIShortcut'; Switches = @('Remove'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse' }
+        install   = @{ Function = 'Install-LocalAI'; Switches = @(); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
+        start     = @{ Function = 'Start-LocalAI'; Switches = @('NoBrowser'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Fail'; Redirected = 'Refuse'; Linux = $false }
+        stop      = @{ Function = 'Stop-LocalAI'; Switches = @(); SettingsOptional = $true; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
+        status    = @{ Function = 'Get-LocalAIStatus'; Switches = @('Json'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Probe'; Redirected = 'Warn'; Linux = $false }
+        update    = @{ Function = 'Update-LocalAI'; Switches = @('Tools', 'Rollback'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
+        uninstall = @{ Function = 'Uninstall-LocalAI'; Switches = @('RemoveData'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
+        shortcuts = @{ Function = 'Set-LocalAIShortcut'; Switches = @('Remove'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
     }
 }
 
 # Run one launcher verb: call its module function with a context table, under the single-instance lock as its Lock says, with a transcript in Root\logs,
-# or in %TEMP% for status and uninstall. Unless its Redirected is Warn, the verb is refused first when $LocalAppData or the known folder $ShellLocalAppData
+# or in %TEMP% for status and uninstall. On Linux a verb whose Linux is $false is refused first. Root is Get-LocalAIDataRoot unless given; settings.psd1
+# lies in $ConfigRoot, which is Root when Root is given, else Get-LocalAIConfigRoot. Unless its Redirected is Warn, the verb is refused first when $LocalAppData or the known folder $ShellLocalAppData
 # is redirected into an app package's store, or Root has a private copy there. update starts with the launcher's own release (Invoke-LauncherSelfUpdate, or
 # Invoke-LauncherRollback with -Rollback), which may hand the run over to another version; -ActivateLauncher <tag> marks the run handed over to.
 # Invoke-LauncherPassiveCheck follows start. When that printed that a newer launcher is out and start ends with 0, Wait-LocalAIConsoleKey runs once the
@@ -10063,7 +10194,8 @@ function Invoke-LocalAI {
         [switch]$NoBrowser,
         [switch]$Rollback,
         [string]$ActivateLauncher = '',
-        [string]$Root = (Join-Path $env:LOCALAPPDATA 'local-ai'),
+        [string]$Root = '',
+        [string]$ConfigRoot = '',
         [string]$DefaultsPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'config\defaults.psd1'),
         [string]$LockName = 'Local\LocalAILauncher',
         [string]$LocalAppData = $env:LOCALAPPDATA,
@@ -10080,6 +10212,10 @@ function Invoke-LocalAI {
             throw "Unknown command '$Verb'. Use one of: $(@($verbs.Keys | Sort-Object) -join ', ')."
         }
         $spec = $verbs[$Verb]
+        $onWindows = Test-LocalAIWindows
+        if (-not $onWindows -and -not $spec.Linux) {
+            throw "'local-ai $Verb' does not run on Linux yet; this version runs it on Windows only. Nothing was changed."
+        }
         $given = [ordered]@{ Json = [bool]$Json; Tools = [bool]$Tools; Remove = [bool]$Remove; RemoveData = [bool]$RemoveData; NoBrowser = [bool]$NoBrowser
             Rollback = [bool]$Rollback }
         foreach ($name in $given.Keys) {
@@ -10096,12 +10232,18 @@ function Invoke-LocalAI {
         # private store, where other windows never see them (Get-AppDataRedirection). So before the lock, the transcript, the settings or the state, a
         # verb whose Redirected is Refuse stops there, and while a private copy of Root exists; status runs and reports both.
         $resolve = $ExecutionContext.SessionState.Path
-        $paths = Get-LocalAIPaths -Root $resolve.GetUnresolvedProviderPathFromPSPath($Root)
-        $redirection = Get-AppDataRedirection -LocalAppData $LocalAppData
-        # The container redirects the known folder, which installers and the shortcuts use, also while %LOCALAPPDATA% names another folder.
-        $sameFolder = [string]::Equals($ShellLocalAppData.TrimEnd('\'), $LocalAppData.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
-        if (-not $redirection -and $ShellLocalAppData -and -not $sameFolder) { $redirection = Get-AppDataRedirection -LocalAppData $ShellLocalAppData }
-        if ($spec.Redirected -ne 'Warn') {
+        if (-not $ConfigRoot) { $ConfigRoot = if ($Root) { $Root } else { Get-LocalAIConfigRoot } }
+        if (-not $Root) { $Root = Get-LocalAIDataRoot }
+        $paths = Get-LocalAIPaths -Root $resolve.GetUnresolvedProviderPathFromPSPath($Root) -ConfigRoot $resolve.GetUnresolvedProviderPathFromPSPath($ConfigRoot)
+        # App packages and their private stores exist on Windows only.
+        $redirection = $null
+        if ($onWindows) {
+            $redirection = Get-AppDataRedirection -LocalAppData $LocalAppData
+            # The container redirects the known folder, which installers and the shortcuts use, also while %LOCALAPPDATA% names another folder.
+            $sameFolder = [string]::Equals($ShellLocalAppData.TrimEnd('\'), $LocalAppData.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
+            if (-not $redirection -and $ShellLocalAppData -and -not $sameFolder) { $redirection = Get-AppDataRedirection -LocalAppData $ShellLocalAppData }
+        }
+        if ($onWindows -and $spec.Redirected -ne 'Warn') {
             # The command to run elsewhere keeps the switches given; the Start menu shortcuts run start, stop and update without any.
             $line = (@($Verb) + @($given.Keys | Where-Object { $given[$_] } | ForEach-Object { "-$_" })) -join ' '
             if ($redirection) {

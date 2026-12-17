@@ -103,7 +103,7 @@ Describe 'Get-LiveFailureText' {
     }
 }
 
-Describe 'Invoke-LiveCheck against a stand-in for mcpo' {
+Describe 'Invoke-LiveCheck against a stand-in for mcpo' -Tag 'Windows' {
     BeforeAll {
         # A compiled stand-in, since a PowerShell one costs seconds per start on a CI runner. It answers with
         # spec.json from its folder, or spec-open.json when mcpo.json hides no tool, and follows mode.txt. It adds
@@ -236,7 +236,7 @@ public static class McpoStandIn {
         Get-Process -Name 'mcpo' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $standIn } | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 
-    It 'fails naming <Name>, and cleans up' -ForEach @(
+    It 'fails naming <Name>, and cleans up' -Tag 'Windows' -ForEach @(
         @{ Name = 'an extra tool'; Change = @{ Tools = @($discoveredTools) + 'write_file' }; Expected = "/search_files, /write_file', not '" }
         @{ Name = 'a missing tool'; Change = @{ Tools = @($discoveredTools | Where-Object { $_ -ne 'search_files' }) }; Expected = "routes '[^']*/read_text_file', not '.*/search_files" }
         @{ Name = 'a second folder'; Change = @{ ExtraFolders = @('D:\Second-Folder') }; Expected = 'Second-Folder' }
@@ -252,7 +252,7 @@ public static class McpoStandIn {
     }
 
     Context 'the restart after a settings change' {
-        It 'fails naming the restart when start reuses mcpo, as it does when the second mcpo.json is the first' {
+        It 'fails naming the restart when start reuses mcpo, as it does when the second mcpo.json is the first' -Tag 'Windows' {
             $script:configs = 0
             Mock New-McpoConfig {
                 $script:configs++
@@ -271,7 +271,7 @@ public static class McpoStandIn {
             Test-Path -LiteralPath $run.Work | Should -BeFalse
         }
 
-        It 'fails naming only the missing restart when start reuses mcpo for unchanged settings' {
+        It 'fails naming only the missing restart when start reuses mcpo for unchanged settings' -Tag 'Windows' {
             # As Get-LiveSetting, but the restart's second folder becomes the first again.
             Mock Get-LiveSetting {
                 $null = [IO.Directory]::CreateDirectory($Paths.Root)
@@ -288,7 +288,7 @@ public static class McpoStandIn {
             Test-Path -LiteralPath $run.Work | Should -BeFalse
         }
 
-        It 'fails naming the restart when the old mcpo does not stop' {
+        It 'fails naming the restart when the old mcpo does not stop' -Tag 'Windows' {
             Mock -ModuleName LocalAI Stop-LocalAIService { 'failed' }
             $run = Invoke-StandInCheck
             $run.Code | Should -Be 1
@@ -299,7 +299,7 @@ public static class McpoStandIn {
             Test-Path -LiteralPath $run.Work | Should -BeFalse
         }
 
-        It 'fails when the stop for the restart says in red that it failed, although a second try worked' {
+        It 'fails when the stop for the restart says in red that it failed, although a second try worked' -Tag 'Windows' {
             $script:moduleStops = 0
             Mock -ModuleName LocalAI Stop-LocalAIService {
                 $script:moduleStops++
@@ -318,7 +318,7 @@ public static class McpoStandIn {
             Test-Path -LiteralPath $run.Work | Should -BeFalse
         }
 
-        It 'fails when the new mcpo still lists the old folder' {
+        It 'fails when the new mcpo still lists the old folder' -Tag 'Windows' {
             $run = Invoke-StandInCheck -Change @{ Mode = 'KeepFolder' }
             $run.Code | Should -Be 1
             $run.Last | Should -Match '^LIVE CHECK: the restart after a settings change failed\.'
@@ -328,7 +328,7 @@ public static class McpoStandIn {
             Test-Path -LiteralPath $run.Work | Should -BeFalse
         }
 
-        It 'fails when the old mcpo still runs after a restart that start reported' {
+        It 'fails when the old mcpo still runs after a restart that start reported' -Tag 'Windows' {
             Mock Test-RecordedProcess { $true }
             $run = Invoke-StandInCheck
             $run.Code | Should -Be 1
@@ -340,7 +340,7 @@ public static class McpoStandIn {
     }
 
     Context 'the read-only flag alone' {
-        It 'fails naming <Name>, and cleans up' -ForEach @(
+        It 'fails naming <Name>, and cleans up' -Tag 'Windows' -ForEach @(
             @{ Name = 'a write tool'; Change = @{ OpenTools = @($discoveredReadOnly) + 'write_file' }; Expected = '/write_file' }
             @{ Name = 'a tool it does not know'; Change = @{ OpenTools = @($discoveredReadOnly) + 'zip_files' }; Expected = '/zip_files' }
             @{ Name = 'a missing read tool'; Change = @{ OpenTools = @($discoveredReadOnly | Where-Object { $_ -ne 'directory_tree' }) }; Expected = "not '/directory_tree" }
@@ -357,7 +357,7 @@ public static class McpoStandIn {
 }
 
 Describe 'files-server-live.ps1 outside CI' {
-    It 'exits 2 and installs nothing' {
+    It 'exits 2 and installs nothing' -Tag 'Windows' {
         $saved = $env:GITHUB_ACTIONS
         try {
             $env:GITHUB_ACTIONS = $null
@@ -416,26 +416,26 @@ Describe 'ci\test.ps1' {
         }
     }
 
-    It 'does not run the live check on a PC' {
+    It 'does not run the live check on a PC' -Tag 'Windows' {
         $run = Invoke-TestStage -Actions ''
         $run.Code | Should -Be 0
         $run.Calls | Should -Contain 'run-checks'
         $run.Calls | Should -Not -Contain 'files-server-live'
     }
 
-    It 'runs it last on a CI runner and exits with its code' {
+    It 'runs it last on a CI runner and exits with its code' -Tag 'Windows' {
         $run = Invoke-TestStage -Actions 'true' -Live 5
         $run.Code | Should -Be 5
         $run.Calls[-1] | Should -Be 'files-server-live'
     }
 
-    It 'does not run it after a failed Pester run' {
+    It 'does not run it after a failed Pester run' -Tag 'Windows' {
         $run = Invoke-TestStage -Actions 'true' -Pester 1
         $run.Code | Should -Be 1
         $run.Calls | Should -Not -Contain 'files-server-live'
     }
 
-    It 'does not run it after failed image gate tests' {
+    It 'does not run it after failed image gate tests' -Tag 'Windows' {
         $run = Invoke-TestStage -Actions 'true' -Unittest 4
         $run.Code | Should -Be 4
         $run.Calls | Should -Not -Contain 'files-server-live'

@@ -410,7 +410,7 @@ Describe 'New-ReleaseZip and Assert-ReleaseZip' {
         { Assert-ReleaseZip -Path $edited -Version '1.2.3' -Commit $commit } | Should -Throw -ExpectedMessage '*evil.txt lies outside the folder local-ai-launcher-1.2.3/.*'
     }
 
-    It 'refuses a zip that states another size for an entry than the entry holds, as every installed launcher refuses it' {
+    It 'refuses a zip that states another size for an entry than the entry holds, as every installed launcher refuses it' -Tag 'Windows' {
         $folder = Join-Path $TestDrive ('stated-' + [guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $folder
         $copy = Join-Path $folder (Split-Path $build.Path -Leaf)
@@ -478,7 +478,7 @@ Describe 'Invoke-ReleaseHookBuild and ci\release-build.ps1' {
             Should -Throw -ExpectedMessage "*local-ai-launcher-1.2.5/VERSION holds '1.2.4\n', not 1.2.5 and a line feed.*"
     }
 
-    It 'builds through the script with the arguments of the standard''s release-build, a dry run too, in the current folder' {
+    It 'builds through the script with the arguments of the standard''s release-build, a dry run too, in the current folder' -Tag 'Windows' {
         foreach ($dry in @(@(), @('--dry-run'))) {
             $out = Join-Path $hookBase ('script-out' + $dry.Count)
             $null = New-Item -ItemType Directory -Path (Join-Path $out 'assets')
@@ -490,7 +490,7 @@ Describe 'Invoke-ReleaseHookBuild and ci\release-build.ps1' {
         }
     }
 
-    It 'exits 64 with its usage for <Name>' -ForEach @(
+    It 'exits 64 with its usage for <Name>' -Tag 'Windows' -ForEach @(
         @{ Name = 'no --out'; Arguments = @('--version', '1.2.4', '--commit', 'HEAD') }
         @{ Name = 'an unknown argument'; Arguments = @('--version', '1.2.4', '--commit', 'HEAD', '--out', 'x', '--zip') }
         @{ Name = 'a value missing'; Arguments = @('--version', '1.2.4', '--commit', 'HEAD', '--out') }
@@ -501,7 +501,7 @@ Describe 'Invoke-ReleaseHookBuild and ci\release-build.ps1' {
         $run.Output | Should -Match 'usage: ci/release-build.ps1 --version X.Y.Z --commit SHA --out DIR \[--dry-run\]'
     }
 
-    It 'exits 1 naming the reason when the build fails' {
+    It 'exits 1 naming the reason when the build fails' -Tag 'Windows' {
         $run = Invoke-TestHook -Path $checkout -Arguments @('--version', '1.2.5', '--commit', $commit, '--out', (Join-Path $hookBase 'failed-out'))
         $run.Code | Should -Be 1
         $run.Output | Should -Match '^ci/release-build.ps1: '
