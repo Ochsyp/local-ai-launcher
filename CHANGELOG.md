@@ -63,6 +63,15 @@ All notable changes to this project are listed here. The format follows
 - New versions no longer have to be 14 days old before the launcher takes them. The pins stay
   exact, and the lockfile keeps an integrity hash for every package.
 
+- The files server is `@modelcontextprotocol/server-filesystem` 2.4.3. It serves the same tools,
+  and `search_files` is about as fast again as in 2.4.1.
+- In 2.4.3 `search_files` skips a subfolder that another program swaps for an outside link
+  during a search. 2.4.2 listed it, with the error of the link's target.
+- 2.4.3's other fixes concern `edit_file`, which the launcher hides, and `--read-only-dir`, which
+  it never passes; the latter completes GHSA-xchx-7969-4mm4.
+- SECURITY.md says that the files server's check goes by path, so a file another program moves
+  or links into the folder is in reach.
+
 ### Fixed
 
 - `tests\run-checks.ps1` fails when Pester runs no test: no test file found, a `-Filter` that

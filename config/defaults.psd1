@@ -273,7 +273,7 @@
         # Passed with --with, since mcpo 0.0.20 sets no upper bounds. mcp 2.x lacks streamablehttp_client,
         # which mcpo imports at startup (open-webui/mcpo#303), and FastAPI 0.145.0 and later lack the
         # **extra that mcpo's FastAPI(ssl_certfile=...) call needs. pydantic needs no cap: 2.14.1 maps the
-        # tool schemas of server-filesystem 2.4.2, and mcpo serves its five offered tools.
+        # tool schemas of server-filesystem 2.4.3, and mcpo serves its five offered tools.
         McpoWith             = @('mcp==1.30.0', 'fastapi<0.145')
         # Passed as --exclude-newer: mcpo's other dependencies resolve to their newest release
         # uploaded before this time. Empty lifts it, and the fastapi cap above still holds.
@@ -291,7 +291,7 @@
         # The overrides in ServerPackage\package.json hold @modelcontextprotocol/server and core at 2.4.0,
         # minimatch at 11.0.10 and brace-expansion at 5.0.13. The server's own ranges also admit unfixed
         # versions of the last two, so the overrides keep a remade lockfile on the fixed ones.
-        ServerVersion        = '2.4.2'
+        ServerVersion        = '2.4.3'
         ServerPackage        = 'config\files-server'
         # The tools Open WebUI offers the model, as the server names them. Open WebUI sees them under
         # mcpo's operation ids, tool_<name>_post, and the model calls them by those names.
@@ -318,8 +318,9 @@
         # (58674545) and the mcpo.exe trampoline (47104).
         InstallBytes         = 119062513
         # Free space install wants, plus 10 percent, on the %LOCALAPPDATA% drive before npm ci: the
-        # server's node_modules and package files with install's marker, for 2.4.2 (18053867 bytes).
-        ServerInstallBytes   = 18053867
+        # server's node_modules and package files with install's marker: 18053867 bytes measured for
+        # 2.4.2, plus the 18518 bytes by which 2.4.3's unpacked package is larger.
+        ServerInstallBytes   = 18072385
     }
 
     HfCli     = @{
