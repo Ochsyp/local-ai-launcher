@@ -806,15 +806,6 @@ Describe 'Get-LocalAIService' {
                 "then delete `"C:\Users\User\ComfyUI\.venv\local-ai-install.json`" and run 'local-ai install'")
         }
 
-        It 'repairs a venv on the Microsoft Store Python with update, which makes it anew, as uv would launch that Python to reinstall' {
-            $venv = Join-Path $TestDrive 'service-store\.venv'
-            Write-TestPyVenvConfig -Venv $venv -BaseHome $storeHome -Version '3.13.14'
-            $stamped.Python = Join-Path $venv 'Scripts\python.exe'
-            $listed = @(Get-LocalAIService -Settings $settings -Paths $paths -OllamaUrl $url -OpenWebUI $installed -ComfyUI $stamped -ImageWorkflow $workflow)
-            $listed[0].Repair | Should -BeExactly ("'local-ai update', which makes ComfyUI's venv anew on a uv-managed Python. The venv runs on the Microsoft Store " +
-                'Python, whose launches can fail or hang until Windows restarts')
-        }
-
         It 'identifies ComfyUI by GET /system_stats' {
             Mock Invoke-RestMethod -ModuleName LocalAI -ParameterFilter { $Uri -eq 'http://127.0.0.1:18188/system_stats' } -MockWith {
                 ConvertFrom-Json -InputObject '{"system": {"comfyui_version": "0.42.5"}, "devices": []}'
@@ -916,15 +907,6 @@ Describe 'Get-LocalAIService' {
                 $gate.Pin | Should -BeNullOrEmpty
                 $gate.Repair | Should -BeLike "*'local-ai install'*$(Join-Path $paths.Logs 'imagegate.err.log')*"
                 $gate.Fallback | Should -BeExactly 'Images go to ComfyUI directly, so local-chat is not unloaded before images'
-            }
-
-            It 'names update in the repair hint when the venv it runs on uses the Microsoft Store Python' {
-                $venv = Join-Path $TestDrive 'gate-store\.venv'
-                Write-TestPyVenvConfig -Venv $venv -BaseHome $storeHome -Version '3.13.14'
-                $stamped.Python = Join-Path $venv 'Scripts\python.exe'
-                $listed = @(Get-LocalAIService -Settings $settings -Paths $paths -OllamaUrl $url -OpenWebUI $installed -ComfyUI $stamped -ImageWorkflow $workflow)
-                $listed[1].Repair | Should -BeExactly ("'local-ai update', which makes ComfyUI's venv anew on a uv-managed Python. The venv runs on the Microsoft Store " +
-                    "Python, whose launches can fail or hang until Windows restarts; the gate runs on that venv and logs its errors to $(Join-Path $paths.Logs 'imagegate.err.log')")
             }
 
             It 'passes another alias, port and timeout through' {
@@ -1739,12 +1721,11 @@ Describe 'Get-ComfyUIStartProblem' {
         "$($warnings[0])" | Should -BeLike "*requirements.txt is not the one ComfyUI's venv was set up for*"
     }
 
-    It 'warns, naming update and finding no problem, when the venv runs on the Microsoft Store Python, but not when it runs on another' {
-        Write-TestPyVenvConfig -Venv (Join-Path $dir '.venv') -BaseHome $storeHome -Version '3.13.14'
-        Get-ComfyUIStartProblem -Settings $settings -Stamp $stamp -State $state -WarningVariable warnings 3>$null | Should -BeNullOrEmpty
-        $warnings.Count | Should -Be 1
-        "$($warnings[0])" | Should -BeExactly ("ComfyUI's venv runs on the Microsoft Store Python 3.13.14, whose launches can fail or hang until Windows restarts, and " +
-            "ComfyUI and the image gate with them. Run 'local-ai update', which makes the venv anew on a uv-managed Python.")
+    It 'stops ComfyUI with one message that says what to do when the venv runs on the Microsoft Store Python, but not when it runs on another' {
+        $venv = Join-Path $dir '.venv'
+        Write-TestPyVenvConfig -Venv $venv -BaseHome $storeHome -Version '3.13.14'
+        Get-ComfyUIStartProblem -Settings $settings -Stamp $stamp -State $state -WarningVariable warnings 3>$null | Should -BeExactly (Get-TestStoreVenvMessage -Venv $venv)
+        $warnings.Count | Should -Be 0
         Write-TestPyVenvConfig -Venv (Join-Path $dir '.venv') -BaseHome 'C:\Users\User\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none' -Version '3.13'
         Get-ComfyUIStartProblem -Settings $settings -Stamp $stamp -State $state -WarningVariable warnings 3>$null | Should -BeNullOrEmpty
         $warnings.Count | Should -Be 0

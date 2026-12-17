@@ -775,19 +775,15 @@ Describe 'Get-LocalAIStatus' {
         @($plan.Changes) | Should -Contain $change
     }
 
-    It 'returns 2 and names local-ai update for a venv on the Microsoft Store Python, which update makes anew' {
-        Write-TestPyVenvConfig -Venv (Join-Path $settings.ComfyUI.Dir '.venv') -BaseHome $storeHome -Version '3.13.14'
+    It 'returns 2 and says what to do for a venv on the Microsoft Store Python, which update does not replace' {
+        $venv = Join-Path $settings.ComfyUI.Dir '.venv'
+        Write-TestPyVenvConfig -Venv $venv -BaseHome $storeHome -Version '3.13.14'
         $run = Invoke-StatusVerb -Context $context
         $run.Code | Should -Be @(2)
-        $run.Warnings | Should -BeLike ("*ComfyUI in *ComfyUI: venv on the Microsoft Store Python 3.13.14, whose launches can fail or hang until Windows restarts -> " +
-            "a new venv on a uv-managed Python 3.13. Run 'local-ai update'.*")
+        $run.Warnings | Should -BeLike "*$([WildcardPattern]::Escape((Get-TestStoreVenvMessage -Venv $venv)))*"
         $context.Json = $true
         $document = ConvertFrom-LocalAIJson -Text ([string](Invoke-StatusVerb -Context $context).Records[0].MessageData)
-        $drift = @($document.pins.drift | Where-Object { $_.setting -eq 'ComfyUI.Python' })
-        $drift.Count | Should -Be 1
-        $drift[0].component | Should -Be 'ComfyUI'
-        $drift[0].pinned | Should -Be 'uv-managed 3.13'
-        $drift[0].installed | Should -Be $storeHome
+        @($document.pins.drift | Where-Object { $_.setting -eq 'ComfyUI.Python' }).Count | Should -Be 0
     }
 
     It 'notes, without changing the exit code, when the origin of a checkout at the pin cannot be read' {

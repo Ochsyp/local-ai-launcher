@@ -99,17 +99,6 @@ For contributors.
 
 Run `local-ai.cmd` from a console window, Windows Terminal or the Start menu shortcuts.
 
-**PowerShell 7.** Launcher 1.1.0 and older fail when run from PowerShell 7, with "The term
-'Get-FileHash' is not recognized". Their `local-ai.cmd` hands PowerShell 7's module path to
-Windows PowerShell, which then cannot load its own commands. Later versions clear that path. For
-an older version:
-
-- clear the path for that one command, as in `cmd /d /c "set PSModulePath=& local-ai update"`, in a
-  folder you trust;
-- or run it from Windows PowerShell or the Start menu shortcuts.
-
-Run `install.ps1` of 1.1.0 and older from Windows PowerShell too.
-
 **Packaged apps.** Do not run it from a terminal built into a packaged app, one that Windows runs
 in the app's own container. Windows puts the folders that such an app's processes create in
 `%LOCALAPPDATA%` and `%APPDATA%` into the package's private store. Other windows never see them

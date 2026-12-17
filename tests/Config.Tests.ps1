@@ -328,7 +328,7 @@ Describe 'config\files-server' {
 
     It 'locks one copy each of minimatch and brace-expansion, the overridden ones, and no glob' {
         # The server's own range for minimatch, and minimatch's for brace-expansion, also admit versions without the fixes that
-        # config\defaults.psd1 names, so the overrides pin both.
+        # CHANGELOG.md names, so the overrides pin both.
         @($manifest.overrides.Keys) | Should -Contain 'minimatch'
         @($manifest.overrides.Keys) | Should -Contain 'brace-expansion'
         # The server does not depend on glob, so GHSA-3g3m-2fjr-6pw4 does not apply.
