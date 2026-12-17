@@ -9,7 +9,8 @@ between versions. The page is for contributors, so the release zip leaves it out
   they know.
 - The list of paths the zip leaves out describes the zip of today. It is no rule: an installer
   relies on the manifest, which names every file. So a change to that list is no MAJOR change by
-  itself. The manifest, the names and the files the launcher needs to run stay rules.
+  itself. These stay rules: the manifest; the names of the tag, the assets, the zip's folder and
+  the manifest; and the files the launcher needs to run, which `Assert-ReleaseZip` checks.
 
 ## Version and tag
 

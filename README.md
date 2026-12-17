@@ -72,8 +72,9 @@ install fails, chat still works: `install` warns that images are not set up.
    [Install from a release](docs/install.md#install-from-a-release).
 3. Only when it printed `True`: in the same window, unblock the file and run it. While another
    release is installed and whole, it refuses:
-   - for a newer release, run `local-ai update` instead;
-   - when the installed release is newer than the one you run, it never goes back.
+   - when the release `install.ps1` gets is newer than the installed one, run `local-ai update`
+     instead;
+   - when the installed release is newer than the one `install.ps1` gets, it never goes back.
      `local-ai update -Rollback` returns to the version before the installed one, which need not
      be the one you asked for.
 

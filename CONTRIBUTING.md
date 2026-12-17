@@ -218,6 +218,7 @@ tests\LocalAI.TestSetup.ps1         the setup and helpers those tests share
 tests\Config.Tests.ps1              Pester checks on the tracked configuration
 tests\Release.Tests.ps1             Pester tests for the release scripts and the export-ignore rules
 tests\FilesServerLive.Tests.ps1     Pester tests for the live check of the files server
+tests\RunChecks.Tests.ps1           Pester test that run-checks.ps1 fails when Pester runs no test
 tests\test_image_gate.py            unittest tests for the image gate
 tests\run-checks.ps1                runs PSScriptAnalyzer and the Pester tests
 tests\requirements.txt              Python packages the image gate tests need, pinned with hashes

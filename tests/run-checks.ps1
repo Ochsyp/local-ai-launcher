@@ -10,7 +10,7 @@
 # name matches it, such as -Filter '*Invoke-Native*'. While it runs, %LOCALAPPDATA% is a new
 # empty folder below the temp folder, so no test reaches a real install; that folder is removed
 # at the end and %LOCALAPPDATA% set back. Exits 0 when the analyzer finds nothing and no test
-# fails, else 1.
+# fails, else 1; also 1 when Pester runs no test at all.
 
 param(
     [switch]$SkipAnalyzer,
@@ -71,13 +71,18 @@ try {
         # Splatted, since the analyzer's 5.1 profile knows only the in-box Pester 3.4, whose Invoke-Pester has no -Configuration.
         $pesterArguments = @{ Configuration = $config }
         $result = Invoke-Pester @pesterArguments
+        # With no test file at all, Pester writes an error and returns nothing.
+        if ($null -eq $result) { throw 'Pester ran no test: it found no test file.' }
         Write-Output "Pester: Passed=$($result.PassedCount) Failed=$($result.FailedCount) Skipped=$($result.SkippedCount) NotRun=$($result.NotRunCount)"
         # A test file that does not load, or a BeforeAll that throws, fails no single test.
         $broken = $result.FailedBlocksCount + $result.FailedContainersCount
         if ($broken -gt 0) {
             Write-Output "Pester: FailedBlocks=$($result.FailedBlocksCount) FailedContainers=$($result.FailedContainersCount)"
         }
-        if ($result.FailedCount -gt 0 -or $broken -gt 0) { $failed = $true }
+        # Pester passes a run in which no test ran, as when -Filter matches none or every test is skipped.
+        $ran = $result.PassedCount + $result.FailedCount
+        if ($ran -eq 0 -and $broken -eq 0) { Write-Output 'Pester ran no test: -Filter matches none, or every test was skipped.' }
+        if ($result.FailedCount -gt 0 -or $broken -gt 0 -or $ran -eq 0) { $failed = $true }
     }
 
     if (-not $failed) { $exitCode = 0 }
