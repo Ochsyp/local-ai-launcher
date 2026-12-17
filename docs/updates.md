@@ -75,7 +75,9 @@ install a release. A release zip that you extracted by hand does not update itse
 ### Rollback
 
 `local-ai update -Rollback` goes back to the version before, which `status` names. That version
-must still be in `versions` and match its manifest. It downloads no launcher.
+must still be in `versions` and match its manifest. It downloads no launcher. After a
+rollback, Open WebUI may meet data that the newer version has already migrated; its
+[backups](#backups) are the fallback.
 
 1. It shows the plan, warns, and asks you to type `rollback`.
 2. Then it runs that version's `update`, which checks the parts as every `update` does. Ollama
@@ -89,9 +91,6 @@ The launcher stays as it is, and `update -Rollback` can run again, in these case
 - that version does not accept your `settings.psd1`;
 - a part cannot be checked;
 - not everything can be stopped.
-
-After a rollback, Open WebUI may meet data that the newer version has already migrated. Its
-[backups](#backups) are the fallback.
 
 ### The check at start
 

@@ -12,8 +12,10 @@ The file tools let the chat model read one folder that you choose. This page say
 
 1. Create a dedicated folder that only you write to and that holds nothing secret. A short
    path such as `C:\AI-Files` works best.
-2. Set `Files.Root` to it in `settings.psd1`.
-3. Run `local-ai install`. It installs Node.js, mcpo 0.0.20 and
+2. Set `Files.Root` to it in `settings.psd1`: `Files = @{ Root = 'C:\AI-Files' }`.
+   [How settings work](settings.md#how-settings-work) says how to make that file.
+3. Run `local-ai install`. It installs Node.js, for which Windows asks for administrator
+   approval, and mcpo 0.0.20 and
    `@modelcontextprotocol/server-filesystem` 2.4.2 from the lockfile in `config\files-server`,
    and creates the key file.
 4. Run `local-ai start`.

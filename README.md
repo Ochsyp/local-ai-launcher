@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/Ochsyp/local-ai-launcher/actions/workflows/ci.yml/badge.svg)](https://github.com/Ochsyp/local-ai-launcher/actions/workflows/ci.yml)
 
-A launcher that installs and runs a private AI stack for chat and images on one Windows PC.
-It is for one person with an NVIDIA GPU who wants chat and images that stay on that PC.
+A launcher that installs and runs a private AI stack for chat and images on one Windows PC with
+an NVIDIA GPU. The chats and images stay on that PC.
 
 The stack:
 
@@ -65,9 +65,17 @@ install fails, chat still works: `install` warns that images are not set up.
    (Get-Content .\SHA256SUMS) -contains ((Get-FileHash -Algorithm SHA256 .\install.ps1).Hash.ToLowerInvariant() + '  install.ps1')
    ```
 
+   When it prints `False`, do not run the file. Delete both files and download them again; when
+   it still prints `False`, open an issue.
+
    With the GitHub CLI you can also check that the file belongs to the release; see
    [Install from a release](docs/install.md#install-from-a-release).
-3. Only when it printed `True`: in the same window, unblock the file and run it.
+3. Only when it printed `True`: in the same window, unblock the file and run it. While another
+   release is installed and whole, it refuses:
+   - for a newer release, run `local-ai update` instead;
+   - when the installed release is newer than the one you run, it never goes back.
+     `local-ai update -Rollback` returns to the version before the installed one, which need not
+     be the one you asked for.
 
    ```powershell
    Unblock-File .\install.ps1
@@ -75,9 +83,7 @@ install fails, chat still works: `install` warns that images are not set up.
    ```
 
 4. Open a new console window, then go on with [Use it](#use-it). On a PC where the launcher ran
-   before, `install.ps1` names `local-ai status` instead of `local-ai install`. While another
-   release is installed and whole, it refuses and names `local-ai update`, or for a newer one
-   `local-ai update -Rollback`. See
+   before, `install.ps1` names `local-ai status` instead of `local-ai install`; see
    [Install from a release](docs/install.md#install-from-a-release).
 
 [Installing the launcher](docs/install.md) has the details:

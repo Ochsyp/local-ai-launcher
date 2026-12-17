@@ -34,7 +34,7 @@ With `-Json` it never pauses.
 | `local-ai start [-NoBrowser]` | Starts the services of [What it runs](services.md#what-it-runs). |
 | `local-ai stop` | Stops what `start` started and unloads `local-chat`. |
 | `local-ai status [-Json]` | Reports what runs and what needs attention; see [What status checks](#what-status-checks). |
-| `local-ai update [-Tools] [-Rollback]` | Brings a release install of the launcher and every part up to date, after you confirm; see [Updates](updates.md). |
+| `local-ai update [-Tools] [-Rollback]` | Updates the launcher and the parts, after you confirm; see below and [Updates](updates.md). |
 | `local-ai uninstall [-RemoveData]` | Removes what `install` set up, after you confirm; see [Uninstall](updates.md#uninstall). |
 | `local-ai shortcuts [-Remove]` | Creates or removes the Start menu shortcuts; see [Start menu shortcuts](#start-menu-shortcuts). |
 

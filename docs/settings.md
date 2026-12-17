@@ -91,7 +91,8 @@ dependencies install as they stood at this time, as mcpo's and ComfyUI's do.
 
 ## Open WebUI's environment
 
-`OpenWebUI.Env` accepts any key, and an empty value removes the variable. `NO_PROXY` and
+`OpenWebUI.Env` accepts any key, and an empty value removes the variable. It can also override
+the safety defaults that [Open WebUI](../SECURITY.md#open-webui) in SECURITY.md lists; keep them. `NO_PROXY` and
 `DEFAULT_MODEL_METADATA` are the exceptions: the launcher merges them with its own values.
 
 Open WebUI runs with `ENABLE_PERSISTENT_CONFIG` set to `False`, so `OpenWebUI.Env` wins over the

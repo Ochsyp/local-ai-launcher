@@ -21,8 +21,8 @@ All notable changes to this project are listed here. The format follows
   lose theirs, which was 14 days in 1.2.1.
 - The README and SECURITY.md explain each topic once and link to each other.
 - SECURITY.md holds what the stack trusts and protects, the README how to use it, and
-  CONTRIBUTING.md how to check a change. The README's *Security notes* and *Development* became
-  short pointers.
+  CONTRIBUTING.md how to check a change. The README's *Where the details are* points to SECURITY.md
+  and CONTRIBUTING.md.
 - A second pass folds what README, SECURITY.md and CONTRIBUTING.md said twice, and keeps every
   fact. A warning stays where the reader acts, and the release contract stays complete.
 - The README's *What can go wrong* links each symptom to its section. The PowerShell 7 advice

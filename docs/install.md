@@ -62,7 +62,13 @@ with `-Tag` and that version.
 
 ### The one-line install
 
-`install.ps1` also runs straight from the release, in one line:
+`install.ps1` also runs straight from the release, in one line.
+
+**Warning:** the one-liner runs the script as soon as it arrives, before you or anything else can
+check it. It trusts GitHub and the HTTPS connection alone. The steps of
+[Get it](../README.md#get-it) check the file first.
+
+The line:
 
 ```powershell
 irm https://github.com/Ochsyp/local-ai-launcher/releases/download/v1.2.1/install.ps1 | iex
@@ -76,10 +82,6 @@ To pass options, make a script block of it:
 
 The address names one release, so it always gets the same `install.ps1`. The script still
 installs the latest release unless you pass `-Tag`.
-
-**Warning:** the one-liner runs the script as soon as it arrives, before you or anything else can
-check it. It trusts GitHub and the HTTPS connection alone. The steps of
-[Get it](../README.md#get-it) check the file first.
 
 ## Install from a git clone
 
@@ -174,5 +176,7 @@ error:
 - `gh release verify vX.Y.Z --repo Ochsyp/local-ai-launcher`
 - `gh release verify-asset vX.Y.Z local-ai-launcher-X.Y.Z.zip --repo Ochsyp/local-ai-launcher`
 
-[CONTRIBUTING.md](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md), which
-the zip leaves out, describes how a release is made and what each one holds.
+[CONTRIBUTING.md](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md)
+describes how a release is made, and
+[the release contract](https://github.com/Ochsyp/local-ai-launcher/blob/main/docs/release-contract.md)
+what each one holds. The zip leaves both out.

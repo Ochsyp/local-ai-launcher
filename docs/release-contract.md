@@ -7,6 +7,9 @@ between versions. The page is for contributors, so the release zip leaves it out
 - A change to one of these rules is a MAJOR change.
 - An added asset is a MINOR change, since `update` and `install.ps1` look only for the assets
   they know.
+- The list of paths the zip leaves out describes the zip of today. It is no rule: an installer
+  relies on the manifest, which names every file. So a change to that list is no MAJOR change by
+  itself. The manifest, the names and the files the launcher needs to run stay rules.
 
 ## Version and tag
 
@@ -24,7 +27,7 @@ The asset `local-ai-launcher-X.Y.Z.zip` is
 `git archive --format=zip --prefix=local-ai-launcher-X.Y.Z/` of the built commit, made with
 `TZ=UTC`.
 
-- The export-ignore lines in `.gitattributes` keep these out: `.github`, `.githooks`, `ci`,
+- Today the export-ignore lines in `.gitattributes` keep these out: `.github`, `.githooks`, `ci`,
   `tests`, `.editorconfig`, `.gitattributes`, `.gitignore`, `.gitleaksignore`, `.shellcheckrc`,
   `PSScriptAnalyzerSettings.psd1`, `CONTRIBUTING.md`, `docs/writing.md` and this file.
 - The eol attributes apply: `*.cmd`, `*.ps1`, `*.psm1` and `*.psd1` have CRLF line ends, every
