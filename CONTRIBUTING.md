@@ -171,7 +171,7 @@ CI adds the rest:
   - the privacy rules over the tree, and the documents against `docs/writing.md`;
   - `VERSION` against `CHANGELOG.md`, and the pull request's title and changelog entry.
 - The `secret-scan` workflow runs the job `scan`.
-- `release.yml` runs its dry run (see [docs/release-contract.md](docs/release-contract.md)) for a pull request
+- `release.yml` runs its dry run, which builds the release twice, for a pull request
   that changes one of these:
   - `VERSION`, `.gitattributes` or `.github/standard.conf`;
   - the release workflows, the standard's release tools, or the `lib.bash` and `conf` they use;

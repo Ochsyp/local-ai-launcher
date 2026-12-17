@@ -76,7 +76,8 @@ install fails, chat still works: `install` warns that images are not set up.
 
 4. Open a new console window, then go on with [Use it](#use-it). On a PC where the launcher ran
    before, `install.ps1` names `local-ai status` instead of `local-ai install`. While another
-   release is installed and whole, it refuses: run `local-ai update` instead. See
+   release is installed and whole, it refuses and names `local-ai update`, or for a newer one
+   `local-ai update -Rollback`. See
    [Install from a release](docs/install.md#install-from-a-release).
 
 [Installing the launcher](docs/install.md) has the details:

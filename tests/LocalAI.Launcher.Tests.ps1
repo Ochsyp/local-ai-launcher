@@ -1433,7 +1433,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $launcher.Previous | Should -BeExactly 'v1.1.0'
     }
 
-    It 'goes back from a version with a docs folder to one without, which leaves the docs only in the newer folder, kept for going forward again' {
+    It 'goes back from a version with a docs folder to one without: current names the older version, and both folders still match their manifests' {
         $null = Write-TestReleaseFolder -Path (Join-Path $install.Versions 'v1.1.0') -Tag 'v1.1.0' -Files @{ 'docs/install.md' = "# Install`n"; 'docs/services.md' = "# Services`n" }
         [IO.File]::WriteAllText($currentFile, "v1.1.0`r`n")
         $context.RepoRoot = Join-Path $install.Versions 'v1.0.0'
@@ -1441,7 +1441,8 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(0)
         [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0`r`n"
-        Test-Path -LiteralPath (Join-Path $install.Versions 'v1.0.0\docs') | Should -BeFalse
+        $activeFolder = Join-Path $install.Versions ([IO.File]::ReadAllText($currentFile).Trim())
+        Test-Path -LiteralPath (Join-Path $activeFolder 'docs') | Should -BeFalse
         @(Invoke-ModuleFunction 'Test-LauncherFolder' @{ Path = (Join-Path $install.Versions 'v1.0.0'); Tag = 'v1.0.0' }) | Should -BeNullOrEmpty
         @(Invoke-ModuleFunction 'Test-LauncherFolder' @{ Path = (Join-Path $install.Versions 'v1.1.0'); Tag = 'v1.1.0' }) | Should -BeNullOrEmpty
     }
