@@ -196,47 +196,6 @@ pinned mcpo and files server, and fails unless each of these holds:
 A server upgrade that adds a read tool updates that list too. The script's last line says whether
 to re-run the job (a failed install step) or look at the change (a real difference).
 
-## Repository layout
-
-```text
-local-ai.cmd                        entry point; runs src\local-ai.ps1 with Windows PowerShell 5.1
-src\local-ai.ps1                    parses the verb and switches, then calls Invoke-LocalAI
-src\LocalAI.psm1                    the launcher: settings, install, start, stop, status, update, uninstall, shortcuts
-src\install.ps1                     installs a release; holds a copy of the module's release functions
-src\image_gate.py                   the image gate in front of ComfyUI
-config\defaults.psd1                every default setting and version pin
-config\local-chat.Modelfile         builds the local-chat alias in Ollama
-config\comfyui\                     the image workflow, its node mapping for Open WebUI, and the torch pins
-config\files-server\                package.json and lockfile of the files server
-tests\LocalAI.<Area>.Tests.ps1      Pester tests for the module and install.ps1, one file per area
-tests\LocalAI.TestSetup.ps1         the setup and helpers those tests share
-tests\Config.Tests.ps1              Pester checks on the tracked configuration
-tests\Release.Tests.ps1             Pester tests for the release scripts and the export-ignore rules
-tests\FilesServerLive.Tests.ps1     Pester tests for the live check of the files server
-tests\RunChecks.Tests.ps1           Pester test that run-checks.ps1 fails when Pester runs no test
-tests\test_image_gate.py            unittest tests for the image gate
-tests\run-checks.ps1                runs PSScriptAnalyzer and the Pester tests
-tests\requirements.txt              Python packages the image gate tests need, pinned with hashes
-tests\requirements-live.txt         the uv that only the live check uses, pinned with hashes
-ci\lint.ps1, ci\test.ps1            the CI stages lint and test: run-checks.ps1 and the image gate tests
-ci\files-server-live.ps1            the live check of the files server
-ci\release-build.ps1                the release build that the standard's release.yml runs
-PSScriptAnalyzerSettings.psd1       PSScriptAnalyzer rules
-docs\*.md                           the user's pages, shipped in the release zip, but for the two below
-docs\release-contract.md            the release contract, for contributors; not in the zip
-docs\writing.md                     the standard's writing rules for doc-check; not in the zip
-.githooks\                          the standard's hooks: no commit or push to main, no private data
-.github\standard.conf               this repository's settings for the repository standard
-.github\standard\                   the standard's tools and tests; MANIFEST lists every copy
-.github\                            Dependabot and the pull request template
-.github\workflows\                  the standard's workflows: ci, release, image and secret-scan
-.github\scripts\                    the zip build behind ci\release-build.ps1
-.editorconfig, .gitattributes       editor settings and line endings
-.shellcheckrc                       ShellCheck settings for the standard's shell scripts
-.gitignore                          keeps secrets, weights and logs out of git
-VERSION                             the launcher's version, X.Y.Z
-```
-
 ## Test data
 
 The tests use made-up values only: the Windows homes of users `User` and `Test`, addresses from

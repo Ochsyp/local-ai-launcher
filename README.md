@@ -162,7 +162,24 @@ To change a setting, put it in `%LOCALAPPDATA%\local-ai\settings.psd1`; see
 | [Commands and status](docs/reference.md) | every verb, exit codes, shortcuts, status, logs, where data lives |
 | [SECURITY.md](SECURITY.md) | what the stack trusts and protects, and how to report a vulnerability |
 | [CHANGELOG.md](CHANGELOG.md) | the changes of each release |
-| [CONTRIBUTING.md](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md) | how a change is made and checked, the repository's layout, and how a release is made |
+| [CONTRIBUTING.md](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md) | how a change is made and checked, and how a release is made |
+
+## What is in the repository
+
+```text
+local-ai.cmd       entry point; runs src\local-ai.ps1 in Windows PowerShell 5.1
+src\               the module LocalAI.psm1, its verb parser and the image gate; install.ps1
+                   installs a release and holds a copy of the module's release functions
+config\            defaults.psd1 with every setting and pin, the local-chat Modelfile,
+                   ComfyUI's workflow and torch pins, the files server's lockfile
+docs\              the pages above, shipped in the release zip; release-contract.md and
+                   writing.md are for contributors and stay out of it
+tests\             Pester tests, one file per area, the image gate's unittest, and
+                   run-checks.ps1, which runs PSScriptAnalyzer and Pester
+ci\                the CI stages lint and test, the files server's live check, the release build
+.github\           the repository standard's workflows and tools, standard.conf and Dependabot
+.githooks\         the standard's hooks: no commit or push to main, no private data
+```
 
 ## Third-party software
 

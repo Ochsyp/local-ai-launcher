@@ -72,6 +72,8 @@ All notable changes to this project are listed here. The format follows
 - SECURITY.md says that the files server's check goes by path, so a file another program moves
   or links into the folder is in reach.
 
+- The repository's layout moved from CONTRIBUTING.md to the README, one line per folder.
+
 ### Fixed
 
 - `tests\run-checks.ps1` fails when Pester runs no test: no test file found, a `-Filter` that
