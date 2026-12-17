@@ -21,7 +21,8 @@ All notable changes to this project are listed here. The format follows
 - `update` no longer makes a ComfyUI venv on the Microsoft Store Python anew. `install`, `start`,
   `status` and `update` stop on such a venv with one message that says to delete it and run
   `local-ai install`.
-- `uninstall` no longer looks for an old venv that `update` moved aside.
+- `uninstall` no longer removes a `<ComfyUI.Dir>.local-ai-old-venv` folder, which an older
+  launcher's interrupted `update` could leave. Delete it by hand if it is there.
 - The docs no longer explain how to run launcher 1.1.0 and older from PowerShell 7.
 - The tests of the files server's live check keep only what CI's live run cannot show. They check
   that it fails, with the right advice, when the server or the restart is wrong.
