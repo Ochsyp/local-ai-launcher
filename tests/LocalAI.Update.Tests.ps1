@@ -145,7 +145,7 @@ Describe 'Test-LocalAINonInteractive' {
         }
     }
 
-    It 'reads the command line of the powershell.exe it runs in, which here <Case>' -ForEach @(
+    It 'reads the command line of the powershell.exe it runs in, which here <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'has -NonInteractive'; Switches = @('-NoProfile', '-NonInteractive'); Expected = $true }
         @{ Case = 'has none'; Switches = @('-NoProfile'); Expected = $false }
     ) {
@@ -362,7 +362,7 @@ Describe 'Move-ComfyUICheckout and Restore-ComfyUICheckout with git' {
         $state = { Invoke-ModuleFunction 'Get-GitCheckoutState' @{ Dir = $work } }
     }
 
-    It 'moves a shallow clone to the tag in place, keeping untracked and ignored files, and puts it back without the remote' {
+    It 'moves a shallow clone to the tag in place, keeping untracked and ignored files, and puts it back without the remote' -Tag 'Windows' {
         $before = & $state
         $before.Head | Should -Be $oldCommit
         $before.Branch | Should -Be 'refs/heads/master'
@@ -390,7 +390,7 @@ Describe 'Move-ComfyUICheckout and Restore-ComfyUICheckout with git' {
         [IO.File]::ReadAllText((Join-Path $work 'models\x.bin')) | Should -Be 'weights'
     }
 
-    It 'keeps a full clone full when it fetches the tag, and after the way back' {
+    It 'keeps a full clone full when it fetches the tag, and after the way back' -Tag 'Windows' {
         $full = Join-Path $base 'Full'
         $null = Invoke-TestGit @('clone', '-q', '--single-branch', '--branch', 'master', $url, $full)
         $null = Invoke-TestGit @('-C', $full, 'remote', 'set-url', 'origin', $oldUrl)
@@ -403,7 +403,7 @@ Describe 'Move-ComfyUICheckout and Restore-ComfyUICheckout with git' {
         @(Invoke-TestGit @('-C', $full, 'rev-parse', '--is-shallow-repository'))[-1] | Should -Be 'false'
     }
 
-    It 'moves a clone that already holds the pinned commit without asking the remote' {
+    It 'moves a clone that already holds the pinned commit without asking the remote' -Tag 'Windows' {
         $full = Join-Path $base 'Full'
         $null = Invoke-TestGit @('clone', '-q', $url, $full)
         $null = Invoke-TestGit @('-C', $full, 'checkout', '-q', 'master')
@@ -415,7 +415,7 @@ Describe 'Move-ComfyUICheckout and Restore-ComfyUICheckout with git' {
         @(Invoke-TestGit @('-C', $full, 'rev-parse', '--is-shallow-repository'))[-1] | Should -Be 'false'
     }
 
-    It 'refuses to overwrite an ignored file at a path the tag adds, leaving the checkout as it was' {
+    It 'refuses to overwrite an ignored file at a path the tag adds, leaving the checkout as it was' -Tag 'Windows' {
         $null = New-Item -ItemType Directory -Force -Path (Join-Path $work '.git\info')
         Add-Content -LiteralPath (Join-Path $work '.git\info\exclude') -Value 'app/'
         Write-GitFile (Join-Path $work 'app\agent_host.py') 'my own'
@@ -447,13 +447,13 @@ Describe 'Remove-LocalAITree and Measure-LocalAIPath' {
         if ([IO.Directory]::Exists($link)) { [IO.Directory]::Delete($link, $false) }
     }
 
-    It 'counts the bytes below a folder without entering a junction in it, those of a file, and 0 for a missing path' {
+    It 'counts the bytes below a folder without entering a junction in it, those of a file, and 0 for a missing path' -Tag 'Windows' {
         Invoke-ModuleFunction 'Measure-LocalAIPath' @{ Path = $tree } | Should -Be 6
         Invoke-ModuleFunction 'Measure-LocalAIPath' @{ Path = $readOnly } | Should -Be 2
         Invoke-ModuleFunction 'Measure-LocalAIPath' @{ Path = (Join-Path $tree 'none') } | Should -Be 0
     }
 
-    It 'counts and deletes a tree whose paths pass 259 characters' {
+    It 'counts and deletes a tree whose paths pass 259 characters' -Tag 'Windows' {
         $deep = Join-Path $TestDrive "$leaf-long"
         $folder = '\\?\' + $deep
         foreach ($level in 1..4) { $folder += '\' + ('d{0:00}' -f $level) + ('x' * 70) }
@@ -466,7 +466,7 @@ Describe 'Remove-LocalAITree and Measure-LocalAIPath' {
         [IO.Directory]::Exists($deep) | Should -BeFalse
     }
 
-    It 'deletes a folder with read-only files, removing a junction inside as a link and keeping what it leads to' {
+    It 'deletes a folder with read-only files, removing a junction inside as a link and keeping what it leads to' -Tag 'Windows' {
         Invoke-ModuleFunction 'Remove-LocalAITree' @{ Path = $tree }
         Test-Path -LiteralPath $tree | Should -BeFalse
         [IO.File]::ReadAllText($kept) | Should -Be 'kept text'
@@ -510,7 +510,7 @@ Describe 'Open WebUI backups for update' {
         $mark = { param([string]$Name) Write-LocalAIState -Path (Join-Path $backups "$Name\local-ai-backup.json") -State @{ Kind = 'open-webui-update' } }
     }
 
-    It 'copies webui.db with its WAL and SHM, the key, uploads and vector_db after a free-space check for their bytes, and marks the folder' {
+    It 'copies webui.db with its WAL and SHM, the key, uploads and vector_db after a free-space check for their bytes, and marks the folder' -Tag 'Windows' {
         $folder = & $backup
         Split-Path $folder -Parent | Should -Be $backups
         Split-Path $folder -Leaf | Should -Match '^open-webui-\d{8}-\d{6}\z'
@@ -538,7 +538,7 @@ Describe 'Open WebUI backups for update' {
         @(Get-ChildItem -LiteralPath $backups -Force).Count | Should -Be 0
     }
 
-    It 'deletes only the backups update made beyond Keep, oldest first, and returns them' {
+    It 'deletes only the backups update made beyond Keep, oldest first, and returns them' -Tag 'Windows' {
         foreach ($name in 'open-webui-20260101-000000', 'open-webui-20260201-000000', 'open-webui-20260301-000000', 'open-webui-failed-20260210-000000') { & $mark $name }
         $null = Write-TestFile "$leaf\local-ai\backups\open-webui-20260115-000000\webui.db" 'install made it'
         $null = Write-TestFile "$leaf\local-ai\backups\notes\a.txt" 'mine'
@@ -549,7 +549,7 @@ Describe 'Open WebUI backups for update' {
         $left | Should -Be @('notes', 'open-webui-20260115-000000', 'open-webui-20260201-000000', 'open-webui-20260301-000000', 'open-webui-failed-20260210-000000')
     }
 
-    It 'never deletes the backup just made, and orders the others by the time their marker records, not by name' {
+    It 'never deletes the backup just made, and orders the others by the time their marker records, not by name' -Tag 'Windows' {
         # The newest by its marker, though its name sorts first, as after the clock was set back.
         $made = [DateTime]::UtcNow.Ticks
         Write-LocalAIState -Path (Join-Path $backups 'open-webui-20260301-000000\local-ai-backup.json') -State @{ Kind = 'open-webui-update'; CreatedTicks = $made - 3000 }
@@ -584,7 +584,7 @@ Describe 'Open WebUI backups for update' {
         @(Invoke-ModuleFunction 'Remove-OldOpenWebUIBackup' @{ BackupRoot = (Join-Path $root 'none'); Keep = 1 }).Count | Should -Be 0
     }
 
-    It 'puts the backup back as one set, moving the failed data aside whole, without the marker and the package list' {
+    It 'puts the backup back as one set, moving the failed data aside whole, without the marker and the package list' -Tag 'Windows' {
         $folder = & $backup
         [IO.File]::WriteAllText((Join-Path $folder 'open-webui-packages.txt'), "open-webui==0.12.3`n")
         # What the failed version did to the data.
@@ -902,7 +902,7 @@ Describe 'Get-ComfyUIUpdatePlan' {
         @((& $plan).Changes) | Should -Be @("install-stamp.json records commit $old -> $pin (v0.42.5)")
     }
 
-    It 'leaves ComfyUI out with a note, running no git, when <Case>' -ForEach @(
+    It 'leaves ComfyUI out with a note, running no git, when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'install has not set it up'; Kind = 'none' }
         @{ Case = 'uninstall removed its venv'; Kind = 'novenv' }
         @{ Case = 'install set it up in another folder'; Kind = 'elsewhere' }
@@ -1382,7 +1382,7 @@ Describe 'Update-OpenWebUITool' {
         $run = { Invoke-ModuleFunction 'Update-OpenWebUITool' @{ Settings = $settings; Paths = $paths; Plan = $plan; ToolDir = 'C:\uv\tools' } }
     }
 
-    It 'backs up the data, saves the old versions beside the backup, reinstalls the pin and records it with the previous version' {
+    It 'backs up the data, saves the old versions beside the backup, reinstalls the pin and records it with the previous version' -Tag 'Windows' {
         $result = & $run 6>$null
         Split-Path $result.Backup -Parent | Should -Be $paths.Backups
         Test-Path -LiteralPath (Join-Path $result.Backup 'webui.db-wal') | Should -BeTrue
@@ -1437,12 +1437,12 @@ Describe 'Update-OpenWebUITool' {
         (Read-LocalAIState -Path $paths.InstallStamp).OpenWebUI.ExcludeNewer | Should -BeExactly '2026-10-01T00:00:00Z'
     }
 
-    It 'backs up the data before it saves the package list beside it, and both before the space check and the reinstall' {
+    It 'backs up the data before it saves the package list beside it, and both before the space check and the reinstall' -Tag 'Windows' {
         $null = & $run 6>$null
         @($order) | Should -Be @("space $($paths.Backups)", 'freeze, backup holds webui.db: True', 'space C:\uv\tools', 'install open-webui==0.12.4')
     }
 
-    It 'puts the old version back and throws when uv lists another version than the pin after the reinstall' {
+    It 'puts the old version back and throws when uv lists another version than the pin after the reinstall' -Tag 'Windows' {
         $uv.WrongNew = $true
         { & $run 6>$null } | Should -Throw -ExpectedMessage ('Open WebUI 0.12.4 could not be installed: uv lists Open WebUI 0.12.3 on Python 3.11.17 afterwards, not ' +
             '0.12.4 on Python 3.12 with an entry point. Open WebUI 0.12.3 on Python 3.11.17 is installed again, and its data was not touched.')
@@ -1483,7 +1483,7 @@ Describe 'Update-OpenWebUITool' {
         $result.Done | Should -Be 'Open WebUI: install-stamp.json records 0.12.3 on Python 3.11.17, as uv lists it'
     }
 
-    It 'puts the old version back under the saved list when the reinstall fails, and throws saying so' {
+    It 'puts the old version back under the saved list when the reinstall fails, and throws saying so' -Tag 'Windows' {
         $uv.FailNew = $true
         { & $run 6>$null } | Should -Throw -ExpectedMessage ('Open WebUI 0.12.4 could not be installed: error: Failed to download torch Open WebUI 0.12.3 on Python 3.11.17 is ' +
             'installed again, and its data was not touched.')
@@ -1493,7 +1493,7 @@ Describe 'Update-OpenWebUITool' {
         $entry.ContainsKey('PreviousVersion') | Should -BeFalse
     }
 
-    It 'tries the rollback again without the list when the install under it fails' {
+    It 'tries the rollback again without the list when the install under it fails' -Tag 'Windows' {
         $uv.FailNew = $true
         $uv.FailList = $true
         { & $run 6>$null } | Should -Throw -ExpectedMessage '*Open WebUI 0.12.3 on Python 3.11.17 is installed again*'
@@ -1501,14 +1501,14 @@ Describe 'Update-OpenWebUITool' {
         $uv.Installs[2] | Should -Be "open-webui==0.12.3 on 3.11.17, list '', reinstall True"
     }
 
-    It 'names the command that reinstalls the old version when the rollback fails too' {
+    It 'names the command that reinstalls the old version when the rollback fails too' -Tag 'Windows' {
         $uv.FailNew = $true
         $uv.FailOld = $true
         { & $run 6>$null } | Should -Throw -ExpectedMessage ('*Putting back Open WebUI 0.12.3 failed too (error: No solution found), so Open WebUI may not be installed now; ' +
             'its data was not touched, and the backup is *. Reinstall it with: uv tool install --python 3.11.17 open-webui==0.12.3 -c "*open-webui-packages.txt" --reinstall')
     }
 
-    It 'warns and goes on without a list when uv cannot list the old packages' {
+    It 'warns and goes on without a list when uv cannot list the old packages' -Tag 'Windows' {
         Mock Save-UvFreeze -ModuleName LocalAI -MockWith { throw "'uv pip freeze --python x' listed no packages." }
         $output = @(& $run 3>&1 6>$null)
         @($output | Where-Object { $_ -is [hashtable] })[0].Constraints | Should -BeNullOrEmpty
@@ -1647,7 +1647,7 @@ Describe 'Update-ComfyUICheckout' {
         (Read-LocalAIState -Path $paths.InstallStamp).ComfyUI.ContainsKey('PreviousCommit') | Should -BeFalse
     }
 
-    It 'puts the checkout back, marks the venv stale and says what it may hold when the venv step fails after the move' {
+    It 'puts the checkout back, marks the venv stale and says what it may hold when the venv step fails after the move' -Tag 'Windows' {
         $comfy.Fail = 'The torch check failed.'
         $markerPath = Join-Path $dir '.venv\local-ai-install.json'
         Write-LocalAIState -Path $markerPath -State @{ CreatedVenv = $true; RequirementsSha256 = 'e' * 64; ConstraintsSha256 = 'f' * 64; Torch = '2.14.1+cu130' }
@@ -1664,7 +1664,7 @@ Describe 'Update-ComfyUICheckout' {
         $marker.ConstraintsSha256 | Should -Be ('f' * 64)
     }
 
-    It 'says how to mark the venv stale by hand when its marker cannot be rewritten' {
+    It 'says how to mark the venv stale by hand when its marker cannot be rewritten' -Tag 'Windows' {
         $comfy.Fail = 'The torch check failed.'
         $markerPath = Join-Path $dir '.venv\local-ai-install.json'
         $null = New-Item -ItemType Directory -Force -Path (Split-Path $markerPath -Parent)
@@ -1910,7 +1910,7 @@ Describe 'Update-LocalAI' {
         Mock Remove-SupersededAlias -ModuleName LocalAI -MockWith { $calls.Add('superseded') }
     }
 
-    It 'asks, stops the stack, runs the planned steps in order, checks the stack, offers the superseded aliases and stops it again' {
+    It 'asks, stops the stack, runs the planned steps in order, checks the stack, offers the superseded aliases and stops it again' -Tag 'Windows' {
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(0)
         # What ran before is read before the stop, and the programs the stop missed are looked for after it. The offer comes before the stop at the end,
@@ -1929,7 +1929,7 @@ Describe 'Update-LocalAI' {
         Should -Invoke Update-OpenWebUITool -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $ToolDir -eq 'C:\uv\tools' -and $Plan.Name -eq 'OpenWebUI' }
     }
 
-    It 'leaves the whole stack running when it ran before, as Open WebUI was started against what the check started besides' {
+    It 'leaves the whole stack running when it ran before, as Open WebUI was started against what the check started besides' -Tag 'Windows' {
         $world.Running = @('OpenWebUI')
         Write-LocalAIState -Path $paths.State -State @{ Services = @{ OpenWebUI = @{ Pid = 1 }; ComfyUI = @{ Pid = 2 } } }
         $run = Invoke-UpdateVerb -Context $context
@@ -1939,7 +1939,7 @@ Describe 'Update-LocalAI' {
         Should -Invoke Stop-StartedLocalAIService -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'keeps the new Open WebUI and its backup when the check could not start it, as when Ollama did not answer after its upgrade' {
+    It 'keeps the new Open WebUI and its backup when the check could not start it, as when Ollama did not answer after its upgrade' -Tag 'Windows' {
         $world.Launch = $false
         Mock Start-LocalAI -ModuleName LocalAI -MockWith {
             $calls.Add('start')
@@ -2038,7 +2038,7 @@ Describe 'Update-LocalAI' {
         Should -Invoke Start-LocalAI -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'changes nothing while a program the launcher did not start runs from what it would replace, and starts the stack again when it ran before' {
+    It 'changes nothing while a program the launcher did not start runs from what it would replace, and starts the stack again when it ran before' -Tag 'Windows' {
         $world.Running = @('OpenWebUI')
         $world.Busy = @([pscustomobject]@{ Id = 7950; Name = 'python'; Path = 'C:\uv\tools\open-webui\Scripts\python.exe' })
         $run = Invoke-UpdateVerb -Context $context
@@ -2049,7 +2049,7 @@ Describe 'Update-LocalAI' {
         Should -Invoke Start-LocalAI -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Context.NoBrowser }
     }
 
-    It 'checks the stack after a failed step, skips the later steps and returns 1' {
+    It 'checks the stack after a failed step, skips the later steps and returns 1' -Tag 'Windows' {
         $world.Plan.Components = @(
             (Get-TestPlanPart -Name 'ComfyUI' -Changes 'commit e087 -> v0.42.5' -Extra @{ Dir = $settings.ComfyUI.Dir; Migrate = $true })
             (Get-TestPlanPart -Name 'Files' -Changes 'mcpo Files.McpoVersion 0.0.19 -> 0.0.20')
@@ -2066,7 +2066,7 @@ Describe 'Update-LocalAI' {
         $run.Printed | Should -BeLike '*Error: Cannot move C:\ComfyUI to v0.42.5: git refused.*Update failed: Cannot move C:\ComfyUI to v0.42.5: git refused.*'
     }
 
-    It 'rolls Open WebUI back when it fails the check, starts the stack again when it ran before, and returns 1' {
+    It 'rolls Open WebUI back when it fails the check, starts the stack again when it ran before, and returns 1' -Tag 'Windows' {
         $world.Running = @('OpenWebUI')
         $world.Smoke = @{ OpenWebUI = 'Unable to connect to the remote server'; Problems = @() }
         $run = Invoke-UpdateVerb -Context $context
@@ -2081,7 +2081,7 @@ Describe 'Update-LocalAI' {
         @($calls | Where-Object { $_ -like 'prune*' }).Count | Should -Be 0
     }
 
-    It 'skips the optional services when the start failed for Open WebUI, which stops them again, and says the start stopped with an error' {
+    It 'skips the optional services when the start failed for Open WebUI, which stops them again, and says the start stopped with an error' -Tag 'Windows' {
         $world.Smoke = @{ OpenWebUI = 'Unable to connect to the remote server'; Problems = @('ComfyUI fails the check after the update: Unable to connect to the remote server') }
         Mock Start-LocalAI -ModuleName LocalAI -MockWith {
             $calls.Add('start')
@@ -2108,7 +2108,7 @@ Describe 'Update-LocalAI' {
         $run.Printed | Should -Not -BeLike '*The start stopped with the error shown above.*'
     }
 
-    It 'says so when the stack that ran before does not start again after the rollback' {
+    It 'says so when the stack that ran before does not start again after the rollback' -Tag 'Windows' {
         $world.Running = @('OpenWebUI')
         $world.Smoke = @{ OpenWebUI = 'Unable to connect to the remote server'; Problems = @() }
         $world.Starts = 0
@@ -2123,7 +2123,7 @@ Describe 'Update-LocalAI' {
         $run.Printed | Should -BeLike ("*is installed again. The stack, which ran before the update, did not start again after the rollback; see above, then run 'local-ai start'.*")
     }
 
-    It 'says so when starting the stack again after the rollback throws' {
+    It 'says so when starting the stack again after the rollback throws' -Tag 'Windows' {
         $world.Running = @('OpenWebUI')
         $world.Smoke = @{ OpenWebUI = 'Unable to connect to the remote server'; Problems = @() }
         $world.Starts = 0
@@ -2145,7 +2145,7 @@ Describe 'Update-LocalAI' {
         $run.Printed | Should -BeLike '*Update failed: Open WebUI fails the check after the update: Unable to connect to the remote server*'
     }
 
-    It 'returns 2 and warns when an optional service fails the check' {
+    It 'returns 2 and warns when an optional service fails the check' -Tag 'Windows' {
         $world.Smoke = @{ OpenWebUI = $null; Problems = @('ComfyUI fails the check after the update: ComfyUI reports cpu (type cpu), not a CUDA GPU.') }
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(2)
@@ -2153,7 +2153,7 @@ Describe 'Update-LocalAI' {
         $run.Printed | Should -BeLike '*Update finished with 1 warning(s); see above.*'
     }
 
-    It 'reinstalls the file tools, the model and the checkpoint and records each' {
+    It 'reinstalls the file tools, the model and the checkpoint and records each' -Tag 'Windows' {
         $world.Plan.Components = @(
             (Get-TestPlanPart -Name 'Files' -Changes 'files server 2.0.0 -> 2.0.1')
             (Get-TestPlanPart -Name 'Model' -Changes 'alias old -> local-chat')
@@ -2198,7 +2198,7 @@ Describe 'Update-LocalAI' {
         @($calls) | Should -Be @('awake True', 'awake False')
     }
 
-    It 'stops the stack without Ollama before updating, and afterwards, when the stack did not run before, <Case>' -ForEach @(
+    It 'stops the stack without Ollama before updating, and afterwards, when the stack did not run before, <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'keeps an Ollama that answered at once'; Started = $false; Keep = 'True' }
         @{ Case = 'quits the Ollama its own wait started'; Started = $true; Keep = 'False' }
     ) {
@@ -2228,7 +2228,7 @@ Describe 'Update-LocalAI' {
         @($calls | Where-Object { $_ -like 'stop*' }) | Should -Be @('stop KeepOllama=True app=100', 'stop KeepOllama=False app=100')
     }
 
-    It 'offers the superseded aliases before the stop at its end quits the Ollama app its first wait started, while Ollama still answers' {
+    It 'offers the superseded aliases before the stop at its end quits the Ollama app its first wait started, while Ollama still answers' -Tag 'Windows' {
         $app = @{ Pid = 100; StartTicks = 111; Path = 'C:\Ollama\ollama app.exe'; Port = 11434; StartedTicks = 110; How = 'update' }
         Mock Wait-OllamaServer -ModuleName LocalAI -MockWith { [pscustomobject]@{ Version = '0.40.12'; App = $app; Started = $true } }
         Mock Stop-LocalAI -ModuleName LocalAI -MockWith {
@@ -2239,7 +2239,7 @@ Describe 'Update-LocalAI' {
         @($calls | Where-Object { $_ -like 'stop*' -or $_ -eq 'superseded' }) | Should -Be @('stop KeepOllama=True', 'superseded', 'stop KeepOllama=False')
     }
 
-    It 'leaves the recorded Url and Alias for the stop before the update when Ollama answered without a start' {
+    It 'leaves the recorded Url and Alias for the stop before the update when Ollama answered without a start' -Tag 'Windows' {
         # The stack still runs with the alias settings.psd1 named before; the stop before the update must unload that one.
         Write-LocalAIState -Path $paths.State -State @{ Services = @{}; Ollama = @{ Url = 'http://127.0.0.1:11434'; Alias = 'old-chat'; App = $null } }
         Mock Stop-LocalAI -ModuleName LocalAI -MockWith {
@@ -2250,7 +2250,7 @@ Describe 'Update-LocalAI' {
         @($calls | Where-Object { $_ -like 'stop*' })[0] | Should -Be 'stop KeepOllama=True alias=old-chat'
     }
 
-    It 'quits the Ollama app its first wait started when it ends early <Case>, as Ollama did not run before' -ForEach @(
+    It 'quits the Ollama app its first wait started when it ends early <Case>, as Ollama did not run before' -Tag 'Windows' -ForEach @(
         @{ Case = 'with everything at its pin'; Setup = 'pin'; Code = 0 }
         @{ Case = 'on a declined plan'; Setup = 'declined'; Code = 2 }
         @{ Case = 'on a part it cannot update'; Setup = 'blocked'; Code = 1 }
@@ -2341,7 +2341,7 @@ Describe 'Update-LocalAI' {
         @($calls)[-1] | Should -Be 'awake False'
     }
 
-    It 'stops the stack and the Ollama app its first wait started after a rollback, when the stack did not run before' {
+    It 'stops the stack and the Ollama app its first wait started after a rollback, when the stack did not run before' -Tag 'Windows' {
         $app = @{ Pid = 100; StartTicks = 111; Path = 'C:\Ollama\ollama app.exe'; Port = 11434; StartedTicks = 110; How = 'update' }
         Mock Wait-OllamaServer -ModuleName LocalAI -MockWith { [pscustomobject]@{ Version = '0.40.12'; App = $app; Started = $true } }
         Mock Stop-LocalAI -ModuleName LocalAI -MockWith {
@@ -2482,7 +2482,7 @@ Describe 'Get-LocalAIFallbackSetting' {
         $problems | Should -Contain "Setting 'Ports.OpenWebUI' = 'x' must be a whole number."
     }
 
-    It 'keeps the defaults, names the file and says it did not load when settings.psd1 does not parse' {
+    It 'keeps the defaults, names the file and says it did not load when settings.psd1 does not parse' -Tag 'Windows' {
         $user = Write-TestFile 'fallback-broken\settings.psd1' '@{ Ports = @{ OpenWebUI = 18080 '
         $problems = New-Object System.Collections.Generic.List[string]
         $loaded = $true
@@ -2520,13 +2520,13 @@ Describe 'Get-LocalAIRemovalProblem' {
         $problem = { param([string]$Path, [hashtable]$Keep = @{}) Invoke-ModuleFunction 'Get-LocalAIRemovalProblem' @{ Path = $Path; RepoRoot = $repoRoot; Keep = $Keep } }
     }
 
-    It 'allows an ordinary folder' {
+    It 'allows an ordinary folder' -Tag 'Windows' {
         $folder = Join-Path $TestDrive 'removal\owui'
         $null = New-Item -ItemType Directory -Force -Path $folder
         & $problem $folder | Should -BeNullOrEmpty
     }
 
-    It 'refuses <Name>' -ForEach @(
+    It 'refuses <Name>' -Tag 'Windows' -ForEach @(
         @{ Name = 'a drive root'; Path = 'C:\'; Expected = 'it is a drive root' }
         @{ Name = 'a relative path'; Path = 'owui'; Expected = 'it is not a full path on a drive letter' }
         @{ Name = 'a share'; Path = '\\server\share\owui'; Expected = 'it is not a full path on a drive letter' }
@@ -2534,7 +2534,7 @@ Describe 'Get-LocalAIRemovalProblem' {
         & $problem $Path | Should -BeExactly $Expected
     }
 
-    It 'refuses %<Variable>% and a folder that holds it' -ForEach @(
+    It 'refuses %<Variable>% and a folder that holds it' -Tag 'Windows' -ForEach @(
         @{ Variable = 'USERPROFILE' }
         @{ Variable = 'LOCALAPPDATA' }
         @{ Variable = 'APPDATA' }
@@ -2545,26 +2545,26 @@ Describe 'Get-LocalAIRemovalProblem' {
         & $problem (Split-Path $value -Parent) | Should -BeLike '*it is or holds *'
     }
 
-    It "refuses the shell's own folders, also when a variable points elsewhere" {
+    It "refuses the shell's own folders, also when a variable points elsewhere" -Tag 'Windows' {
         & $problem ([Environment]::GetFolderPath('LocalApplicationData')) | Should -BeLike '*it is or holds *'
         & $problem ([Environment]::GetFolderPath('Windows')) | Should -BeLike '*it is or holds *'
         & $problem (Join-Path $env:USERPROFILE 'Downloads') | Should -BeLike '*it is or holds %USERPROFILE%\Downloads*'
     }
 
-    It 'refuses the repository, a folder that holds it and a folder in it' {
+    It 'refuses the repository, a folder that holds it and a folder in it' -Tag 'Windows' {
         & $problem $repoRoot | Should -BeLike '*it is or holds the launcher repository*'
         & $problem (Split-Path $repoRoot -Parent) | Should -BeLike '*it is or holds the launcher repository*'
         & $problem (Join-Path $repoRoot 'config') | Should -BeLike '*it lies in the launcher repository*'
     }
 
-    It 'refuses a folder that holds one uninstall keeps, compared without case' {
+    It 'refuses a folder that holds one uninstall keeps, compared without case' -Tag 'Windows' {
         $folder = Join-Path $TestDrive 'removal-keep\data'
         $null = New-Item -ItemType Directory -Force -Path (Join-Path $folder 'files')
         & $problem $folder @{ 'Files.Root' = (Join-Path $folder 'FILES') } | Should -BeLike '*it is or holds Files.Root, *'
         & $problem (Join-Path $folder 'files') @{ 'Files.Root' = $folder } | Should -BeNullOrEmpty
     }
 
-    It 'refuses a folder with a junction on its path, or that is one' {
+    It 'refuses a folder with a junction on its path, or that is one' -Tag 'Windows' {
         $base = Join-Path $TestDrive 'removal-link'
         $null = New-Item -ItemType Directory -Force -Path (Join-Path $base 'Real\data')
         $junction = Join-Path $base 'Via'
@@ -2583,7 +2583,7 @@ Describe 'Remove-LocalAIFolder' {
         [IO.File]::WriteAllText((Join-Path $folder 'sub\webui.db'), 'db')
     }
 
-    It 'deletes the folder, removing a junction inside as a link so what it leads to stays' {
+    It 'deletes the folder, removing a junction inside as a link so what it leads to stays' -Tag 'Windows' {
         $outside = Join-Path $base 'outside'
         $null = New-Item -ItemType Directory -Force -Path $outside
         [IO.File]::WriteAllText((Join-Path $outside 'keep.txt'), 'mine')
@@ -2594,7 +2594,7 @@ Describe 'Remove-LocalAIFolder' {
         [IO.File]::ReadAllText((Join-Path $outside 'keep.txt')) | Should -Be 'mine'
     }
 
-    It 'leaves the folder whole while a program holds a file in it open' {
+    It 'leaves the folder whole while a program holds a file in it open' -Tag 'Windows' {
         $stream = [IO.File]::Open((Join-Path $folder 'sub\webui.db'), 'Open', 'ReadWrite', 'ReadWrite')
         try {
             { Invoke-ModuleFunction 'Remove-LocalAIFolder' @{ Path = $folder } } |
@@ -2766,7 +2766,7 @@ Describe 'Uninstall-LocalAI' {
         }
     }
 
-    It 'asks once, stops the stack and removes what install set up, keeping the data, Ollama, uv, Git and the base model' {
+    It 'asks once, stops the stack and removes what install set up, keeping the data, Ollama, uv, Git and the base model' -Tag 'Windows' {
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
         $world.Answers.Enqueue($true)
         $world.Running = @('OpenWebUI')
@@ -2837,7 +2837,7 @@ Describe 'Uninstall-LocalAI' {
         Test-Path -LiteralPath (Join-Path $toolDir 'open-webui') | Should -BeTrue
     }
 
-    It 'keeps a venv that install found in place, and says nothing of one without a marker' {
+    It 'keeps a venv that install found in place, and says nothing of one without a marker' -Tag 'Windows' {
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $false -CreatedVenv $false -NodeByLauncher $false
         $world.Answers.Enqueue($true)
         $venv = Join-Path $settings.ComfyUI.Dir '.venv'
@@ -2852,7 +2852,7 @@ Describe 'Uninstall-LocalAI' {
         Test-Path -LiteralPath $venv | Should -BeTrue
     }
 
-    It 'removes the folders an interrupted install left beside and in ComfyUI.Dir' {
+    It 'removes the folders an interrupted install left beside and in ComfyUI.Dir' -Tag 'Windows' {
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $false -CreatedVenv $null -NodeByLauncher $false
         $clone = $settings.ComfyUI.Dir + '.local-ai-clone'
         $download = Join-Path $settings.ComfyUI.Dir 'models\.local-ai-download'
@@ -2878,7 +2878,7 @@ Describe 'Uninstall-LocalAI' {
         (Read-LocalAIState -Path $paths.InstallStamp).ContainsKey('Model') | Should -BeTrue
     }
 
-    It 'goes on past a tool that still runs, keeping its stamp entry and returning 1 with what stayed' {
+    It 'goes on past a tool that still runs, keeping its stamp entry and returning 1 with what stayed' -Tag 'Windows' {
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $false -CreatedVenv $true -NodeByLauncher $false
         $world.Answers.Enqueue($true)
         $world.Busy[(Join-Path $toolDir 'open-webui')] = 4242
@@ -2903,7 +2903,7 @@ Describe 'Uninstall-LocalAI' {
         (Read-LocalAIState -Path $paths.InstallStamp).ContainsKey('Model') | Should -BeFalse
     }
 
-    It 'finds a recorded tool without a recorded folder where uv puts tools, and leaves one install-stamp.json does not record, naming its command' {
+    It 'finds a recorded tool without a recorded folder where uv puts tools, and leaves one install-stamp.json does not record, naming its command' -Tag 'Windows' {
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir (Join-Path $root 'uv\elsewhere') -Cloned $false -CreatedVenv $true -NodeByLauncher $false
         $stamp = Read-LocalAIState -Path $paths.InstallStamp
         $stamp.Remove('Files')
@@ -2930,7 +2930,7 @@ Describe 'Uninstall-LocalAI' {
         Test-Path -LiteralPath (Join-Path $toolDir 'open-webui') | Should -BeTrue
     }
 
-    It 'keeps only Dir and Cloned of the ComfyUI entry once it removed the venv, so status and update see no install' {
+    It 'keeps only Dir and Cloned of the ComfyUI entry once it removed the venv, so status and update see no install' -Tag 'Windows' {
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
         $world.Answers.Enqueue($true)
         $null = Invoke-UninstallVerb -Context $context
@@ -2940,7 +2940,7 @@ Describe 'Uninstall-LocalAI' {
         $entry.Cloned | Should -BeTrue
     }
 
-    It 'keeps the ComfyUI entry whole when the venv could not be removed' {
+    It 'keeps the ComfyUI entry whole when the venv could not be removed' -Tag 'Windows' {
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
         $world.Answers.Enqueue($true)
         $world.Busy[(Join-Path $settings.ComfyUI.Dir '.venv')] = 99
@@ -2949,7 +2949,7 @@ Describe 'Uninstall-LocalAI' {
         (Read-LocalAIState -Path $paths.InstallStamp).ComfyUI.Python | Should -Be (Join-Path $settings.ComfyUI.Dir '.venv\Scripts\python.exe')
     }
 
-    It 'leaves the uv tools alone, naming their commands, when install-stamp.json is not JSON' {
+    It 'leaves the uv tools alone, naming their commands, when install-stamp.json is not JSON' -Tag 'Windows' {
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir (Join-Path $root 'uv\elsewhere') -Cloned $false -CreatedVenv $true -NodeByLauncher $false
         [IO.File]::WriteAllText($paths.InstallStamp, '{ not json')
         $world.Answers.Enqueue($true)
@@ -2973,7 +2973,7 @@ Describe 'Uninstall-LocalAI' {
         @($plan.Items | Where-Object { $_.Kind -ne 'Alias' }).Count | Should -Be 0
     }
 
-    It 'works when the settings do not load, going by the values settings.psd1 sets and install-stamp.json' {
+    It 'works when the settings do not load, going by the values settings.psd1 sets and install-stamp.json' -Tag 'Windows' {
         $folder = Join-Path $root 'Menu of the user'
         $settings.Shortcuts.Folder = $folder
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $false -CreatedVenv $true -NodeByLauncher $false
@@ -3011,7 +3011,7 @@ Describe 'Uninstall-LocalAI' {
         Test-Path -LiteralPath (Join-Path $settings.ComfyUI.Dir 'models\checkpoints\model.safetensors') | Should -BeTrue
     }
 
-    It 'reads what runs before it asks, and looks for programs the stop missed only after the stop' {
+    It 'reads what runs before it asks, and looks for programs the stop missed only after the stop' -Tag 'Windows' {
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $false -CreatedVenv $true -NodeByLauncher $false
         Mock Get-LocalAIRunningService -ModuleName LocalAI -MockWith {
             $calls.Add('running')
@@ -3114,7 +3114,7 @@ Describe 'Uninstall-LocalAI' {
             @($calls | Where-Object { $_ -like 'quit*' }) | Should -Be @('quit 300 http://127.0.0.1:11434 local-chat')
         }
 
-        It 'returns 1 naming the app when it cannot be quit, keeping its record and the launcher folder' {
+        It 'returns 1 naming the app when it cannot be quit, keeping its record and the launcher folder' -Tag 'Windows' {
             $context.RemoveData = $true
             $world.Quit = @{ Result = 'failed'; Reason = 'The Ollama app local-ai started (PID 100), or its server on port 11434, still runs; see above.' }
             $world.Answers.Enqueue($true)
@@ -3134,7 +3134,7 @@ Describe 'Uninstall-LocalAI' {
             $run.Printed | Should -Not -BeLike '*no longer tracks*'
         }
 
-        It 'says local-ai no longer tracks an app it kept once -RemoveData deleted state.json with the launcher folder' {
+        It 'says local-ai no longer tracks an app it kept once -RemoveData deleted state.json with the launcher folder' -Tag 'Windows' {
             $context.RemoveData = $true
             $world.Quit = @{ Result = 'kept'; Reason = 'The Ollama app local-ai started (PID 100) has a window open, so it keeps running.' }
             $world.Answers.Enqueue($true)
@@ -3152,7 +3152,7 @@ Describe 'Uninstall-LocalAI' {
             $context.RemoveData = $true
         }
 
-        It 'asks again, listing each folder with its size, then deletes the data, the checkout install cloned and the launcher folder' {
+        It 'asks again, listing each folder with its size, then deletes the data, the checkout install cloned and the launcher folder' -Tag 'Windows' {
             Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
             $world.Answers.Enqueue($true)
             $world.Answers.Enqueue($true)
@@ -3171,7 +3171,7 @@ Describe 'Uninstall-LocalAI' {
             Should -Invoke Confirm-LocalAIAction -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { -not $Word -and $Question -eq 'Uninstall these now?' }
         }
 
-        It 'refuses a data folder other than the one install-stamp.json records, naming both' {
+        It 'refuses a data folder other than the one install-stamp.json records, naming both' -Tag 'Windows' {
             Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
             $stamp = Read-LocalAIState -Path $paths.InstallStamp
             $stamp.OpenWebUI.DataDir = Join-Path $root 'owui-of-the-launcher'
@@ -3206,7 +3206,7 @@ Describe 'Uninstall-LocalAI' {
                 $context.SettingsError = "Cannot read settings file '$($paths.Settings)': it does not parse."
             }
 
-            It 'deletes the data folder install-stamp.json records, not the one the defaults name, and keeps Files.Root the stamp records' {
+            It 'deletes the data folder install-stamp.json records, not the one the defaults name, and keeps Files.Root the stamp records' -Tag 'Windows' {
                 Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
                 $stamp = Read-LocalAIState -Path $paths.InstallStamp
                 $stamp.OpenWebUI.DataDir = $settings.OpenWebUI.DataDir
@@ -3236,7 +3236,7 @@ Describe 'Uninstall-LocalAI' {
             }
         }
 
-        It 'keeps a ComfyUI checkout install did not clone, naming it' {
+        It 'keeps a ComfyUI checkout install did not clone, naming it' -Tag 'Windows' {
             Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $false -CreatedVenv $true -NodeByLauncher $false
             $world.Answers.Enqueue($true)
             $world.Answers.Enqueue($true)
@@ -3247,7 +3247,7 @@ Describe 'Uninstall-LocalAI' {
             Test-Path -LiteralPath $settings.OpenWebUI.DataDir | Should -BeFalse
         }
 
-        It 'keeps a checkout the stamp calls cloned when its clone mark is gone, as one put there by hand' {
+        It 'keeps a checkout the stamp calls cloned when its clone mark is gone, as one put there by hand' -Tag 'Windows' {
             Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
             Remove-Item -LiteralPath (Join-Path $settings.ComfyUI.Dir '.git\local-ai-clone.json')
             $world.Answers.Enqueue($true)
@@ -3257,7 +3257,7 @@ Describe 'Uninstall-LocalAI' {
             Test-Path -LiteralPath (Join-Path $settings.ComfyUI.Dir 'main.py') | Should -BeTrue
         }
 
-        It 'keeps the data when the second answer is No' {
+        It 'keeps the data when the second answer is No' -Tag 'Windows' {
             Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
             $world.Answers.Enqueue($true)
             $world.Answers.Enqueue($false)
@@ -3268,7 +3268,7 @@ Describe 'Uninstall-LocalAI' {
             Test-Path -LiteralPath (Join-Path $toolDir 'open-webui') | Should -BeFalse
         }
 
-        It 'refuses a data folder that holds Files.Root, deleting the rest and returning 1' {
+        It 'refuses a data folder that holds Files.Root, deleting the rest and returning 1' -Tag 'Windows' {
             $settings.Files.Root = Join-Path $settings.OpenWebUI.DataDir 'files'
             Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
             $world.Answers.Enqueue($true)
@@ -3282,7 +3282,7 @@ Describe 'Uninstall-LocalAI' {
             Test-Path -LiteralPath $paths.Root | Should -BeFalse
         }
 
-        It 'goes on past a data folder it cannot delete, keeps the launcher folder and returns 1 naming it' {
+        It 'goes on past a data folder it cannot delete, keeps the launcher folder and returns 1 naming it' -Tag 'Windows' {
             Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
             $world.Answers.Enqueue($true)
             $world.Answers.Enqueue($true)
@@ -3297,7 +3297,7 @@ Describe 'Uninstall-LocalAI' {
             Test-Path -LiteralPath $paths.InstallStamp | Should -BeTrue
         }
 
-        It 'keeps a cloned checkout and the alias when install-stamp.json is not JSON, naming the checkout' {
+        It 'keeps a cloned checkout and the alias when install-stamp.json is not JSON, naming the checkout' -Tag 'Windows' {
             Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
             [IO.File]::WriteAllText($paths.InstallStamp, '{ not json')
             $world.Answers.Enqueue($true)
@@ -3311,7 +3311,7 @@ Describe 'Uninstall-LocalAI' {
             Test-Path -LiteralPath $settings.OpenWebUI.DataDir | Should -BeFalse
         }
 
-        It 'keeps the launcher folder, which the next run needs, when a part could not be removed' {
+        It 'keeps the launcher folder, which the next run needs, when a part could not be removed' -Tag 'Windows' {
             Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $true -CreatedVenv $true -NodeByLauncher $false
             $world.Answers.Enqueue($true)
             $world.Answers.Enqueue($true)
@@ -3323,7 +3323,7 @@ Describe 'Uninstall-LocalAI' {
             (Read-LocalAIState -Path $paths.InstallStamp).ContainsKey('Files') | Should -BeTrue
         }
 
-        It 'deletes the data without a first question when nothing else is left' {
+        It 'deletes the data without a first question when nothing else is left' -Tag 'Windows' {
             $null = New-Item -ItemType Directory -Force -Path $settings.OpenWebUI.DataDir
             [IO.File]::WriteAllText((Join-Path $settings.OpenWebUI.DataDir 'webui.db'), 'database')
             $world.Answers.Enqueue($true)
@@ -3350,7 +3350,7 @@ Describe 'Uninstall-LocalAI' {
             }
         }
 
-        It 'lists the launcher and its Path entry, removes that entry and starts the hidden removal of exactly its install folder, which it never runs itself' {
+        It 'lists the launcher and its Path entry, removes that entry and starts the hidden removal of exactly its install folder, which it never runs itself' -Tag 'Windows' {
             $world.Answers.Enqueue($true)
             $run = Invoke-UninstallVerb -Context $context
             $run.Code | Should -Be @(0)

@@ -24,7 +24,7 @@ Describe 'New-McpoConfig' {
         $script = 'C:\Users\User\AppData\Local\local-ai\files-server\node_modules\@modelcontextprotocol\server-filesystem\dist\index.js'
     }
 
-    It 'writes one stdio server files that runs node on the server script with --read-only and Files.Root, hiding Files.DisabledTools as well' {
+    It 'writes one stdio server files that runs node on the server script with --read-only and Files.Root, hiding Files.DisabledTools as well' -Tag 'Windows' {
         New-McpoConfig -Settings $settings -Path $path -NodePath $node -ServerScript $script
         $config = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path))
         @($config.PSObject.Properties.Name) | Should -Be @('mcpServers')
@@ -51,7 +51,7 @@ Describe 'New-McpoConfig' {
         [IO.File]::ReadAllText($path) | Should -Match '"disabledTools":\s*\[\s*"write_file"\s*\]'
     }
 
-    It 'writes ASCII without BOM, with a non-ASCII root as \u escapes, since mcpo reads the file with the ANSI code page' {
+    It 'writes ASCII without BOM, with a non-ASCII root as \u escapes, since mcpo reads the file with the ANSI code page' -Tag 'Windows' {
         $root = 'D:\Data-' + [char]0xFC + [char]0x4E2D
         $settings.Files.Root = $root
         New-McpoConfig -Settings $settings -Path $path -NodePath $node -ServerScript $script
@@ -62,7 +62,7 @@ Describe 'New-McpoConfig' {
         @((ConvertFrom-Json -InputObject ([Text.Encoding]::ASCII.GetString($bytes))).mcpServers.files.args)[-1] | Should -BeExactly $root
     }
 
-    It 'hands the server a root typed in another case spelled as on disk, as Test-FilesRoot checked it' {
+    It 'hands the server a root typed in another case spelled as on disk, as Test-FilesRoot checked it' -Tag 'Windows' {
         $onDisk = Join-Path $folder 'AI-Files'
         $null = New-Item -ItemType Directory -Force -Path $onDisk
         $settings.Files.Root = $onDisk.ToUpperInvariant()
@@ -72,7 +72,7 @@ Describe 'New-McpoConfig' {
         @((ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path))).mcpServers.files.args)[-1] | Should -BeExactly $expected
     }
 
-    It 'hands the server a root typed with an 8.3 short name by its long name' {
+    It 'hands the server a root typed with an 8.3 short name by its long name' -Tag 'Windows' {
         $long = Join-Path $env:ProgramFiles 'Common Files'
         $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:ProgramFiles).ShortPath
         if ($short -eq $env:ProgramFiles -or -not (Test-Path -LiteralPath $long -PathType Container)) {
@@ -84,7 +84,7 @@ Describe 'New-McpoConfig' {
         @((ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path))).mcpServers.files.args)[-1] | Should -BeExactly $long
     }
 
-    It 'replaces a config an earlier start wrote, leaving no .tmp' {
+    It 'replaces a config an earlier start wrote, leaving no .tmp' -Tag 'Windows' {
         New-McpoConfig -Settings $settings -Path $path -NodePath $node -ServerScript $script
         $settings.Files.Root = 'E:\Other'
         New-McpoConfig -Settings $settings -Path $path -NodePath $node -ServerScript $script
@@ -272,13 +272,13 @@ Describe 'Get-FilesStartProblem' {
         Mock Invoke-RestMethod -ModuleName LocalAI -ParameterFilter { $Uri -eq "$url/api/show" } -MockWith { [pscustomobject]@{ capabilities = $ollama.Capabilities } }
     }
 
-    It 'finds no problem, and warns about nothing, when install set up what the settings name' {
+    It 'finds no problem, and warns about nothing, when install set up what the settings name' -Tag 'Windows' {
         Get-FilesStartProblem -Settings $settings -Paths $paths -Stamp $stamp -OllamaUrl $url -RepoRoot $repoRoot -WarningVariable warnings 3>$null | Should -BeNullOrEmpty
         $warnings.Count | Should -Be 0
         Should -Invoke Invoke-RestMethod -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' -and $Body -eq '{"model":"local-chat"}' }
     }
 
-    It 'names the problem when <Case>' -ForEach @(
+    It 'names the problem when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'the stamp records no file tools'; Change = 'no stamp'; Expected = "install-stamp.json does not record them. Run 'local-ai install' to set them up." }
         @{ Case = 'mcpo.exe is gone'; Change = 'no mcpo'; Expected = "install-stamp.json names no mcpo.exe that exists ('*mcpo.exe'). Run 'local-ai install'*" }
         @{ Case = 'the stamp names no node.exe'; Change = 'no node'; Expected = "install-stamp.json names no node.exe that exists (''). Run 'local-ai install'*" }
@@ -306,14 +306,14 @@ Describe 'Get-FilesStartProblem' {
         Get-FilesStartProblem -Settings $settings -Paths $paths -Stamp $stamp -OllamaUrl $url -RepoRoot $repoRoot | Should -BeLike $Expected
     }
 
-    It 'warns, finding no problem, when the tracked lockfile is not the one install ran npm ci with' {
+    It 'warns, finding no problem, when the tracked lockfile is not the one install ran npm ci with' -Tag 'Windows' {
         $stamp.Files.LockSha256 = 'f' * 64
         Get-FilesStartProblem -Settings $settings -Paths $paths -Stamp $stamp -OllamaUrl $url -RepoRoot $repoRoot -WarningVariable warnings 3>$null | Should -BeNullOrEmpty
         $warnings.Count | Should -Be 1
         "$($warnings[0])" | Should -BeLike "*package-lock.json is not the lockfile install ran npm ci with*'local-ai install', which runs npm ci again."
     }
 
-    It 'warns once, finding no problem, when install set mcpo up for other <Names>' -ForEach @(
+    It 'warns once, finding no problem, when install set mcpo up for other <Names>' -Tag 'Windows' -ForEach @(
         @{ Names = 'Files.McpoWith'; Change = @{ With = @('mcp==1.30.0') } }
         @{ Names = 'Files.McpoExcludeNewer'; Change = @{ ExcludeNewer = '2026-09-08T00:00:00Z' } }
         @{ Names = 'Files.Python'; Change = @{ Python = '3.11' } }
@@ -326,7 +326,7 @@ Describe 'Get-FilesStartProblem' {
             "choose. Run 'local-ai install', which reinstalls mcpo at its pins.")
     }
 
-    It 'leaves a McpoVersion drift to the service pin warning' {
+    It 'leaves a McpoVersion drift to the service pin warning' -Tag 'Windows' {
         $stamp.Files.McpoVersion = '0.0.19'
         Get-FilesStartProblem -Settings $settings -Paths $paths -Stamp $stamp -OllamaUrl $url -RepoRoot $repoRoot -WarningVariable warnings 3>$null | Should -BeNullOrEmpty
         $warnings.Count | Should -Be 0
@@ -754,7 +754,7 @@ Describe 'Get-LocalAIService' {
             $comfy = $all[0]
         }
 
-        It 'lists an optional ComfyUI first, then the required Open WebUI with images on' {
+        It 'lists an optional ComfyUI first, then the required Open WebUI with images on' -Tag 'Windows' {
             $all.Count | Should -Be 2
             $all[0].Name | Should -Be 'ComfyUI'
             $all[0].Required | Should -BeFalse
@@ -765,7 +765,7 @@ Describe 'Get-LocalAIService' {
             $all[1].Environment['COMFYUI_WORKFLOW'] | Should -BeExactly $workflow.Workflow
         }
 
-        It 'runs main.py with the stamped venv python, ComfyUI.Args and then the loopback bind, in Dir and with logs under Root' {
+        It 'runs main.py with the stamped venv python, ComfyUI.Args and then the loopback bind, in Dir and with logs under Root' -Tag 'Windows' {
             $comfy.FilePath | Should -Be 'C:\Users\User\ComfyUI\.venv\Scripts\python.exe'
             $comfy.ArgumentList | Should -Be @('main.py', '--disable-all-custom-nodes', '--offline', '--disable-smart-memory', '--fp8_e4m3fn-unet',
                 '--fp8_e4m3fn-text-enc', '--listen', '127.0.0.1', '--port', '18188')
@@ -779,20 +779,20 @@ Describe 'Get-LocalAIService' {
             $comfy.Environment.Count | Should -Be 0
         }
 
-        It 'lets ComfyUI inherit only what Windows and Python need, its GPU choice and order, the allocator settings and CUDA_PATH' {
+        It 'lets ComfyUI inherit only what Windows and Python need, its GPU choice and order, the allocator settings and CUDA_PATH' -Tag 'Windows' {
             @($comfy.InheritEnvironment) | Should -Be (@($windowsNames) + @('CUDA_VISIBLE_DEVICES', 'CUDA_DEVICE_ORDER', 'PYTORCH_CUDA_ALLOC_CONF', 'PYTORCH_ALLOC_CONF',
                     'CUDA_PATH'))
             Assert-NoSecretName $comfy.InheritEnvironment
         }
 
-        It 'adds ComfyUI.InheritEnvironment to ComfyUI only, each name once whatever its case' {
+        It 'adds ComfyUI.InheritEnvironment to ComfyUI only, each name once whatever its case' -Tag 'Windows' {
             $settings.ComfyUI.InheritEnvironment = @('CUDA_CACHE_PATH', 'cuda_visible_devices')
             $listed = @(Get-LocalAIService -Settings $settings -Paths $paths -OllamaUrl $url -OpenWebUI $installed -ComfyUI $stamped -ImageWorkflow $workflow)
             @($listed[0].InheritEnvironment) | Should -Be (@($comfy.InheritEnvironment) + @('CUDA_CACHE_PATH'))
             @($listed[1].InheritEnvironment) | Should -Not -Contain 'CUDA_CACHE_PATH'
         }
 
-        It 'judges drift by the stamped commit against ComfyUI.Commit' {
+        It 'judges drift by the stamped commit against ComfyUI.Commit' -Tag 'Windows' {
             $comfy.Pin.Setting | Should -Be 'ComfyUI.Commit'
             $comfy.Pin.Version | Should -Be '483dae4326356b81de05d27aca3f433dd323cc25'
             $comfy.Pin.Stamped | Should -Be 'abcdef0123456789abcdef0123456789abcdef01'
@@ -800,20 +800,20 @@ Describe 'Get-LocalAIService' {
             $all[1].Pin.Running | Should -BeTrue
         }
 
-        It 'repairs with a reinstall of the versions the venv holds, then a fresh torch check' {
+        It 'repairs with a reinstall of the versions the venv holds, then a fresh torch check' -Tag 'Windows' {
             $py = 'C:\Users\User\ComfyUI\.venv\Scripts\python.exe'
             $comfy.Repair | Should -BeExactly ("uv pip freeze --python `"$py`" | uv pip install --python `"$py`" --torch-backend cu130 --reinstall -r -, " +
                 "then delete `"C:\Users\User\ComfyUI\.venv\local-ai-install.json`" and run 'local-ai install'")
         }
 
-        It 'identifies ComfyUI by GET /system_stats' {
+        It 'identifies ComfyUI by GET /system_stats' -Tag 'Windows' {
             Mock Invoke-RestMethod -ModuleName LocalAI -ParameterFilter { $Uri -eq 'http://127.0.0.1:18188/system_stats' } -MockWith {
                 ConvertFrom-Json -InputObject '{"system": {"comfyui_version": "0.42.5"}, "devices": []}'
             }
             & $comfy.Identity $comfy | Should -Be '0.42.5'
         }
 
-        It 'drops <Dropped> from ComfyUI.Args with a warning and keeps the rest' -ForEach @(
+        It 'drops <Dropped> from ComfyUI.Args with a warning and keeps the rest' -Tag 'Windows' -ForEach @(
             @{ Given = @('--listen', '0.0.0.0', '--offline'); Dropped = '--listen 0.0.0.0'; Kept = @('--offline'); Reason = '--listen 127.0.0.1' }
             @{ Given = @('--offline', '--listen'); Dropped = '--listen'; Kept = @('--offline'); Reason = '--listen 127.0.0.1' }
             @{ Given = @('--listen=0.0.0.0'); Dropped = '--listen=0.0.0.0'; Kept = @(); Reason = '--listen 127.0.0.1' }
@@ -837,7 +837,7 @@ Describe 'Get-LocalAIService' {
             "$($warnings[0])" | Should -BeLike "ComfyUI.Args '$Dropped' is ignored: *$Reason*"
         }
 
-        It 'keeps flags that only share a beginning with a reserved one, such as <Kept>' -ForEach @(
+        It 'keeps flags that only share a beginning with a reserved one, such as <Kept>' -Tag 'Windows' -ForEach @(
             @{ Kept = '--list-feature-flags' }
             @{ Kept = '--preview-method' }
             @{ Kept = '--lowvram' }
@@ -848,7 +848,7 @@ Describe 'Get-LocalAIService' {
             $warnings.Count | Should -Be 0
         }
 
-        It 'adds no ComfyUI and turns images off for Open WebUI when <Case>' -ForEach @(
+        It 'adds no ComfyUI and turns images off for Open WebUI when <Case>' -Tag 'Windows' -ForEach @(
             @{ Case = 'Images.Enabled is off'; Enabled = $false; Stamp = $true; Loaded = $true }
             @{ Case = 'the stamp names none'; Enabled = $true; Stamp = $false; Loaded = $true }
             @{ Case = 'no workflow is given'; Enabled = $true; Stamp = $true; Loaded = $false }
@@ -872,7 +872,7 @@ Describe 'Get-LocalAIService' {
                 $script = Join-Path (Split-Path (Get-Module LocalAI).Path -Parent) 'image_gate.py'
             }
 
-            It 'lists ComfyUI, then an optional gate waited for first, then Open WebUI with images through the gate' {
+            It 'lists ComfyUI, then an optional gate waited for first, then Open WebUI with images through the gate' -Tag 'Windows' {
                 @($all | ForEach-Object { $_.Name }) | Should -Be @('ComfyUI', 'ImageGate', 'OpenWebUI')
                 $gate.Required | Should -BeFalse
                 $gate.WaitFirst | Should -BeTrue
@@ -880,7 +880,7 @@ Describe 'Get-LocalAIService' {
                 $all[2].Environment['ENABLE_IMAGE_GENERATION'] | Should -BeExactly 'True'
             }
 
-            It 'runs image_gate.py isolated with the stamped ComfyUI python, in an empty launcher folder, with logs under Root' {
+            It 'runs image_gate.py isolated with the stamped ComfyUI python, in an empty launcher folder, with logs under Root' -Tag 'Windows' {
                 Test-Path -LiteralPath $script -PathType Leaf | Should -BeTrue
                 $gate.FilePath | Should -Be 'C:\Users\User\ComfyUI\.venv\Scripts\python.exe'
                 $gate.ArgumentList | Should -Be @('-I', '-B', $script, '--port', '18190', '--upstream', 'http://127.0.0.1:18188', '--ollama', $url,
@@ -894,7 +894,7 @@ Describe 'Get-LocalAIService' {
                 $gate.ErrLog | Should -Be (Join-Path $paths.Logs 'imagegate.err.log')
             }
 
-            It 'lets the gate inherit only what Windows and Python need, also when ComfyUI.InheritEnvironment names more' {
+            It 'lets the gate inherit only what Windows and Python need, also when ComfyUI.InheritEnvironment names more' -Tag 'Windows' {
                 @($gate.InheritEnvironment) | Should -Be $windowsNames
                 Assert-NoSecretName $gate.InheritEnvironment
                 $settings.ComfyUI.InheritEnvironment = @('CUDA_CACHE_PATH')
@@ -902,14 +902,14 @@ Describe 'Get-LocalAIService' {
                 @($listed[1].InheritEnvironment) | Should -Be $windowsNames
             }
 
-            It 'waits 15 s for it, carries no pin, names the err log in the repair hint and says what happens without it' {
+            It 'waits 15 s for it, carries no pin, names the err log in the repair hint and says what happens without it' -Tag 'Windows' {
                 $gate.TimeoutSeconds | Should -Be 15
                 $gate.Pin | Should -BeNullOrEmpty
                 $gate.Repair | Should -BeLike "*'local-ai install'*$(Join-Path $paths.Logs 'imagegate.err.log')*"
                 $gate.Fallback | Should -BeExactly 'Images go to ComfyUI directly, so local-chat is not unloaded before images'
             }
 
-            It 'passes another alias, port and timeout through' {
+            It 'passes another alias, port and timeout through' -Tag 'Windows' {
                 $settings.Model.Alias = 'other-chat'
                 $settings.Ports.ImageGate = 18191
                 $settings.Images.UnloadTimeoutSeconds = 45
@@ -919,7 +919,7 @@ Describe 'Get-LocalAIService' {
                 $other.Fallback | Should -BeLike '*so other-chat is not unloaded*'
             }
 
-            It 'identifies the gate by GET /local-ai/image-gate when it fronts this ComfyUI and unloads this model from this Ollama' {
+            It 'identifies the gate by GET /local-ai/image-gate when it fronts this ComfyUI and unloads this model from this Ollama' -Tag 'Windows' {
                 Mock Invoke-RestMethod -ModuleName LocalAI -ParameterFilter { $Uri -eq 'http://127.0.0.1:18190/local-ai/image-gate' } -MockWith {
                     [pscustomobject]@{ service = 'local-ai-image-gate'; version = '1.0.0'; upstream = 'http://127.0.0.1:18188'; ollama = 'http://127.0.0.1:11434'
                         model = 'local-chat:latest'; unload_timeout = 30 }
@@ -927,7 +927,7 @@ Describe 'Get-LocalAIService' {
                 & $gate.Identity $gate | Should -Be '1.0.0'
             }
 
-            It 'rejects a responder that <Case>' -ForEach @(
+            It 'rejects a responder that <Case>' -Tag 'Windows' -ForEach @(
                 @{ Case = 'is ComfyUI'; Change = @{ service = $null; version = $null }; Message = '*did not answer as local-ai-image-gate*not the image gate*' }
                 @{ Case = 'names the service in other case'; Change = @{ service = 'Local-AI-Image-Gate' }; Message = '*not the image gate*' }
                 @{ Case = 'fronts another ComfyUI'; Change = @{ upstream = 'http://127.0.0.1:8188' }; Message = "*has upstream 'http://127.0.0.1:8188', not 'http://127.0.0.1:18188'*" }
@@ -940,7 +940,7 @@ Describe 'Get-LocalAIService' {
                 { & $gate.Identity $gate } | Should -Throw -ExpectedMessage $Message
             }
 
-            It 'accepts Ollama at <Ollama>, a loopback address' -ForEach @(
+            It 'accepts Ollama at <Ollama>, a loopback address' -Tag 'Windows' -ForEach @(
                 @{ Ollama = 'http://localhost:11434' }
                 @{ Ollama = 'http://[::1]:11434' }
                 @{ Ollama = 'http://127.0.0.2:11434/base' }
@@ -951,7 +951,7 @@ Describe 'Get-LocalAIService' {
                 $warnings.Count | Should -Be 0
             }
 
-            It 'leaves the gate out, warning once and sending images to ComfyUI, when Ollama is not on a loopback address' {
+            It 'leaves the gate out, warning once and sending images to ComfyUI, when Ollama is not on a loopback address' -Tag 'Windows' {
                 $listed = @(Get-LocalAIService -Settings $settings -Paths $paths -OllamaUrl 'http://192.0.2.20:11434' -OpenWebUI $installed -ComfyUI $stamped -ImageWorkflow $workflow -WarningVariable warnings 3>$null)
                 @($listed | ForEach-Object { $_.Name }) | Should -Be @('ComfyUI', 'OpenWebUI')
                 $listed[1].Environment['COMFYUI_BASE_URL'] | Should -BeExactly 'http://127.0.0.1:18188'
@@ -959,12 +959,12 @@ Describe 'Get-LocalAIService' {
                 "$($warnings[0])" | Should -BeLike "Images go to ComfyUI directly, so local-chat is not unloaded before images: *http://192.0.2.20:11434*Images.UnloadChat = `$false*"
             }
 
-            It 'adds no gate when ComfyUI is not part of the start' {
+            It 'adds no gate when ComfyUI is not part of the start' -Tag 'Windows' {
                 $listed = @(Get-LocalAIService -Settings $settings -Paths $paths -OllamaUrl $url -OpenWebUI $installed -ComfyUI $null -ImageWorkflow $workflow)
                 @($listed | ForEach-Object { $_.Name }) | Should -Be @('OpenWebUI')
             }
 
-            It 'lists mcpo after ComfyUI and the gate, before Open WebUI, when the file tools are on as well' {
+            It 'lists mcpo after ComfyUI and the gate, before Open WebUI, when the file tools are on as well' -Tag 'Windows' {
                 $settings.Files.Root = 'D:\AI-Folder'
                 $listed = @(Get-LocalAIService -Settings $settings -Paths $paths -OllamaUrl $url -OpenWebUI $installed -ComfyUI $stamped -ImageWorkflow $workflow `
                         -Files @{ McpoPath = 'C:\x\mcpo.exe'; McpoVersion = '0.0.20'; Key = ('ab' * 32) })
@@ -1012,7 +1012,7 @@ Describe 'Get-LocalAIService' {
             @($all[1].InheritEnvironment).Count | Should -BeGreaterThan @($mcpo.InheritEnvironment).Count
         }
 
-        It 'serves the root spelled as on disk, as New-McpoConfig hands it to the server' {
+        It 'serves the root spelled as on disk, as New-McpoConfig hands it to the server' -Tag 'Windows' {
             $onDisk = Join-Path $TestDrive 'service-files\AI-Files'
             $null = New-Item -ItemType Directory -Force -Path $onDisk
             $settings.Files.Root = $onDisk.ToUpperInvariant()
@@ -1021,7 +1021,7 @@ Describe 'Get-LocalAIService' {
             $listed[0].Root | Should -BeLike '*\service-files\AI-Files'
         }
 
-        It 'runs in an empty launcher folder with logs under Root, waits Files.HealthTimeoutSeconds and says what happens without it' {
+        It 'runs in an empty launcher folder with logs under Root, waits Files.HealthTimeoutSeconds and says what happens without it' -Tag 'Windows' {
             $mcpo.WorkingDirectory | Should -Be (Join-Path $paths.Root 'mcpo')
             $mcpo.Port | Should -Be 18189
             $mcpo.Url | Should -Be 'http://127.0.0.1:18189'
@@ -1042,12 +1042,12 @@ Describe 'Get-LocalAIService' {
             $mcpo.Pin.Label | Should -BeExactly 'mcpo'
         }
 
-        It 'repairs with a uv reinstall at the pins or a fresh npm ci, naming the err log' {
+        It 'repairs with a uv reinstall at the pins or a fresh npm ci, naming the err log' -Tag 'Windows' {
             $mcpo.Repair | Should -BeLike ('uv tool install --python 3.12 --managed-python mcpo==0.0.20 --with "mcp==1.30.0" --with "fastapi<0.145" ' +
                 '--exclude-newer 2026-10-13T00:00:00Z --reinstall for mcpo*delete "*files-server\local-ai-install.json"*files.err.log')
         }
 
-        It 'identifies mcpo through Get-FilesServerVersion with the key, the server version, the allowed tools and the root' {
+        It 'identifies mcpo through Get-FilesServerVersion with the key, the server version, the allowed tools and the root' -Tag 'Windows' {
             Mock Get-FilesServerVersion -ModuleName LocalAI -MockWith { '2.0.1' }
             & $mcpo.Identity $mcpo | Should -BeExactly 'server-filesystem 2.0.1'
             $pinned = $settings.Files.ServerVersion
@@ -1075,7 +1075,7 @@ Describe 'Get-PortOwner' {
         $start = [datetime]::new(2026, 10, 27, 9, 30, 0, [DateTimeKind]::Local)
     }
 
-    It 'returns the PID, name, path and UTC start ticks of the listener' {
+    It 'returns the PID, name, path and UTC start ticks of the listener' -Tag 'Windows' {
         Mock Get-NetTCPConnection -ModuleName LocalAI -MockWith {
             [pscustomobject]@{ LocalAddress = '::1'; LocalPort = 18431; OwningProcess = 1624 }
             [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = 18431; OwningProcess = 1624 }
@@ -1091,7 +1091,7 @@ Describe 'Get-PortOwner' {
         Should -Invoke Get-NetTCPConnection -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $State -eq 'Listen' -and $LocalPort -eq 18431 }
     }
 
-    It 'returns $null when nothing listens on the port' {
+    It 'returns $null when nothing listens on the port' -Tag 'Windows' {
         Mock Get-NetTCPConnection -ModuleName LocalAI -MockWith {
             $reason = New-Object System.Exception 'No matching MSFT_NetTCPConnection objects found by CIM query.'
             $record = New-Object System.Management.Automation.ErrorRecord $reason, 'CmdletizationQuery_NotFound,Get-NetTCPConnection', 'ObjectNotFound', $null
@@ -1100,7 +1100,7 @@ Describe 'Get-PortOwner' {
         Get-PortOwner -Port 18431 | Should -BeNullOrEmpty
     }
 
-    It 'keeps the PID of an owner that has exited' {
+    It 'keeps the PID of an owner that has exited' -Tag 'Windows' {
         Mock Get-NetTCPConnection -ModuleName LocalAI -MockWith { [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = 18431; OwningProcess = 1624 } }
         Mock Get-Process -ModuleName LocalAI -ParameterFilter { $Id -contains 1624 }
         $owner = Get-PortOwner -Port 18431
@@ -1111,7 +1111,7 @@ Describe 'Get-PortOwner' {
 }
 
 Describe 'Get-LoopbackClient and Test-ProcessInThisSession' {
-    It 'returns each process connected to the port from a loopback address once, leaving out the PIDs it is told to' {
+    It 'returns each process connected to the port from a loopback address once, leaving out the PIDs it is told to' -Tag 'Windows' {
         Mock Get-NetTCPConnection -ModuleName LocalAI -MockWith {
             [pscustomobject]@{ RemoteAddress = '127.0.0.1'; RemotePort = 11434; OwningProcess = 300 }
             [pscustomobject]@{ RemoteAddress = '127.0.0.1'; RemotePort = 11434; OwningProcess = 300 }
@@ -1129,7 +1129,7 @@ Describe 'Get-LoopbackClient and Test-ProcessInThisSession' {
         }
     }
 
-    It 'returns nothing when no connection matches, and throws any other Get-NetTCPConnection error' {
+    It 'returns nothing when no connection matches, and throws any other Get-NetTCPConnection error' -Tag 'Windows' {
         Mock Get-NetTCPConnection -ModuleName LocalAI -MockWith {
             $reason = New-Object System.Exception 'No matching MSFT_NetTCPConnection objects found by CIM query.'
             $record = New-Object System.Management.Automation.ErrorRecord $reason, 'CmdletizationQuery_NotFound,Get-NetTCPConnection', 'ObjectNotFound', $null
@@ -1140,7 +1140,7 @@ Describe 'Get-LoopbackClient and Test-ProcessInThisSession' {
         { Invoke-ModuleFunction 'Get-LoopbackClient' @{ Port = 11434 } } | Should -Throw -ExpectedMessage '*CIM server is unavailable*'
     }
 
-    It 'says whether a process runs in this window''s Windows session, and no when its session cannot be read' {
+    It 'says whether a process runs in this window''s Windows session, and no when its session cannot be read' -Tag 'Windows' {
         $own = [Diagnostics.Process]::GetCurrentProcess()
         $session = $own.SessionId
         $own.Dispose()
@@ -1172,21 +1172,21 @@ Describe 'Test-RecordedProcess' {
         }
     }
 
-    It 'passes for the recorded PID, start time and path' {
+    It 'passes for the recorded PID, start time and path' -Tag 'Windows' {
         Test-RecordedProcess -Record $record | Should -BeTrue
     }
 
-    It 'compares the path without case' {
+    It 'compares the path without case' -Tag 'Windows' {
         $running.Path = $exe.ToUpperInvariant()
         Test-RecordedProcess -Record $record | Should -BeTrue
     }
 
-    It 'allows less than a second between the recorded and the read start time' {
+    It 'allows less than a second between the recorded and the read start time' -Tag 'Windows' {
         $running.StartTime = $start.AddMilliseconds(400)
         Test-RecordedProcess -Record $record | Should -BeTrue
     }
 
-    It 'fails for <Case>' -ForEach @(
+    It 'fails for <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'a PID reused by a process started later'; Seconds = 5; Path = 'C:\Users\User\.local\bin\open-webui.exe' }
         @{ Case = 'a PID that runs another program'; Seconds = 0; Path = 'C:\Windows\System32\notepad.exe' }
         @{ Case = 'a process whose path cannot be read'; Seconds = 0; Path = $null }
@@ -1196,22 +1196,22 @@ Describe 'Test-RecordedProcess' {
         Test-RecordedProcess -Record $record | Should -BeFalse
     }
 
-    It 'fails when no process has the PID' {
+    It 'fails when no process has the PID' -Tag 'Windows' {
         Mock Get-Process -ModuleName LocalAI -ParameterFilter { $Id -contains 4242 }
         Test-RecordedProcess -Record $record | Should -BeFalse
     }
 
-    It 'fails when the start time cannot be read' {
+    It 'fails when the start time cannot be read' -Tag 'Windows' {
         $running.StartTime = $null
         Test-RecordedProcess -Record $record | Should -BeFalse
     }
 
-    It 'fails for a record without a start time' {
+    It 'fails for a record without a start time' -Tag 'Windows' {
         Test-RecordedProcess -Record @{ Pid = 4242; Path = $exe } | Should -BeFalse
         Should -Invoke Get-Process -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'calls the recorded process <State> when <Case>' -ForEach @(
+    It 'calls the recorded process <State> when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'it runs as recorded'; Read = $true; Path = 'C:\Users\User\.local\bin\open-webui.exe'; Created = 0; State = 'match' }
         @{ Case = 'only Win32_Process gives its start time, which matches'; Read = $false; Path = $null; Created = 0; State = 'unreadable' }
         @{ Case = 'neither start time can be read'; Read = $false; Path = $null; Created = $null; State = 'unreadable' }
@@ -1225,7 +1225,7 @@ Describe 'Test-RecordedProcess' {
         Get-RecordedProcessState -Record $record | Should -BeExactly $State
     }
 
-    It 'calls a PID without a process other' {
+    It 'calls a PID without a process other' -Tag 'Windows' {
         Mock Get-Process -ModuleName LocalAI -ParameterFilter { $Id -contains 4242 }
         Get-RecordedProcessState -Record $record | Should -BeExactly 'other'
         Should -Invoke Get-CimInstance -ModuleName LocalAI -Times 0 -Exactly
@@ -1249,37 +1249,37 @@ Describe 'Test-ProcessDescendant' {
         }
     }
 
-    It 'passes for the listener three levels below the started process' {
+    It 'passes for the listener three levels below the started process' -Tag 'Windows' {
         Test-ProcessDescendant -ProcessId 8496 -AncestorId 4242 | Should -BeTrue
         Should -Invoke Get-CimInstance -ModuleName LocalAI -ParameterFilter { $ClassName -eq 'Win32_Process' -and $Filter -eq 'ProcessId=8496' }
     }
 
-    It 'passes for the started process itself without asking Windows' {
+    It 'passes for the started process itself without asking Windows' -Tag 'Windows' {
         Test-ProcessDescendant -ProcessId 4242 -AncestorId 4242 | Should -BeTrue
         Should -Invoke Get-CimInstance -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'fails for a process outside the tree' {
+    It 'fails for a process outside the tree' -Tag 'Windows' {
         $tree[7000] = @{ Parent = 900; Created = $base.AddMinutes(5) }
         Test-ProcessDescendant -ProcessId 7000 -AncestorId 4242 | Should -BeFalse
     }
 
-    It 'fails when a parent PID was reused by a process created after its child' {
+    It 'fails when a parent PID was reused by a process created after its child' -Tag 'Windows' {
         $tree[5000].Created = $base.AddHours(1)
         Test-ProcessDescendant -ProcessId 8496 -AncestorId 4242 | Should -BeFalse
     }
 
-    It 'fails when a process on the way has exited' {
+    It 'fails when a process on the way has exited' -Tag 'Windows' {
         $tree.Remove(5044)
         Test-ProcessDescendant -ProcessId 8496 -AncestorId 4242 | Should -BeFalse
     }
 
-    It 'fails beyond MaxDepth parent steps' {
+    It 'fails beyond MaxDepth parent steps' -Tag 'Windows' {
         Test-ProcessDescendant -ProcessId 8496 -AncestorId 4242 -MaxDepth 2 | Should -BeFalse
     }
 }
 
-Describe 'Start-LocalAIService' {
+Describe 'Start-LocalAIService' -Tag 'Windows' {
     BeforeAll {
         $names = @('HF_TOKEN', 'LOCALAI_TEST_TOKEN', 'LOCALAI_TEST_API_KEY', 'LOCALAI_KEPT_API_KEY', 'LOCALAI_TEST_NEW', 'LOCALAI_TEST_SET',
             'LOCALAI_TEST_CLEARED', 'PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP', 'PYTHONUSERBASE', 'NODE_OPTIONS', 'NODE_PATH', 'AWS_SECRET_ACCESS_KEY',
@@ -1332,7 +1332,7 @@ Describe 'Start-LocalAIService' {
         foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
     }
 
-    It 'starts cmd.exe hidden in the working directory, which runs the program with quoted arguments and both logs' {
+    It 'starts cmd.exe hidden in the working directory, which runs the program with quoted arguments and both logs' -Tag 'Windows' {
         $null = Start-LocalAIService -Service $service
         $line = '/d /v:off /s /c ""C:\Users\User\.local\bin\open-webui.exe" "serve" "--host" "127.0.0.1" "--port" "18431" "C:\My Data\\" ' +
             "1>`"$($service.OutLog)`" 2>`"$($service.ErrLog)`"`""
@@ -1343,7 +1343,7 @@ Describe 'Start-LocalAIService' {
         Test-Path -LiteralPath $service.WorkingDirectory -PathType Container | Should -BeTrue
     }
 
-    It 'leaves out -Redirect* and -NoNewWindow, so ShellExecute hands the program no handle of this process' {
+    It 'leaves out -Redirect* and -NoNewWindow, so ShellExecute hands the program no handle of this process' -Tag 'Windows' {
         $null = Start-LocalAIService -Service $service
         Should -Invoke Start-Process -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter {
             -not ($PesterBoundParameters.ContainsKey('RedirectStandardOutput') -or $PesterBoundParameters.ContainsKey('RedirectStandardError') -or
@@ -1351,7 +1351,7 @@ Describe 'Start-LocalAIService' {
         }
     }
 
-    It 'refuses <Part> holding <Char>, which cmd.exe would change' -ForEach @(
+    It 'refuses <Part> holding <Char>, which cmd.exe would change' -Tag 'Windows' -ForEach @(
         @{ Part = 'a program path'; Char = '%'; Key = 'FilePath'; Value = 'C:\%USERNAME%\open-webui.exe' }
         @{ Part = 'an argument'; Char = 'a double quote'; Key = 'ArgumentList'; Value = @('serve', 'a"b') }
         @{ Part = 'a log path'; Char = '%'; Key = 'ErrLog'; Value = 'C:\logs\100%.log' }
@@ -1363,7 +1363,7 @@ Describe 'Start-LocalAIService' {
         Get-TestEnvironment | Should -Be $before
     }
 
-    It 'gives the program its environment without inherited tokens, API keys or Python and Node.js code-path variables' {
+    It 'gives the program its environment without inherited tokens, API keys or Python and Node.js code-path variables' -Tag 'Windows' {
         $null = Start-LocalAIService -Service $service
         $seen.Environment['LOCALAI_TEST_NEW'] | Should -BeExactly 'new'
         $seen.Environment['LOCALAI_TEST_SET'] | Should -BeExactly 'changed'
@@ -1375,7 +1375,7 @@ Describe 'Start-LocalAIService' {
         }
     }
 
-    It 'gives a service that lists InheritEnvironment only those variables, in any case, and its own, restoring this process afterwards' {
+    It 'gives a service that lists InheritEnvironment only those variables, in any case, and its own, restoring this process afterwards' -Tag 'Windows' {
         $before = Get-TestEnvironment
         $service.InheritEnvironment = @('systemroot', 'PATH', 'LOCALAI_TEST_SET')
         $service.Environment = [ordered]@{ LOCALAI_TEST_NEW = 'new' }
@@ -1387,7 +1387,7 @@ Describe 'Start-LocalAIService' {
         Get-TestEnvironment | Should -Be $before
     }
 
-    It 'drops an inherited token from a service that lists InheritEnvironment, also when the list names it' {
+    It 'drops an inherited token from a service that lists InheritEnvironment, also when the list names it' -Tag 'Windows' {
         $service.InheritEnvironment = @('SystemRoot', 'HF_TOKEN')
         $service.Environment = [ordered]@{}
         $null = Start-LocalAIService -Service $service
@@ -1397,7 +1397,7 @@ Describe 'Start-LocalAIService' {
     }
 
     # Not keyed Name: BeforeEach's foreach over $names sets $name, which is the same variable.
-    It 'gives <Kind> the list Get-LocalAIService makes: Path, SystemRoot and its own variables, but no other secret such as AWS_SECRET_ACCESS_KEY' -ForEach @(
+    It 'gives <Kind> the list Get-LocalAIService makes: Path, SystemRoot and its own variables, but no other secret such as AWS_SECRET_ACCESS_KEY' -Tag 'Windows' -ForEach @(
         @{ Kind = 'OpenWebUI' }
         @{ Kind = 'ComfyUI' }
         @{ Kind = 'ImageGate' }
@@ -1421,14 +1421,14 @@ Describe 'Start-LocalAIService' {
         $env:AWS_SECRET_ACCESS_KEY | Should -BeExactly 'aws-secret'
     }
 
-    It 'passes NODE_OPTIONS when the service sets it itself' {
+    It 'passes NODE_OPTIONS when the service sets it itself' -Tag 'Windows' {
         $service.Environment['NODE_OPTIONS'] = '--max-old-space-size=512'
         $null = Start-LocalAIService -Service $service
         $seen.Environment['NODE_OPTIONS'] | Should -BeExactly '--max-old-space-size=512'
         $env:NODE_OPTIONS | Should -BeExactly '--require C:\dev\preload.js'
     }
 
-    It 'passes environment values with double quotes and percent signs unchanged, since they never reach the cmd.exe line' {
+    It 'passes environment values with double quotes and percent signs unchanged, since they never reach the cmd.exe line' -Tag 'Windows' {
         $json = '{"6":{"inputs":{"text":"100%PATH% & \"quoted\"","clip":["4",1]},"class_type":"CLIPTextEncode"}}'
         $service.Environment['LOCALAI_TEST_NEW'] = $json
         $null = Start-LocalAIService -Service $service
@@ -1436,7 +1436,7 @@ Describe 'Start-LocalAIService' {
         Should -Invoke Start-Process -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -notlike '*PATH*' }
     }
 
-    It 'leaves the environment of this process exactly as it was' {
+    It 'leaves the environment of this process exactly as it was' -Tag 'Windows' {
         $before = Get-TestEnvironment
         $null = Start-LocalAIService -Service $service
         Get-TestEnvironment | Should -Be $before
@@ -1445,14 +1445,14 @@ Describe 'Start-LocalAIService' {
         $env:PYTHONHOME | Should -BeExactly 'C:\Python27'
     }
 
-    It 'restores the environment when the start fails' {
+    It 'restores the environment when the start fails' -Tag 'Windows' {
         Mock Start-Process -ModuleName LocalAI -MockWith { throw 'This command cannot be run due to the error: The system cannot find the file specified.' }
         $before = Get-TestEnvironment
         { Start-LocalAIService -Service $service } | Should -Throw -ExpectedMessage '*cannot find the file*'
         Get-TestEnvironment | Should -Be $before
     }
 
-    It 'rotates both logs before the start' {
+    It 'rotates both logs before the start' -Tag 'Windows' {
         $null = Write-TestFile ((Split-Path $folder -Leaf) + '\logs\open-webui.log') 'old out'
         $null = Write-TestFile ((Split-Path $folder -Leaf) + '\logs\open-webui.err.log') 'old err'
         $null = Start-LocalAIService -Service $service -Keep 2
@@ -1461,7 +1461,7 @@ Describe 'Start-LocalAIService' {
         Test-Path -LiteralPath $service.OutLog | Should -BeFalse
     }
 
-    It 'returns the PID, the UTC start ticks, the path, the port, both logs and the process' {
+    It 'returns the PID, the UTC start ticks, the path, the port, both logs and the process' -Tag 'Windows' {
         $result = Start-LocalAIService -Service $service
         $result.Pid | Should -Be 4242
         $result.StartTicks | Should -Be $started.ToUniversalTime().Ticks
@@ -1472,7 +1472,7 @@ Describe 'Start-LocalAIService' {
         $result.Process.Id | Should -Be 4242
     }
 
-    It 'records cmd.exe as the path, also when the new process still names its first loaded module' {
+    It 'records cmd.exe as the path, also when the new process still names its first loaded module' -Tag 'Windows' {
         # Read at once, the path of a process can still be ntdll.dll, which no later check of the PID would match.
         Mock Start-Process -ModuleName LocalAI -MockWith {
             [pscustomobject]@{ Id = 4242; StartTime = $started; Path = 'C:\WINDOWS\SYSTEM32\ntdll.dll'; Handle = [IntPtr]::Zero; HasExited = $false }
@@ -1597,7 +1597,7 @@ Describe 'Wait-LocalAIService' {
         Should -Invoke Start-Sleep -ModuleName LocalAI -Times 1 -Exactly
     }
 
-    It 'treats a refused connection as not ready' {
+    It 'treats a refused connection as not ready' -Tag 'Windows' {
         $probe = New-Object System.Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0
         $probe.Start()
         $free = $probe.LocalEndpoint.Port
@@ -1613,7 +1613,7 @@ Describe 'Wait-LocalAIService' {
 }
 
 Describe 'Wait-LocalAIService and Get-ListenerAddress in a transcript' {
-    It 'leave no TerminatingError line for a loopback port nothing listens on' {
+    It 'leave no TerminatingError line for a loopback port nothing listens on' -Tag 'Windows' {
         $probe = New-Object System.Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0
         $probe.Start()
         $free = $probe.LocalEndpoint.Port
@@ -1672,7 +1672,7 @@ Describe 'Get-ComfyUIStartProblem' {
         $warnings.Count | Should -Be 0
     }
 
-    It 'compares ComfyUI.Dir without case and without a trailing backslash' {
+    It 'compares ComfyUI.Dir without case and without a trailing backslash' -Tag 'Windows' {
         $settings.ComfyUI.Dir = $dir.ToUpperInvariant() + '\'
         Get-ComfyUIStartProblem -Settings $settings -Stamp $stamp -State $state | Should -BeNullOrEmpty
     }
@@ -2231,7 +2231,7 @@ Describe 'Start-LocalAI' {
             }
         }
 
-        It 'starts mcpo and waits for it before Open WebUI, which gets the file tools, writes mcpo.json and returns 0' {
+        It 'starts mcpo and waits for it before Open WebUI, which gets the file tools, writes mcpo.json and returns 0' -Tag 'Windows' {
             $run = Invoke-StartVerb -Context $context
             $run.Code | Should -Be @(0)
             $run.Warnings | Should -BeNullOrEmpty
@@ -2255,7 +2255,7 @@ Describe 'Start-LocalAI' {
             $run.Printed | Should -BeLike "*File tools:     $($tool.Root), read-only, through mcpo at http://127.0.0.1:18189*"
         }
 
-        It 'never prints the mcpo key, also when mcpo fails' {
+        It 'never prints the mcpo key, also when mcpo fails' -Tag 'Windows' {
             $run = Invoke-StartVerb -Context $context
             "$($run.Printed)`n$($run.Warnings)" | Should -Not -BeLike "*$($tool.Key)*"
             Mock Wait-LocalAIService -ModuleName LocalAI -ParameterFilter { $Service.Name -eq 'Files' } -MockWith { throw 'File tools exited with code 1 before it answered at http://127.0.0.1:18189.' }
@@ -2265,7 +2265,7 @@ Describe 'Start-LocalAI' {
             "$($run.Printed)`n$($run.Warnings)" | Should -Not -BeLike "*$($tool.Key)*"
         }
 
-        It 'starts Open WebUI without the file tools, with one warning, stops the mcpo it started and returns 2 when mcpo <Case>' -ForEach @(
+        It 'starts Open WebUI without the file tools, with one warning, stops the mcpo it started and returns 2 when mcpo <Case>' -Tag 'Windows' -ForEach @(
             @{ Case = 'exits before it answers'; Message = 'File tools exited with code 1 before it answered at http://127.0.0.1:18189.' }
             @{ Case = 'serves no routes'; Message = "File tools did not answer at http://127.0.0.1:18189/files/openapi.json within 60 s (mcpo at http://127.0.0.1:18189 serves the routes '', not '/get_file_info, /list_allowed_directories, /list_directory, /read_text_file, /search_files'; without any, its node server did not start.)." }
         ) {
@@ -2284,7 +2284,7 @@ Describe 'Start-LocalAI' {
             $run.Printed | Should -Not -BeLike '*File tools:*'
         }
 
-        It 'starts no mcpo, warns once and registers no tool server when <Case>' -ForEach @(
+        It 'starts no mcpo, warns once and registers no tool server when <Case>' -Tag 'Windows' -ForEach @(
             @{ Case = 'install did not set the file tools up'; Change = 'stamp'; Expected = "The file tools are off for this start: install-stamp.json does not record them. Run 'local-ai install'*" }
             @{ Case = 'local-chat lacks the tools capability'; Change = 'tools'; Expected = "The file tools are off for this start: Ollama does not report the 'tools' capability for local-chat*" }
             @{ Case = 'files.key is missing'; Change = 'key'; Expected = "The file tools are off for this start: The mcpo key file '*files.key' does not exist*" }
@@ -2309,7 +2309,7 @@ Describe 'Start-LocalAI' {
             Test-Path -LiteralPath $paths.McpoConfig | Should -BeFalse
         }
 
-        It 'warns once about a refused Files.Root when it runs install first, which checked the same folder' {
+        It 'warns once about a refused Files.Root when it runs install first, which checked the same folder' -Tag 'Windows' {
             $null = Write-TestFile ((Split-Path $tool.Root -Leaf) + '\server.key') 'secret'
             Write-LocalAIState -Path $paths.InstallStamp -State @{ Ollama = $complete.Ollama }
             Mock Install-LocalAI -ModuleName LocalAI -MockWith {
@@ -2325,7 +2325,7 @@ Describe 'Start-LocalAI' {
             $events | Should -Be @('start OpenWebUI', 'wait OpenWebUI')
         }
 
-        It 'still warns about a refused Files.Root when the install it runs first found the folder fine' {
+        It 'still warns about a refused Files.Root when the install it runs first found the folder fine' -Tag 'Windows' {
             Write-LocalAIState -Path $paths.InstallStamp -State @{ Ollama = $complete.Ollama }
             Mock Install-LocalAI -ModuleName LocalAI -MockWith {
                 Write-LocalAIState -Path $Context.Paths.InstallStamp -State $complete
@@ -2338,7 +2338,7 @@ Describe 'Start-LocalAI' {
             $run.Warnings | Should -BeLike '*whose names match Files.DenyPatterns: server.key.*'
         }
 
-        It 'warns once and starts Open WebUI without the file tools when another program holds the mcpo port' {
+        It 'warns once and starts Open WebUI without the file tools when another program holds the mcpo port' -Tag 'Windows' {
             $owners[18189] = [pscustomobject]@{ Id = 9200; Name = 'node'; Path = 'C:\tools\node.exe'; StartTicks = 5 }
             $run = Invoke-StartVerb -Context $context
             $run.Code | Should -Be @(2)
@@ -2348,7 +2348,7 @@ Describe 'Start-LocalAI' {
             Should -Invoke Stop-LocalAIService -ModuleName LocalAI -Times 0 -Exactly
         }
 
-        It 'reuses an mcpo an earlier start left running when it serves this root, and hands Open WebUI the file tools' {
+        It 'reuses an mcpo an earlier start left running when it serves this root, and hands Open WebUI the file tools' -Tag 'Windows' {
             $hashes = Get-TestMcpoHash -Settings $settings -Paths $paths -Stamp $complete -Key $tool.Key
             $record = @{ Pid = 4500; StartTicks = 111; Path = 'C:\WINDOWS\system32\cmd.exe'; Port = 18189; Listener = @{ Pid = 7950; StartTicks = 555; Path = $mcpoListener.Path }
                 ConfigSha256 = $hashes.ConfigSha256; EnvironmentSha256 = $hashes.EnvironmentSha256 }
@@ -2369,7 +2369,7 @@ Describe 'Start-LocalAI' {
             }
         }
 
-        It 'stops an mcpo an earlier start left serving another root under matching hashes, warns once and starts Open WebUI without the file tools' {
+        It 'stops an mcpo an earlier start left serving another root under matching hashes, warns once and starts Open WebUI without the file tools' -Tag 'Windows' {
             $hashes = Get-TestMcpoHash -Settings $settings -Paths $paths -Stamp $complete -Key $tool.Key
             $record = @{ Pid = 4500; StartTicks = 111; Path = 'C:\WINDOWS\system32\cmd.exe'; Port = 18189; Listener = @{ Pid = 7950; StartTicks = 555; Path = $mcpoListener.Path }
                 ConfigSha256 = $hashes.ConfigSha256; EnvironmentSha256 = $hashes.EnvironmentSha256 }
@@ -2389,7 +2389,7 @@ Describe 'Start-LocalAI' {
             }
         }
 
-        It 'stops the mcpo an earlier start left running when this start <Case>, and says the reused Open WebUI still offers the tools' -ForEach @(
+        It 'stops the mcpo an earlier start left running when this start <Case>, and says the reused Open WebUI still offers the tools' -Tag 'Windows' -ForEach @(
             @{ Case = 'refuses Files.Root for a deny-pattern file'; Change = 'deny'; Count = 2; Expected = '*whose names match Files.DenyPatterns: server.key*' }
             @{ Case = 'runs with Files.Root empty'; Change = 'empty'; Count = 1; Expected = '' }
         ) {
@@ -2422,7 +2422,7 @@ Describe 'Start-LocalAI' {
             $run.Printed | Should -Not -BeLike '*File tools:*'
         }
 
-        It 'warns that mcpo still serves the file tools when the one an earlier start left running cannot be stopped' {
+        It 'warns that mcpo still serves the file tools when the one an earlier start left running cannot be stopped' -Tag 'Windows' {
             $records = @{ Files = @{ Pid = 4500; StartTicks = 111; Path = 'C:\WINDOWS\system32\cmd.exe'; Port = 18189 } }
             Write-LocalAIState -Path $paths.State -State @{ Services = $records }
             $settings.Files.Root = ''
@@ -2433,7 +2433,7 @@ Describe 'Start-LocalAI' {
             (Read-LocalAIState -Path $paths.State).Services.Files.Pid | Should -Be 4500
         }
 
-        It 'drops a stale mcpo record without a warning when this start runs without the file tools' {
+        It 'drops a stale mcpo record without a warning when this start runs without the file tools' -Tag 'Windows' {
             Write-LocalAIState -Path $paths.State -State @{ Services = @{ Files = @{ Pid = 4500; StartTicks = 111; Path = 'C:\WINDOWS\system32\cmd.exe'; Port = 18189 } } }
             $settings.Files.Root = ''
             Mock Stop-LocalAIService -ModuleName LocalAI -MockWith { 'stale' }
@@ -2442,7 +2442,7 @@ Describe 'Start-LocalAI' {
             (Read-LocalAIState -Path $paths.State).Services.ContainsKey('Files') | Should -BeFalse
         }
 
-        It 'stops mcpo as well and returns 1 when Open WebUI fails' {
+        It 'stops mcpo as well and returns 1 when Open WebUI fails' -Tag 'Windows' {
             Mock Wait-LocalAIService -ModuleName LocalAI -ParameterFilter { $Service.Name -eq 'OpenWebUI' } -MockWith { throw 'Open WebUI exited with code 1 before it answered.' }
             $run = Invoke-StartVerb -Context $context
             $run.Code | Should -Be @(1)
@@ -2472,7 +2472,7 @@ Describe 'Start-LocalAI' {
                 Mock Stop-LocalAIService -ModuleName LocalAI -MockWith { $events.Add("stop $Name"); $owners.Remove([int]$Record.Port); 'stopped' }
             }
 
-            It 'stops and launches nothing while its settings are the same' {
+            It 'stops and launches nothing while its settings are the same' -Tag 'Windows' {
                 $run = Invoke-StartVerb -Context $context
                 $run.Code | Should -Be @(0)
                 $run.Warnings | Should -BeNullOrEmpty
@@ -2481,7 +2481,7 @@ Describe 'Start-LocalAI' {
                 $run.Printed | Should -BeLike '*File tools server-filesystem * is already running at http://127.0.0.1:18189; reusing it.*'
             }
 
-            It 'records the hash of a new mcpo without its key, so a second start reuses it' {
+            It 'records the hash of a new mcpo without its key, so a second start reuses it' -Tag 'Windows' {
                 Write-LocalAIState -Path $paths.State -State @{}
                 $owners.Clear()
                 $pids.Files = 4500
@@ -2496,7 +2496,7 @@ Describe 'Start-LocalAI' {
                 $events.Count | Should -Be 0
             }
 
-            It 'restarts it once, leaves a reused Open WebUI alone and returns 0 when <Case> changed' -ForEach @(
+            It 'restarts it once, leaves a reused Open WebUI alone and returns 0 when <Case> changed' -Tag 'Windows' -ForEach @(
                 @{ Case = 'Files.Root'; Change = 'root' }
                 @{ Case = 'Files.DisabledTools'; Change = 'hidden' }
                 @{ Case = 'the Node.js path'; Change = 'node' }
@@ -2526,7 +2526,7 @@ Describe 'Start-LocalAI' {
                 $run.Printed | Should -BeLike '*File tools:*'
             }
 
-            It 'restarts it on a changed Ports.Files, and warns that a reused Open WebUI keeps the old address' {
+            It 'restarts it on a changed Ports.Files, and warns that a reused Open WebUI keeps the old address' -Tag 'Windows' {
                 $settings.Ports.Files = 18199
                 Mock Wait-LocalAIService -ModuleName LocalAI -ParameterFilter { $Service.Name -eq 'Files' } -MockWith {
                     $events.Add('wait Files')
@@ -2540,7 +2540,7 @@ Describe 'Start-LocalAI' {
                 $run.Warnings | Should -BeLike 'Open WebUI, which an earlier start left running, keeps the settings it started with*'
             }
 
-            It 'restarts it when the names of the variables it inherits changed' {
+            It 'restarts it when the names of the variables it inherits changed' -Tag 'Windows' {
                 $mcpoRecord.EnvironmentSha256 = 'f' * 64
                 Write-LocalAIState -Path $paths.State -State @{ Services = @{ Files = $mcpoRecord; OpenWebUI = $webRecord } }
                 $run = Invoke-StartVerb -Context $context
@@ -2549,7 +2549,7 @@ Describe 'Start-LocalAI' {
                 $events | Should -Be @('stop Files', 'start Files', 'wait Files')
             }
 
-            It 'restarts it when install changed <Case> under it, and leaves a reused Open WebUI alone' -ForEach @(
+            It 'restarts it when install changed <Case> under it, and leaves a reused Open WebUI alone' -Tag 'Windows' -ForEach @(
                 @{ Case = 'the files server version'; Field = 'ServerVersion'; Older = '2.2.0' }
                 @{ Case = 'the files server lockfile'; Field = 'LockSha256'; Older = 'a' * 64 }
             ) {
@@ -2570,7 +2570,7 @@ Describe 'Start-LocalAI' {
                 $state.Services.OpenWebUI.Pid | Should -Be 4242
             }
 
-            It 'launches nothing when another program takes a changed port right after the stop, and says the reused Open WebUI still offers the tools' {
+            It 'launches nothing when another program takes a changed port right after the stop, and says the reused Open WebUI still offers the tools' -Tag 'Windows' {
                 $settings.Ports.Files = 18199
                 $other = [pscustomobject]@{ Id = 9200; Name = 'node'; Path = 'C:\tools\node.exe'; StartTicks = 5 }
                 Mock Stop-LocalAIService -ModuleName LocalAI -MockWith { $events.Add("stop $Name"); $owners.Remove([int]$Record.Port); $owners[18199] = $other; 'stopped' }
@@ -2584,7 +2584,7 @@ Describe 'Start-LocalAI' {
                 (Read-LocalAIState -Path $paths.State).Services.ContainsKey('Files') | Should -BeFalse
             }
 
-            It 'names the other program and says the reused Open WebUI still offers the tools when it took the same port as mcpo ended' {
+            It 'names the other program and says the reused Open WebUI still offers the tools when it took the same port as mcpo ended' -Tag 'Windows' {
                 $settings.Files.DisabledTools = @($settings.Files.DisabledTools) + 'made_up_tool'
                 $other = [pscustomobject]@{ Id = 9200; Name = 'node'; Path = 'C:\tools\node.exe'; StartTicks = 5 }
                 $gone = @{ Mcpo = $false }
@@ -2609,7 +2609,7 @@ Describe 'Start-LocalAI' {
                 (Read-LocalAIState -Path $paths.State).Services.ContainsKey('Files') | Should -BeFalse
             }
 
-            It 'stops once more and names the other program when its start time cannot be read, as for an elevated one' {
+            It 'stops once more and names the other program when its start time cannot be read, as for an elevated one' -Tag 'Windows' {
                 $settings.Files.DisabledTools = @($settings.Files.DisabledTools) + 'made_up_tool'
                 $other = [pscustomobject]@{ Id = 9200; Name = 'node'; Path = 'C:\tools\node.exe'; StartTicks = $null }
                 $gone = @{ Mcpo = $false }
@@ -2632,7 +2632,7 @@ Describe 'Start-LocalAI' {
                 (Read-LocalAIState -Path $paths.State).Services.ContainsKey('Files') | Should -BeFalse
             }
 
-            It 'still reports a failed restart when a failed stop leaves an mcpo this window cannot inspect' {
+            It 'still reports a failed restart when a failed stop leaves an mcpo this window cannot inspect' -Tag 'Windows' {
                 $settings.Files.DisabledTools = @($settings.Files.DisabledTools) + 'made_up_tool'
                 $after = @{ Stop = $false }
                 Mock Get-RecordedProcessState -ModuleName LocalAI -MockWith {
@@ -2646,7 +2646,7 @@ Describe 'Start-LocalAI' {
                 (Read-LocalAIState -Path $paths.State).Services.Files.Pid | Should -Be 4500
             }
 
-            It 'restarts a record without ConfigSha256, from an older launcher, once, and reuses it on the next start' {
+            It 'restarts a record without ConfigSha256, from an older launcher, once, and reuses it on the next start' -Tag 'Windows' {
                 $mcpoRecord.Remove('ConfigSha256')
                 Write-LocalAIState -Path $paths.State -State @{ Services = @{ Files = $mcpoRecord; OpenWebUI = $webRecord } }
                 $run = Invoke-StartVerb -Context $context
@@ -2659,7 +2659,7 @@ Describe 'Start-LocalAI' {
                 $events.Count | Should -Be 0
             }
 
-            It 'launches no new mcpo and keeps the file tools off when it cannot be stopped' {
+            It 'launches no new mcpo and keeps the file tools off when it cannot be stopped' -Tag 'Windows' {
                 $settings.Files.DisabledTools = @($settings.Files.DisabledTools) + 'made_up_tool'
                 Mock Stop-LocalAIService -ModuleName LocalAI -MockWith { 'failed' }
                 $run = Invoke-StartVerb -Context $context
@@ -2672,7 +2672,7 @@ Describe 'Start-LocalAI' {
                 $run.Printed | Should -Not -BeLike '*File tools:*'
             }
 
-            It 'keeps the file tools off and says the reused Open WebUI still offers them when the restarted mcpo <Case>' -ForEach @(
+            It 'keeps the file tools off and says the reused Open WebUI still offers them when the restarted mcpo <Case>' -Tag 'Windows' -ForEach @(
                 @{ Case = 'does not come up'; Fail = 'wait' }
                 @{ Case = 'cannot be launched'; Fail = 'start' }
             ) {
@@ -2692,7 +2692,7 @@ Describe 'Start-LocalAI' {
                 $run.Printed | Should -Not -BeLike '*File tools:*'
             }
 
-            It 'stops it and restarts nothing when the changed folder is refused' {
+            It 'stops it and restarts nothing when the changed folder is refused' -Tag 'Windows' {
                 $null = Write-TestFile "$leaf-refused\server.key" 'secret'
                 $settings.Files.Root = Join-Path $TestDrive "$leaf-refused"
                 $run = Invoke-StartVerb -Context $context
@@ -2702,7 +2702,7 @@ Describe 'Start-LocalAI' {
                 Should -Invoke Start-LocalAIService -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $Service.Name -eq 'Files' }
             }
 
-            It 'restarts nothing and never stops another program that holds a changed port' {
+            It 'restarts nothing and never stops another program that holds a changed port' -Tag 'Windows' {
                 $settings.Ports.Files = 18199
                 $owners[18199] = [pscustomobject]@{ Id = 9200; Name = 'node'; Path = 'C:\tools\node.exe'; StartTicks = 5 }
                 $run = Invoke-StartVerb -Context $context
@@ -2714,7 +2714,7 @@ Describe 'Start-LocalAI' {
                 Should -Invoke Stop-LocalAIService -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Name -eq 'Files' -and $Record.Pid -eq 4500 }
             }
 
-            It 'does not restart it for a new files.key, since a reused Open WebUI holds the old one, and keeps the file tools off' {
+            It 'does not restart it for a new files.key, since a reused Open WebUI holds the old one, and keeps the file tools off' -Tag 'Windows' {
                 Remove-Item -LiteralPath $paths.FilesKey
                 $null = Get-FilesKey -Path $paths.FilesKey -Create
                 Mock Get-FilesServerVersion -ModuleName LocalAI -MockWith { throw 'The remote server returned an error: (401) Unauthorized.' }
@@ -2727,7 +2727,7 @@ Describe 'Start-LocalAI' {
             }
         }
 
-        It 'warns once and returns 2 when the stamped mcpo differs from Files.McpoVersion' {
+        It 'warns once and returns 2 when the stamped mcpo differs from Files.McpoVersion' -Tag 'Windows' {
             $complete.Files.McpoVersion = '0.0.19'
             Write-LocalAIState -Path $paths.InstallStamp -State $complete
             $run = Invoke-StartVerb -Context $context
@@ -3135,7 +3135,7 @@ Describe 'Start-LocalAI' {
                 (Read-LocalAIState -Path $paths.State).Services.Count | Should -Be 0
             }
 
-            It 'starts ComfyUI, the gate and mcpo, then Open WebUI with images straight to ComfyUI but the file tools on, when only the gate fails' {
+            It 'starts ComfyUI, the gate and mcpo, then Open WebUI with images straight to ComfyUI but the file tools on, when only the gate fails' -Tag 'Windows' {
                 $tool = Initialize-TestFileTool -Settings $settings -Paths $paths -Complete $complete
                 $pids['Files'] = 4500
                 $mcpoListener = [pscustomobject]@{ Id = 7950; Name = 'python'; Path = 'C:\uv\python\cpython-3.12\python.exe'; StartTicks = 555 }

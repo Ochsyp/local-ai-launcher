@@ -24,7 +24,7 @@ BeforeDiscovery {
     $sourceFiles = @(
         Get-ChildItem -LiteralPath $repoRoot -Recurse -File |
             Where-Object { @('.ps1', '.psm1', '.psd1', '.cmd', '.Modelfile', '.json', '.txt', '.py') -contains $_.Extension } |
-            Where-Object { $_.FullName -notmatch '\\\.git\\' } |
+            Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' } |
             ForEach-Object { @{ Name = $_.FullName.Substring($repoRoot.Length + 1); Path = $_.FullName } }
     )
 }
@@ -82,9 +82,17 @@ Describe 'config\defaults.psd1' {
         $interface.iframeSandboxAllowScripts | Should -BeFalse
     }
 
-    It "puts the shortcuts in the Local AI folder of the Start menu's programs" {
+    It "puts the shortcuts in the Local AI folder of the Start menu's programs" -Tag 'Windows' {
         $settings = Get-LocalAISettings -DefaultsPath $defaultsPath
         $settings.Shortcuts.Folder | Should -Be (Join-Path ([Environment]::GetFolderPath('Programs')) 'Local AI')
+    }
+
+    It 'puts the folders below the home folder on Linux, through its Linux table' -Tag 'Linux' {
+        $settings = Get-LocalAISettings -DefaultsPath $defaultsPath
+        $homeFolder = $env:HOME.TrimEnd('/')
+        $settings.OpenWebUI.DataDir | Should -BeExactly "$($env:XDG_DATA_HOME.TrimEnd('/'))/open-webui"
+        $settings.ComfyUI.Dir | Should -BeExactly "$homeFolder/ComfyUI"
+        $settings.Shortcuts.Folder | Should -BeExactly "$($env:XDG_DATA_HOME.TrimEnd('/'))/applications/local-ai"
     }
 
     # Model.SupersededAliases stays a list a settings.psd1 can fill; the rules for its names, never Model.Alias or Model.Source,

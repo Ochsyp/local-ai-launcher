@@ -1,0 +1,49 @@
+#!/bin/bash
+# The CI stage system of the repository standard, which runs on GitHub's Ubuntu runner: the Pester
+# tests through tests/run-checks.ps1 in PowerShell 7, without the analyzer, which the lint stage
+# runs on Windows. Tests tagged Windows do not run here; those tagged Linux run only here.
+# Pester 6.2.0 is the one PowerShell finds, else the PowerShell Gallery package, checked against
+# the SHA-256 that the standard's install-tools pins and unpacked below the temp folder. install-tools
+# itself unpacks it for Windows PowerShell only.
+# Exit: the status of run-checks.ps1; 1 when PowerShell 7.5 or later is missing or Pester cannot
+# be set up.
+set -euo pipefail
+
+readonly pester_version=6.2.0
+
+fail() {
+    printf 'ci/system: %s\n' "$1" >&2
+    exit 1
+}
+
+command -v pwsh > /dev/null 2>&1 || fail "PowerShell 7 (pwsh) is not on PATH"
+# ConvertFrom-Json -DateKind, which the module uses, is new in 7.5. PowerShell expands the $.
+# shellcheck disable=SC2016
+pwsh -NoProfile -NonInteractive -Command \
+    'if ($PSVersionTable.PSVersion -lt [version]"7.5") { exit 1 }' ||
+    fail "the tests need PowerShell 7.5 or later"
+
+if ! pwsh -NoProfile -NonInteractive -Command \
+    "if (-not (Get-Module -ListAvailable -Name Pester | Where-Object Version -eq '$pester_version')) { exit 1 }"; then
+    sha=$(sed -n 's/^readonly PESTER_SHA256=\([0-9a-f]\{64\}\)$/\1/p' .github/standard/bin/install-tools)
+    [[ -n $sha ]] || fail "install-tools pins no SHA-256 for Pester"
+    grep -q -x "readonly PESTER_VERSION=$pester_version" .github/standard/bin/install-tools ||
+        fail "install-tools pins another Pester than $pester_version"
+    root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ci-system-modules"
+    zip="$root/Pester.$pester_version.zip"
+    dir="$root/modules/Pester/$pester_version"
+    mkdir -p "$root"
+    curl --fail --silent --show-error --location --retry 3 --retry-all-errors --retry-delay 2 \
+        --output "$zip" "https://www.powershellgallery.com/api/v2/package/Pester/$pester_version" ||
+        fail "cannot download Pester $pester_version"
+    printf '%s  %s\n' "$sha" "$zip" | sha256sum --check --strict --quiet ||
+        fail "Pester $pester_version does not match its pinned SHA-256"
+    rm -rf -- "$dir"
+    mkdir -p "$dir"
+    unzip -q "$zip" -d "$dir" || fail "cannot unpack Pester $pester_version"
+    rm -rf -- "$dir/_rels" "$dir/package" "$dir/[Content_Types].xml" "$dir/Pester.nuspec"
+    [[ -f $dir/Pester.psd1 ]] || fail "the Pester $pester_version package holds no Pester.psd1"
+    export PSModulePath="$root/modules${PSModulePath:+:$PSModulePath}"
+fi
+
+exec pwsh -NoProfile -NonInteractive -File tests/run-checks.ps1 -SkipAnalyzer

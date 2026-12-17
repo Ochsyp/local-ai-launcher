@@ -191,7 +191,7 @@ Describe 'Get-LauncherRelease and Get-LauncherTagCommit' {
         }
     }
 
-    It 'asks only api.github.com for the latest release, with the API version, a User-Agent and the timeout' {
+    It 'asks only api.github.com for the latest release, with the API version, a User-Agent and the timeout' -Tag 'Windows' {
         $release = Invoke-ModuleFunction 'Get-LauncherRelease' @{ Repo = 'example-owner/launcher'; TimeoutSeconds = 5; UserAgent = 'local-ai-launcher/1.0.0' }
         $release.Tag | Should -BeExactly 'v1.1.0'
         $seen.Count | Should -Be 1
@@ -236,7 +236,7 @@ Describe 'Get-LauncherRelease and Get-LauncherTagCommit' {
         $thrown.Data['LauncherProblem'] | Should -Be 'Refused'
     }
 
-    It 'gives the reason and keeps the launcher as it is when <Case>' -ForEach @(
+    It 'gives the reason and keeps the launcher as it is when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'there is no network'; WebStatus = 'ConnectFailure'; Message = 'Unable to connect to the remote server'; Reason = 'Unable to connect to the remote server' }
         @{ Case = 'the name does not resolve'; WebStatus = 'NameResolutionFailure'; Message = "The remote name could not be resolved: 'api.github.com'"
             Reason = "The remote name could not be resolved: 'api.github.com'" }
@@ -254,7 +254,7 @@ Describe 'Get-LauncherRelease and Get-LauncherTagCommit' {
         $thrown.Data['Status'] | Should -Be $(if ($Status) { $Status } else { $null })
     }
 
-    It "names the time GitHub's hourly limit of requests resets when it is used up" {
+    It "names the time GitHub's hourly limit of requests resets when it is used up" -Tag 'Windows' {
         $world.Error = Get-TestWebError -Status 403 -Description 'rate limit exceeded' -Headers @{ 'X-RateLimit-Remaining' = '0'; 'X-RateLimit-Reset' = '1767225600' }
         $at = [DateTimeOffset]::FromUnixTimeSeconds(1767225600).LocalDateTime.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture)
         $thrown = Get-TestThrown { Invoke-ModuleFunction 'Get-LauncherRelease' @{ Repo = 'example-owner/launcher' } }
@@ -262,7 +262,7 @@ Describe 'Get-LauncherRelease and Get-LauncherTagCommit' {
         $thrown.Data['LauncherProblem'] | Should -Be 'Unreachable'
     }
 
-    It 'says that GitHub lists no published release when it answers 404' {
+    It 'says that GitHub lists no published release when it answers 404' -Tag 'Windows' {
         $world.Error = Get-TestWebError -Status 404 -Description 'Not Found'
         $thrown = Get-TestThrown { Invoke-ModuleFunction 'Get-LauncherRelease' @{ Repo = 'example-owner/launcher' } }
         $thrown.Message | Should -BeExactly 'GitHub lists no published release of example-owner/launcher: GitHub answered HTTP 404 Not Found'
@@ -335,7 +335,7 @@ Describe 'Expand-LauncherArchive' {
         $target = Join-Path $work 'tree'
     }
 
-    It 'extracts the folders and files of a zip into a new folder' {
+    It 'extracts the folders and files of a zip into a new folder' -Tag 'Windows' {
         $zip = Join-Path $work 'good.zip'
         $null = Write-TestReleaseZip -ZipPath $zip -Prefix '' -Extra @{ 'top/' = ''; 'top/a.txt' = 'A'; 'top/sub/b.txt' = 'B'; 'top/empty/' = '' }
         Invoke-ModuleFunction 'Expand-LauncherArchive' @{ Path = $zip; Destination = $target }
@@ -344,7 +344,7 @@ Describe 'Expand-LauncherArchive' {
         Test-Path -LiteralPath (Join-Path $target 'top\empty') -PathType Container | Should -BeTrue
     }
 
-    It 'refuses the entry <Name> before it writes anything' -ForEach @(
+    It 'refuses the entry <Name> before it writes anything' -Tag 'Windows' -ForEach @(
         @{ Name = '../evil.txt' }
         @{ Name = '..\evil.txt' }
         @{ Name = 'top/../../evil.txt' }
@@ -370,7 +370,7 @@ Describe 'Expand-LauncherArchive' {
         Test-Path -LiteralPath (Join-Path $TestDrive 'evil.txt') | Should -BeFalse
     }
 
-    It 'refuses <Case>' -ForEach @(
+    It 'refuses <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'two names that differ only in case'; Names = @('top/a.txt', 'TOP/A.TXT'); Message = 'The zip holds * twice, or in two spellings that differ only in case.' }
         @{ Case = 'a file where another entry needs a folder'; Names = @('top/x', 'top/x/y.txt'); Message = 'The zip holds top/x both as a file and as a folder.' }
     ) {
@@ -396,7 +396,7 @@ Describe 'Expand-LauncherArchive' {
             Should -Throw -ExpectedMessage "$target exists already, but a zip is extracted into a new folder only."
     }
 
-    It 'refuses an entry that holds more bytes than the zip states for it, before it writes more than that' {
+    It 'refuses an entry that holds more bytes than the zip states for it, before it writes more than that' -Tag 'Windows' {
         Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
         $zip = Join-Path $work 'lie.zip'
         $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
@@ -492,7 +492,7 @@ Describe 'Test-LauncherFolder' {
         Get-TestFolderProblem -Commit ('d' * 40) | Should -Be @("its manifest names the commit $('c' * 40), but the tag v1.2.0 names $('d' * 40)")
     }
 
-    It 'names a junction inside without entering it' {
+    It 'names a junction inside without entering it' -Tag 'Windows' {
         $outside = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $outside
         [IO.File]::WriteAllText((Join-Path $outside 'secret.txt'), 'x')
@@ -542,7 +542,7 @@ Describe 'Save-LauncherRelease' {
         }
     }
 
-    It 'stages a release as versions\<tag> once the digest and the manifest match, unblocks every file and leaves no staging folder' {
+    It 'stages a release as versions\<tag> once the digest and the manifest match, unblocks every file and leaves no staging folder' -Tag 'Windows' {
         $result = Invoke-TestStaging
         $result.Path | Should -Be $target
         $result.Downloaded | Should -BeTrue
@@ -559,7 +559,7 @@ Describe 'Save-LauncherRelease' {
         @(Get-ChildItem -LiteralPath $install.Versions | ForEach-Object { $_.Name } | Sort-Object) | Should -Be @('v1.0.0', 'v1.1.0')
     }
 
-    It 'deletes the staging folders older than a day that earlier runs left, and keeps a newer one and any other folder' {
+    It 'deletes the staging folders older than a day that earlier runs left, and keeps a newer one and any other folder' -Tag 'Windows' {
         $old = Join-Path $staging 'v1.1.0-0badf00d'
         $null = New-Item -ItemType Directory -Path (Join-Path $old 'tree')
         [IO.File]::WriteAllText((Join-Path $old 'local-ai-launcher-1.1.0.zip'), 'part of a download')
@@ -583,7 +583,7 @@ Describe 'Save-LauncherRelease' {
         @(Get-ChildItem -LiteralPath $staging -Force) | Should -BeNullOrEmpty
     }
 
-    It 'refuses a zip with an entry outside its folder, writing nothing outside staging' {
+    It 'refuses a zip with an entry outside its folder, writing nothing outside staging' -Tag 'Windows' {
         Write-TestStagingZip -Extra @{ '../evil.txt' = 'evil' }
         $problem = Invoke-TestStaging
         $problem.Message | Should -BeExactly "The zip holds the entry '../evil.txt', which is no plain path inside its folder."
@@ -594,7 +594,7 @@ Describe 'Save-LauncherRelease' {
         @(Get-ChildItem -LiteralPath $staging -Force) | Should -BeNullOrEmpty
     }
 
-    It 'refuses a zip that holds <Case>' -ForEach @(
+    It 'refuses a zip that holds <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'the folder of another version'; Prefix = 'local-ai-launcher-1.1.1/'; Extra = @{}; Message = 'The zip must hold exactly the folder local-ai-launcher-1.1.0, but it holds local-ai-launcher-1.1.1.' }
         @{ Case = 'a file beside the folder'; Prefix = 'local-ai-launcher-1.1.0/'; Extra = @{ 'README.md' = 'read me' }; Message = 'The zip must hold exactly the folder local-ai-launcher-1.1.0, but it holds *README.md*' }
         @{ Case = 'its files without the folder'; Prefix = ''; Extra = @{}; Message = 'The zip must hold exactly the folder local-ai-launcher-1.1.0, but it holds *local-ai.cmd*' }
@@ -606,7 +606,7 @@ Describe 'Save-LauncherRelease' {
         Test-Path -LiteralPath $target | Should -BeFalse
     }
 
-    It 'refuses a zip whose files do not match its manifest' {
+    It 'refuses a zip whose files do not match its manifest' -Tag 'Windows' {
         [IO.File]::AppendAllText((Join-Path $source 'config\defaults.psd1'), '# changed after the build')
         Write-TestStagingZip
         $problem = Invoke-TestStaging
@@ -615,7 +615,7 @@ Describe 'Save-LauncherRelease' {
         Test-Path -LiteralPath $target | Should -BeFalse
     }
 
-    It 'refuses a release whose manifest names another commit than its tag' {
+    It 'refuses a release whose manifest names another commit than its tag' -Tag 'Windows' {
         $release.Commit = 'd' * 40
         $problem = Invoke-TestStaging
         $problem.Message | Should -BeLike "*does not match its manifest: its manifest names the commit $('c' * 40), but the tag v1.1.0 names $('d' * 40).*"
@@ -654,7 +654,7 @@ Describe 'Save-LauncherRelease' {
         (Invoke-TestStaging).Message | Should -BeExactly "The release v1.1.0 names no commit of 40 lowercase hex digits ('')."
     }
 
-    It 'stages the zip the release tooling builds from a git repository, with the docs pages a user reads and without those for contributors' {
+    It 'stages the zip the release tooling builds from a git repository, with the docs pages a user reads and without those for contributors' -Tag 'Windows' {
         Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) '.github\scripts\LocalAIRelease.psm1') -Force
         $repository = Join-Path $work 'repository'
         $null = New-Item -ItemType Directory -Path $repository
@@ -709,7 +709,7 @@ Describe 'Get-LauncherInstallKind' {
         & $kind (Split-Path $PSScriptRoot -Parent) | Should -Be 'git'
     }
 
-    It "is 'release' for versions\<tag> of the install folder with its manifest, in any case and with a trailing backslash" {
+    It "is 'release' for versions\<tag> of the install folder with its manifest, in any case and with a trailing backslash" -Tag 'Windows' {
         & $kind (Join-Path $install.Versions 'v1.0.0') | Should -Be 'release'
         & $kind ((Join-Path $install.Versions 'v1.0.0').ToUpperInvariant().Replace('\V1.0.0', '\v1.0.0') + '\') | Should -Be 'release'
     }
@@ -884,7 +884,7 @@ Describe 'Install-LocalAILauncher and the shim' {
         [IO.File]::ReadAllText($current) | Should -BeExactly "v1.0.0`r`n"
     }
 
-    It 'runs, through cmd.exe, the version current names with every argument as it is, and passes its exit code on' {
+    It 'runs, through cmd.exe, the version current names with every argument as it is, and passes its exit code on' -Tag 'Windows' {
         $null = Install-LocalAILauncher -Root $install.Root -Tag 'v1.0.0'
         Write-TestVersionCmd -Versions $install.Versions -Tag 'v1.0.0'
         Write-TestVersionCmd -Versions $install.Versions -Tag 'v1.1.0'
@@ -902,7 +902,7 @@ Describe 'Install-LocalAILauncher and the shim' {
         $run.Lines[0] | Should -BeExactly 'VERSION v1.1.0'
     }
 
-    It 'stops with exit code 1 and says why when current <Case>' -ForEach @(
+    It 'stops with exit code 1 and says why when current <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'is missing'; Bytes = $null; Message = 'The file current beside this one names no launcher version. Run install.ps1 again.' }
         @{ Case = 'is empty'; Bytes = ''; Message = 'The file current beside this one names no launcher version. Run install.ps1 again.' }
         @{ Case = 'holds a command'; Bytes = "v1.0.0 & echo INJECTED`r`n"; Message = 'The file current beside this one names no launcher version. Run install.ps1 again.' }
@@ -916,7 +916,7 @@ Describe 'Install-LocalAILauncher and the shim' {
         $run.Lines | Should -Be @($Message)
     }
 
-    It 'refuses <Call> from <Where>, where cmd.exe expands %~dp0 to that folder, and runs nothing from there' -ForEach @(
+    It 'refuses <Call> from <Where>, where cmd.exe expands %~dp0 to that folder, and runs nothing from there' -Tag 'Windows' -ForEach @(
         @{ Call = '"local-ai" status'; Where = 'another folder'; Make = { Join-Path $TestDrive ([guid]::NewGuid().ToString('N')) } }
         @{ Call = '"local-ai.cmd" status'; Where = 'another folder'; Make = { Join-Path $TestDrive ([guid]::NewGuid().ToString('N')) } }
         @{ Call = '"local-ai" status'; Where = 'the folder that LOCALAPPDATA and Programs\local-ai-launcher name without a backslash between them'
@@ -937,7 +937,7 @@ Describe 'Install-LocalAILauncher and the shim' {
         $plain.Lines[0] | Should -BeExactly 'VERSION v1.0.0'
     }
 
-    It 'runs from the install folder when LOCALAPPDATA is spelled <Case>' -ForEach @(
+    It 'runs from the install folder when LOCALAPPDATA is spelled <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'with a backslash at its end'; Make = { "$($install.LocalAppData)\" } }
         @{ Case = 'with two backslashes at its end'; Make = { "$($install.LocalAppData)\\" } }
         @{ Case = 'with a dot segment at its end'; Make = { "$($install.LocalAppData)\." } }
@@ -952,7 +952,7 @@ Describe 'Install-LocalAILauncher and the shim' {
         $run.Lines[0] | Should -BeExactly 'VERSION v1.0.0'
     }
 
-    It 'refuses to run, even by its full path, when LOCALAPPDATA <Case>' -ForEach @(
+    It 'refuses to run, even by its full path, when LOCALAPPDATA <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'names another folder'; Make = { Join-Path $TestDrive 'another-LocalAppData' } }
         @{ Case = 'is not set'; Make = { $null } }
     ) {
@@ -978,20 +978,20 @@ Describe 'Remove-OldLauncherVersion' {
         $left = { @(Get-ChildItem -LiteralPath $install.Versions | ForEach-Object { $_.Name } | Sort-Object) }
     }
 
-    It 'keeps the active, the previous and the running version and the one update stages, counting them first' {
+    It 'keeps the active, the previous and the running version and the one update stages, counting them first' -Tag 'Windows' {
         $removed = & $prune 2 @('v1.0.0', 'v0.8.0', 'v1.0.0', 'v1.1.0')
         @($removed | Sort-Object) | Should -Be @((Join-Path $install.Versions 'v0.10.0'), (Join-Path $install.Versions 'v0.9.0'))
         & $left | Should -Be @('notes', 'v0.6.0', 'v0.7.0', 'v0.8.0', 'v1.0', 'v1.0.0')
         Test-Path -LiteralPath (Join-Path $outside 'local-ai-release.json') | Should -BeTrue
     }
 
-    It 'keeps the newest others, by version and not by name, up to the number to keep' {
+    It 'keeps the newest others, by version and not by name, up to the number to keep' -Tag 'Windows' {
         $removed = & $prune 3 @('v1.0.0')
         @($removed) | Should -Be @((Join-Path $install.Versions 'v0.8.0'))
         & $left | Should -Be @('notes', 'v0.10.0', 'v0.6.0', 'v0.7.0', 'v0.9.0', 'v1.0', 'v1.0.0')
     }
 
-    It 'warns and goes on when a version cannot be deleted, as while a window works in it' {
+    It 'warns and goes on when a version cannot be deleted, as while a window works in it' -Tag 'Windows' {
         Mock Remove-LocalAIFolder -ModuleName LocalAI -MockWith { [IO.Directory]::Delete($Path, $true) }
         Mock Remove-LocalAIFolder -ModuleName LocalAI -ParameterFilter { $Path -like '*\v0.9.0' } -MockWith { throw 'Windows refuses to rename it.' }
         $warnings = @(Invoke-ModuleFunction 'Remove-OldLauncherVersion' @{ InstallRoot = $install.Root; Keep = 2; Protect = @('v1.0.0', 'v0.8.0') } 3>&1 |
@@ -1111,7 +1111,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         Should -Invoke Invoke-LauncherChild -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'stages a newer release, releases the lock, then hands over to its update with -ActivateLauncher and returns its exit code' {
+    It 'stages a newer release, releases the lock, then hands over to its update with -ActivateLauncher and returns its exit code' -Tag 'Windows' {
         $world.ChildCode = 2
         $run = Invoke-TestSelfUpdate -Context $context
         $run.Result | Should -Be 2
@@ -1126,13 +1126,13 @@ Describe 'Invoke-LauncherSelfUpdate' {
         (Read-LocalAIState -Path $paths.State).Launcher.LastCheck.Latest | Should -BeExactly 'v1.1.0'
     }
 
-    It 'passes -Tools on to the version it hands over to' {
+    It 'passes -Tools on to the version it hands over to' -Tag 'Windows' {
         $context.Tools = $true
         $null = Invoke-TestSelfUpdate -Context $context
         $world.Child.ArgumentList | Should -Be @('update', '-Tools', '-ActivateLauncher', 'v1.1.0')
     }
 
-    It 'says the launcher stays as it is when the version it handed over to changed nothing, which stays staged' {
+    It 'says the launcher stays as it is when the version it handed over to changed nothing, which stays staged' -Tag 'Windows' {
         $world.Activate = $false
         $world.ChildCode = 2
         $run = Invoke-TestSelfUpdate -Context $context
@@ -1142,14 +1142,14 @@ Describe 'Invoke-LauncherSelfUpdate' {
         [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.0.0`r`n"
     }
 
-    It 'returns 1 when the version it handed over to ends with another exit code' {
+    It 'returns 1 when the version it handed over to ends with another exit code' -Tag 'Windows' {
         $world.ChildCode = -1
         $run = Invoke-TestSelfUpdate -Context $context
         $run.Result | Should -Be 1
         $run.Printed | Should -BeLike "*The launcher in $(Join-Path $install.Versions 'v1.1.0') ended with exit code -1.*"
     }
 
-    It 'warns that it could not check, and goes on in this version, when <Case>' -ForEach @(
+    It 'warns that it could not check, and goes on in this version, when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'there is no network'; Status = 0; Description = ''; Headers = @{}; Reason = 'Unable to connect to the remote server' }
         @{ Case = "GitHub's hourly limit is used up"; Status = 403; Description = 'rate limit exceeded'; Headers = @{ 'X-RateLimit-Remaining' = '0'; 'X-RateLimit-Reset' = '1767225600' }
             Reason = 'GitHub answered HTTP 403 rate limit exceeded, as the requests it answers for this address in an hour are used up until *' }
@@ -1183,7 +1183,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         ($null -ne $hold.Mutex) | Should -BeTrue
     }
 
-    It 'changes nothing and returns 1 when <Case>' -ForEach @(
+    It 'changes nothing and returns 1 when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'the release is not immutable'; Setup = { $world.Release = Get-TestReleaseObject -Tag 'v1.1.0' -Digest $world.Digest -Fields @{ immutable = $false } }
             Message = '*The release v1.1.0 is not immutable*' }
         @{ Case = 'the latest release is a prerelease'; Setup = { $world.Release = Get-TestReleaseObject -Tag 'v1.1.0' -Digest $world.Digest -Fields @{ prerelease = $true } }
@@ -1230,7 +1230,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         Should -Invoke Invoke-LauncherChild -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'prunes, once it has staged the new version, the versions Launcher.KeepVersions does not keep, never the previous one' {
+    It 'prunes, once it has staged the new version, the versions Launcher.KeepVersions does not keep, never the previous one' -Tag 'Windows' {
         $install = Write-TestLauncherInstall -Tags @('v0.8.0', 'v0.9.0', 'v1.0.0') -Current 'v1.0.0'
         $context.RepoRoot = Join-Path $install.Versions 'v1.0.0'
         $context.InstallRoot = $install.Root
@@ -1459,7 +1459,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         (Read-LocalAIState -Path $paths.State).Launcher.ContainsKey('Version') | Should -BeFalse
     }
 
-    It 'keeps current and state.json as they were when going back stops at <Case>, before any part changed' -ForEach @(
+    It 'keeps current and state.json as they were when going back stops at <Case>, before any part changed' -Tag 'Windows' -ForEach @(
         @{ Case = 'the stop'; Setup = { Mock Stop-LocalAI -ModuleName LocalAI -MockWith { 1 } } }
         @{ Case = 'a busy program'; Setup = {
                 $world.Plan.Components = @(@{ Name = 'Files'; Display = 'File tools'; Changes = @('mcpo a -> b'); Problem = $null; Note = $null })
@@ -1709,7 +1709,7 @@ Describe 'Invoke-LauncherRollback' {
         Exit-LocalAILock -Mutex $hold.Mutex
     }
 
-    It 'asks for the typed word rollback and hands over to the update of the version before, offline, with current and state.json still as they were' {
+    It 'asks for the typed word rollback and hands over to the update of the version before, offline, with current and state.json still as they were' -Tag 'Windows' {
         $run = Invoke-TestRollback -Context $context
         $run.Code | Should -Be @(0)
         @($world.Questions) | Should -Be @('Go back to the launcher v1.0.0?|rollback')
@@ -1980,7 +1980,7 @@ Describe 'Invoke-LauncherPassiveCheck' {
         }
     }
 
-    It 'asks GitHub with a 5 s timeout, records the answer and says in one line that a newer launcher is out, naming the update shortcut' {
+    It 'asks GitHub with a 5 s timeout, records the answer and says in one line that a newer launcher is out, naming the update shortcut' -Tag 'Windows' {
         $run = Invoke-TestPassiveCheck
         $run.Other | Should -BeNullOrEmpty
         $run.Returned | Should -Be @($true)
@@ -2073,14 +2073,14 @@ Describe 'New-LauncherCleanupCommand and Start-LauncherCleanup' {
             WaitFor = @(@{ Id = 4321; StartTicks = 638000000000000000 }, @{ Id = 99; StartTicks = 5 }); CurrentTicks = 639000000000000007 }
     }
 
-    It 'runs hidden Windows PowerShell on the script, passed as -EncodedCommand and never from a file, in the temp folder' {
+    It 'runs hidden Windows PowerShell on the script, passed as -EncodedCommand and never from a file, in the temp folder' -Tag 'Windows' {
         $command.FilePath | Should -Be (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
         $command.WorkingDirectory | Should -BeExactly 'C:\Users\User\AppData\Local\Temp\'
         $command.ArgumentList | Should -Match '\A-NoLogo -NoProfile -NonInteractive -EncodedCommand [A-Za-z0-9+/]+={0,2}\z'
         [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(($command.ArgumentList -split ' ')[-1])) | Should -BeExactly $command.Script
     }
 
-    It 'deletes exactly the install folder, once those processes have exited, within 15 minutes, and notes the outcome in its log' {
+    It 'deletes exactly the install folder, once those processes have exited, within 15 minutes, and notes the outcome in its log' -Tag 'Windows' {
         $script = $command.Script
         $script | Should -BeLike "*`$root = '$($install.Root)'*"
         $script | Should -BeLike "*`$log = '$log'*"
@@ -2117,7 +2117,7 @@ Describe 'New-LauncherCleanupCommand and Start-LauncherCleanup' {
         $strings | Should -Contain $quotedLog
     }
 
-    It 'keeps the folder when install.ps1 sets it up again while a window still works in it, so that the script retries the move' {
+    It 'keeps the folder when install.ps1 sets it up again while a window still works in it, so that the script retries the move' -Tag 'Windows' {
         $currentFile = Join-Path $install.Root 'current'
         $runLog = Join-Path $TestDrive 'held\local-ai-uninstall-cleanup.log'
         $null = New-Item -ItemType Directory -Path (Split-Path $runLog -Parent)
@@ -2169,7 +2169,7 @@ Describe 'New-LauncherCleanupCommand and Start-LauncherCleanup' {
         Test-Path -LiteralPath (Join-Path $install.Root 'current') | Should -BeTrue
     }
 
-    It 'names this process, and the cmd.exe that started it when there is one, for the removal to wait for' {
+    It 'names this process, and the cmd.exe that started it when there is one, for the removal to wait for' -Tag 'Windows' {
         $processes = @(Invoke-ModuleFunction 'Get-LauncherConsoleProcess')
         $processes[0].Id | Should -Be $PID
         $processes[0].StartTicks | Should -Be ([Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().Ticks)
@@ -2207,7 +2207,7 @@ Describe 'The user Path in the registry' {
         $key.Kinds['Path'] | Should -Be ([Microsoft.Win32.RegistryValueKind]::ExpandString)
     }
 
-    It 'adds no second entry for the folder when the Path names it <Case>' -ForEach @(
+    It 'adds no second entry for the folder when the Path names it <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'in other case'; Make = { "C:\Tools;$($entry.ToUpperInvariant())" } }
         @{ Case = 'with a trailing backslash'; Make = { "$entry\;C:\Tools" } }
         @{ Case = 'through %LOCALAPPDATA%'; Make = { 'C:\Tools;%LOCALAPPDATA%\Programs\local-ai-launcher' } }
@@ -2246,7 +2246,7 @@ Describe 'The user Path in the registry' {
 }
 
 Describe 'Invoke-LauncherChild' {
-    It 'runs local-ai.ps1 of the other version in Windows PowerShell with RemoteSigned on this console, waits for it and returns its exit code' {
+    It 'runs local-ai.ps1 of the other version in Windows PowerShell with RemoteSigned on this console, waits for it and returns its exit code' -Tag 'Windows' {
         $seen = @{}
         Mock Start-Process -ModuleName LocalAI -MockWith {
             $process = [pscustomobject]@{ Handle = [IntPtr]1; ExitCode = 2; Waited = $false }
@@ -2382,7 +2382,7 @@ Describe 'install.ps1' {
         $repo.DefaultValue.Value | Should -BeExactly (Get-LocalAISettings -DefaultsPath (Join-Path (Split-Path $PSScriptRoot -Parent) 'config\defaults.psd1')).Launcher.Repo
     }
 
-    It 'Invoke-LauncherSetup runs Install-LocalAILauncher of the staged version in Windows PowerShell with RemoteSigned on this console' {
+    It 'Invoke-LauncherSetup runs Install-LocalAILauncher of the staged version in Windows PowerShell with RemoteSigned on this console' -Tag 'Windows' {
         $seen = @{}
         Mock Start-Process {
             $process = [pscustomobject]@{ Handle = [IntPtr]1; ExitCode = 0; Waited = $false }
@@ -2455,7 +2455,7 @@ Describe 'install.ps1' {
             $env:LOCALAPPDATA = $savedLocalAppData
         }
 
-        It 'installs the latest release: checks and stages it, has that version set up the shim and current, and names the next step' {
+        It 'installs the latest release: checks and stages it, has that version set up the shim and current, and names the next step' -Tag 'Windows' {
             $printed = & $install
             Should -Invoke Get-AppDataRedirection -Times 1 -Exactly -ParameterFilter { $LocalAppData -eq $local }
             Should -Invoke Get-LauncherRelease -Times 1 -Exactly -ParameterFilter { $Repo -ceq 'Ochsyp/local-ai-launcher' -and $Tag -eq '' -and $TimeoutSeconds -eq 15 }
@@ -2469,12 +2469,12 @@ Describe 'install.ps1' {
             $printed | Should -Contain "Next, run: & `"$destShim`" install"
         }
 
-        It 'asks GitHub for the release that -Tag names' {
+        It 'asks GitHub for the release that -Tag names' -Tag 'Windows' {
             $null = & $install @{ Tag = 'v1.1.0' }
             Should -Invoke Get-LauncherRelease -Times 1 -Exactly -ParameterFilter { $Tag -ceq 'v1.1.0' }
         }
 
-        It 'names <Next> as the next step when install-stamp.json <Case>' -ForEach @(
+        It 'names <Next> as the next step when install-stamp.json <Case>' -Tag 'Windows' -ForEach @(
             @{ Case = 'records Ollama, Model and OpenWebUI, as after an install from a git clone'; Next = 'status'
                 Stamp = '{"Ollama": {"Version": "0.40.11"}, "Model": {"Alias": "local-chat"}, "OpenWebUI": {"Version": "0.12.4"}, "ComfyUI": {"Commit": "a"}}' }
             @{ Case = 'records no OpenWebUI'; Next = 'install'; Stamp = '{"Ollama": {"Version": "0.40.11"}, "Model": {"Alias": "local-chat"}}' }
@@ -2493,13 +2493,13 @@ Describe 'install.ps1' {
             }
         }
 
-        It 'names status for a new console window with -AddToPath when install-stamp.json records the parts' {
+        It 'names status for a new console window with -AddToPath when install-stamp.json records the parts' -Tag 'Windows' {
             $null = Write-TestFile "$(Split-Path $local -Leaf)\local-ai\install-stamp.json" '{"Ollama": {"Version": "0.40.11"}, "Model": {"Alias": "local-chat"}, "OpenWebUI": {"Version": "0.12.4"}}'
             $printed = & $install @{ AddToPath = $true }
             $printed | Should -Contain 'Next, open a new console window and run: local-ai status'
         }
 
-        It 'refuses inside an app package, which the probe of <Case> finds, before it asks GitHub' -ForEach @(
+        It 'refuses inside an app package, which the probe of <Case> finds, before it asks GitHub' -Tag 'Windows' -ForEach @(
             @{ Case = '%LOCALAPPDATA%'; Shell = ''; Probed = 1 }
             @{ Case = 'the known folder, when %LOCALAPPDATA% names another one'; Shell = 'C:\Users\User\AppData\Local'; Probed = 2 }
         ) {
@@ -2515,7 +2515,7 @@ Describe 'install.ps1' {
             Test-Path -LiteralPath $local | Should -BeFalse
         }
 
-        It 'changes nothing when the download cannot be reached, and removes the empty folders it made' {
+        It 'changes nothing when the download cannot be reached, and removes the empty folders it made' -Tag 'Windows' {
             Mock Save-LauncherRelease {
                 $null = New-Item -ItemType Directory -Force -Path (Join-Path $InstallRoot 'staging')
                 throw (New-LauncherProblem -Kind 'Unreachable' -Message 'the download of local-ai-launcher-1.1.0.zip failed: Unable to connect to the remote server')
@@ -2526,7 +2526,7 @@ Describe 'install.ps1' {
             Should -Invoke Invoke-LauncherSetup -Times 0 -Exactly
         }
 
-        It 'stops on a release that fails a check, and keeps an install folder that was there' {
+        It 'stops on a release that fails a check, and keeps an install folder that was there' -Tag 'Windows' {
             $null = New-Item -ItemType Directory -Force -Path (Join-Path $dest 'staging')
             Mock Get-LauncherRelease { throw (New-LauncherProblem -Kind 'Refused' -Message 'The release v1.1.0 is a draft, which the launcher never installs.') }
             { & $install } | Should -Throw -ExpectedMessage 'The release v1.1.0 is a draft, which the launcher never installs. Nothing was changed.'
@@ -2534,7 +2534,7 @@ Describe 'install.ps1' {
             Test-Path -LiteralPath (Join-Path $dest 'staging') | Should -BeTrue
         }
 
-        It 'refuses while the whole version <Active> runs there, <Case>' -ForEach @(
+        It 'refuses while the whole version <Active> runs there, <Case>' -Tag 'Windows' -ForEach @(
             @{ Active = 'v1.2.0'; Case = 'as it never goes back'
                 Message = "*runs v1.2.0, which is newer than v1.1.0, and install.ps1 never goes back; 'local-ai update -Rollback' returns*Nothing was changed." }
             @{ Active = 'v1.0.0'; Case = 'as update moves between versions'
@@ -2546,7 +2546,7 @@ Describe 'install.ps1' {
             [IO.File]::ReadAllText((Join-Path $existing.Root 'current')) | Should -BeExactly "$Active`r`n"
         }
 
-        It 'replaces a version that current names but that is missing, and sets up the version that runs again' {
+        It 'replaces a version that current names but that is missing, and sets up the version that runs again' -Tag 'Windows' {
             $missing = Write-TestLauncherInstall -Tags @() -Current 'v1.0.0'
             $printed = Install-LauncherFromRelease -LocalAppData $missing.LocalAppData -ShellLocalAppData $missing.LocalAppData 6>&1 | ForEach-Object { "$_" }
             $printed | Should -Contain 'The version v1.0.0 that current names is missing or damaged, so v1.1.0 takes its place.'
@@ -2557,13 +2557,13 @@ Describe 'install.ps1' {
             Test-Path -LiteralPath (Join-Path $same.Root 'local-ai.cmd') | Should -BeTrue
         }
 
-        It 'fails, naming the exit code, when the setup in Windows PowerShell fails, and then leaves the Path alone' {
+        It 'fails, naming the exit code, when the setup in Windows PowerShell fails, and then leaves the Path alone' -Tag 'Windows' {
             Mock Invoke-LauncherSetup { 1 }
             { & $install @{ AddToPath = $true } } | Should -Throw -ExpectedMessage "Windows PowerShell could not set up $dest with the LocalAI.psm1 of v1.1.0 (exit code 1). v1.1.0 stays in*"
             Should -Invoke Get-LauncherEnvironmentKey -Times 0 -Exactly
         }
 
-        It '-AddToPath adds the install folder to the user Path in the registry, keeping its kind, and tells running programs' {
+        It '-AddToPath adds the install folder to the user Path in the registry, keeping its kind, and tells running programs' -Tag 'Windows' {
             $printed = & $install @{ AddToPath = $true }
             $key.Values['Path'] | Should -BeExactly "%USERPROFILE%\bin;C:\Tools;$dest"
             $key.Kinds['Path'] | Should -Be ([Microsoft.Win32.RegistryValueKind]::ExpandString)
@@ -2573,7 +2573,7 @@ Describe 'install.ps1' {
             $printed | Should -Contain 'Next, open a new console window and run: local-ai install'
         }
 
-        It '-AddToPath only warns when Windows cannot tell running programs, as the Path holds the folder already' {
+        It '-AddToPath only warns when Windows cannot tell running programs, as the Path holds the folder already' -Tag 'Windows' {
             Mock Send-LauncherSettingChange { throw 'Add-Type could not compile the binding.' }
             $printed = @(& $install @{ AddToPath = $true } 3>&1 | ForEach-Object { "$_" })
             $key.Values['Path'] | Should -BeExactly "%USERPROFILE%\bin;C:\Tools;$dest"
@@ -2582,7 +2582,7 @@ Describe 'install.ps1' {
             $printed | Should -Contain 'Next, open a new console window and run: local-ai install'
         }
 
-        It '-AddToPath writes nothing and tells nobody when the Path names the folder already' {
+        It '-AddToPath writes nothing and tells nobody when the Path names the folder already' -Tag 'Windows' {
             $key = Get-TestEnvironmentKey -Value "C:\Tools;$($dest.ToUpperInvariant())\" -Kind ([Microsoft.Win32.RegistryValueKind]::String)
             $printed = & $install @{ AddToPath = $true }
             $key.Writes.Count | Should -Be 0
@@ -2590,21 +2590,21 @@ Describe 'install.ps1' {
             $printed | Should -Contain "Your Path names $dest already."
         }
 
-        It '-AddToPath leaves a Path that holds no text alone, and says that the launcher is installed' {
+        It '-AddToPath leaves a Path that holds no text alone, and says that the launcher is installed' -Tag 'Windows' {
             $key = Get-TestEnvironmentKey -Value 5 -Kind ([Microsoft.Win32.RegistryValueKind]::DWord)
             { & $install @{ AddToPath = $true } } |
                 Should -Throw -ExpectedMessage "The launcher v1.1.0 is installed in $dest, but your Path is unchanged: The user's Path in HKCU\Environment is a DWord value*"
             $key.Writes.Count | Should -Be 0
         }
 
-        It '-Shortcuts runs local-ai shortcuts through the shim it set up' {
+        It '-Shortcuts runs local-ai shortcuts through the shim it set up' -Tag 'Windows' {
             $env:LOCALAPPDATA = $local
             $releaseFiles = @{ 'local-ai.cmd' = "@echo off`r`necho %*> `"%~dp0arguments.txt`"`r`nexit /b 0`r`n" }
             $null = & $install @{ Shortcuts = $true }
             [IO.File]::ReadAllText((Join-Path $dest 'versions\v1.1.0\arguments.txt')).Trim() | Should -BeExactly 'shortcuts'
         }
 
-        It '-Shortcuts only warns when local-ai shortcuts ends with warnings' {
+        It '-Shortcuts only warns when local-ai shortcuts ends with warnings' -Tag 'Windows' {
             $env:LOCALAPPDATA = $local
             $releaseFiles = @{ 'local-ai.cmd' = "@echo off`r`nexit /b 2`r`n" }
             $printed = @(& $install @{ Shortcuts = $true } 3>&1 | ForEach-Object { "$_" })
@@ -2612,7 +2612,7 @@ Describe 'install.ps1' {
             $printed | Should -Contain "The launcher v1.1.0 is installed in $dest."
         }
 
-        It '-Shortcuts fails, saying that the launcher is installed, when local-ai shortcuts fails' {
+        It '-Shortcuts fails, saying that the launcher is installed, when local-ai shortcuts fails' -Tag 'Windows' {
             $env:LOCALAPPDATA = $local
             $releaseFiles = @{ 'local-ai.cmd' = "@echo off`r`nexit /b 1`r`n" }
             { & $install @{ Shortcuts = $true } } | Should -Throw -ExpectedMessage "The launcher v1.1.0 is installed in $dest, but 'local-ai shortcuts' failed with exit code 1;*"
@@ -2679,7 +2679,7 @@ Describe 'install.ps1 run as irm | iex runs it' {
         $env:LOCALAPPDATA = $savedLocalAppData
     }
 
-    It 'installs the latest release, and leaves no function, variable, module or preference of its own in the session' {
+    It 'installs the latest release, and leaves no function, variable, module or preference of its own in the session' -Tag 'Windows' {
         $preference = $ErrorActionPreference
         Invoke-Expression $installText 6>$null
         [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0`r`n"
@@ -2697,7 +2697,7 @@ Describe 'install.ps1 run as irm | iex runs it' {
         }
     }
 
-    It 'takes -Tag and -AddToPath through a script block made of its text' {
+    It 'takes -Tag and -AddToPath through a script block made of its text' -Tag 'Windows' {
         $key = Get-TestEnvironmentKey -Value 'C:\Tools'
         Mock Get-LauncherEnvironmentKey { $key }
         Mock Send-LauncherSettingChange
@@ -2708,7 +2708,7 @@ Describe 'install.ps1 run as irm | iex runs it' {
         [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0`r`n"
     }
 
-    It 'throws when GitHub cannot be reached, which changes nothing and leaves the window open' {
+    It 'throws when GitHub cannot be reached, which changes nothing and leaves the window open' -Tag 'Windows' {
         Mock Invoke-RestMethod { throw (Get-TestWebError) }
         { Invoke-Expression $installText 6>$null } | Should -Throw -ExpectedMessage 'Could not get the launcher from GitHub (Unable to connect to the remote server). Nothing was changed.'
         Test-Path -LiteralPath $local | Should -BeFalse
