@@ -2406,6 +2406,45 @@ function Install-LocalAITool {
     return $where
 }
 
+# Linux: delete the folders of other versions of the tool $Name in Paths.Tools that Install-LocalAITool made: <name>-<version> with a
+# local-ai-tool.json naming $Name, or one it left as <name>-<version>.partial. A folder a running program comes from stays, with a note, for the
+# next install. Links in a folder are removed, never followed. Returns nothing; a folder that cannot be deleted warns.
+function Remove-LocalAIOldTool {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the install verb, which offers no -WhatIf.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name
+    )
+    if (-not [IO.Directory]::Exists($Paths.Tools)) { return }
+    $current = (Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name).Folder
+    $label = if ($Name -eq 'Uv') { 'uv' } else { 'Ollama' }
+    $prefix = "$($Name.ToLowerInvariant())-"
+    $folders = @(Get-ChildItem -LiteralPath $Paths.Tools -Directory -Force -ErrorAction Stop | Where-Object {
+            $_.Name.StartsWith($prefix, [StringComparison]::Ordinal) -and $_.FullName -cne $current -and -not $_.LinkTarget
+        })
+    foreach ($folder in $folders) {
+        $marker = Join-Path $folder.FullName 'local-ai-tool.json'
+        $recorded = if ([IO.File]::Exists($marker)) { Read-LocalAIState -Path $marker } else { @{} }
+        if (-not ($folder.Name.EndsWith('.partial', [StringComparison]::Ordinal) -or [string]$recorded.Name -ceq $Name)) { continue }
+        $busy = @(Get-BusyProcess -Folder $folder.FullName)
+        if ($busy.Count -gt 0) {
+            Write-Host ("Kept $($folder.FullName): $(@($busy | ForEach-Object { "$($_.ProcessName) (PID $($_.Id))" }) -join ', ') runs from it. " +
+                'Run local-ai stop, and the next install removes it.')
+            continue
+        }
+        try {
+            # .NET deletes a link inside the folder, not what it points to.
+            [IO.Directory]::Delete($folder.FullName, $true)
+            Write-Host "Removed $label $(if ($recorded.Version) { "$($recorded.Version) " })from $($folder.FullName)."
+        } catch {
+            Write-Warning "Cannot remove $($folder.FullName): $($_.Exception.GetBaseException().Message)"
+        }
+    }
+}
+
 # Check, unless $Blobs (Get-OllamaModelBlob for Model.Source) already pass Test-ChatModelPin, that Ollama's store (OLLAMA_MODELS from
 # this process, then the User environment, else %USERPROFILE%\.ollama\models, on Linux ~/.ollama/models) has room for the pull of Model.Source: Model.Size less
 # the pinned blobs it already holds, such as the weights of an older alias. Returns nothing; throws or warns as Test-FreeSpace does.
@@ -2498,7 +2537,10 @@ function Install-LocalAI {
                 $null = Install-WingetPackage -Package $package -LogDir $paths.Logs -WarningVariable +warned
             }
         } else {
-            foreach ($name in 'Ollama', 'Uv') { $null = Install-LocalAITool -Settings $settings -Paths $paths -Name $name }
+            foreach ($name in 'Ollama', 'Uv') {
+                $null = Install-LocalAITool -Settings $settings -Paths $paths -Name $name
+                Remove-LocalAIOldTool -Settings $settings -Paths $paths -Name $name -WarningVariable +warned
+            }
         }
         $wait = Wait-OllamaServer -Url $url -PassThru -How 'install' -Paths $paths -Keep $settings.Logs.Keep
         $version = $wait.Version
@@ -3011,7 +3053,7 @@ function Get-GitHead {
 }
 
 # Return the running processes, as Get-Process lists them, whose program is one of the files $File or lies below one of the folders $Folder,
-# compared without case. Processes whose path this window cannot read are left out. Changes nothing.
+# compared without case on Windows and exactly on Linux. Processes whose path this window cannot read are left out. Changes nothing.
 function Get-BusyProcess {
     [CmdletBinding()]
     [OutputType([System.Diagnostics.Process])]
@@ -3019,13 +3061,14 @@ function Get-BusyProcess {
         [string[]]$Folder = @(),
         [string[]]$File = @()
     )
-    $below = @(foreach ($item in $Folder) { if ($item) { $item.TrimEnd('\') + '\' } })
+    $separator = [string][IO.Path]::DirectorySeparatorChar
+    $below = @(foreach ($item in $Folder) { if ($item) { $item.TrimEnd($separator) + $separator } })
     $programs = @($File | Where-Object { $_ })
-    $ignoreCase = [StringComparison]::OrdinalIgnoreCase
+    $comparison = if (Test-LocalAIWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     Get-Process -ErrorAction SilentlyContinue | Where-Object {
         $path = [string]$_.Path
-        $path -and (@($programs | Where-Object { $path.Equals($_, $ignoreCase) }).Count -gt 0 -or
-            @($below | Where-Object { $path.StartsWith($_, $ignoreCase) }).Count -gt 0)
+        $path -and (@($programs | Where-Object { $path.Equals($_, $comparison) }).Count -gt 0 -or
+            @($below | Where-Object { $path.StartsWith($_, $comparison) }).Count -gt 0)
     }
 }
 

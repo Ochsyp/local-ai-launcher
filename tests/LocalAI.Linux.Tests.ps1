@@ -388,6 +388,35 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
         Should -Invoke Invoke-WebRequest -ModuleName LocalAI -Times 1 -Exactly
     }
 
+    It 'removes the earlier versions it installed, but no folder of its own name it did not make, nothing a link leads to, and no folder in use' {
+        $old = Join-Path $paths.Tools 'ollama-0.40.11'
+        $busy = Join-Path $paths.Tools 'ollama-0.40.12'
+        $outside = Join-Path $TestDrive 'outside'
+        foreach ($folder in "$old/lib", "$busy/bin", (Join-Path $paths.Tools 'ollama-0.40.22.partial'), (Join-Path $paths.Tools 'ollama-mine'), (Join-Path $paths.Tools 'uv-0.13.1'), $outside) {
+            $null = New-Item -ItemType Directory -Force -Path $folder
+        }
+        foreach ($folder in $old, $busy) { Write-LocalAIState -Path (Join-Path $folder 'local-ai-tool.json') -State @{ Name = 'Ollama'; Version = (Split-Path -Leaf $folder).Substring(7) } }
+        Write-LocalAIState -Path (Join-Path $paths.Tools 'uv-0.13.1/local-ai-tool.json') -State @{ Name = 'Uv'; Version = '0.13.1' }
+        [IO.File]::WriteAllText((Join-Path $outside 'keep.txt'), 'not the launcher''s')
+        $null = New-Item -ItemType SymbolicLink -Path "$old/lib/outside" -Target $outside
+        # A program that runs from a folder keeps it.
+        $program = Join-Path $busy 'bin/sleep'
+        Copy-Item -LiteralPath (Get-Command -Name 'sleep' -CommandType Application)[0].Source -Destination $program
+        $running = [Diagnostics.Process]::Start($program, '60')
+        try {
+            $null = Invoke-ModuleFunction 'Install-LocalAITool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>$null
+            $output = Invoke-ModuleFunction 'Remove-LocalAIOldTool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>&1
+        } finally {
+            $running.Kill()
+            $null = $running.WaitForExit(5000)
+        }
+        @(Get-ChildItem -LiteralPath $paths.Tools -Force | ForEach-Object { $_.Name } | Sort-Object) |
+            Should -Be @('ollama-0.40.12', 'ollama-0.40.23', 'ollama-mine', 'uv-0.13.1')
+        Get-Content -LiteralPath (Join-Path $outside 'keep.txt') | Should -Be 'not the launcher''s'
+        ($output -join "`n") | Should -BeLike "*Removed Ollama 0.40.11 from $old.*"
+        ($output -join "`n") | Should -BeLike "*Kept $($busy): sleep (PID $($running.Id)) runs from it. Run local-ai stop, and the next install removes it.*"
+    }
+
     It 'deletes a download whose SHA-256 differs from the pin, and leaves no tool folder' {
         $settings.Tools.Ollama.Sha256 = '0' * 64
         { Invoke-ModuleFunction 'Install-LocalAITool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>$null } |

@@ -151,6 +151,7 @@ You need:
 
 No step needs root. `install` downloads the pinned uv and Ollama into
 `~/.local/share/local-ai/tools` and checks each against its SHA-256 before it unpacks it.
+It then removes the earlier versions it downloaded there, unless a program still runs from one.
 uv puts Open WebUI in `~/.local/share/uv` and `~/.local/bin`; Ollama keeps the model in
 `~/.ollama`.
 
