@@ -102,6 +102,18 @@ So an install whose shortcuts an earlier version created gets **Update Local AI*
 update. When that fails, `update` warns and returns 2, and `local-ai shortcuts` tries again.
 Shortcuts that point at a git clone or another folder stay as they are.
 
+**On Linux** the four are menu entries in `~/.local/share/applications/local-ai`, which follows
+`XDG_DATA_HOME`: `local-ai-start.desktop`, `local-ai-stop.desktop`, `local-ai-status.desktop` and
+`local-ai-update.desktop`. Desktop menus list them by the same names as on Windows.
+
+- Each runs `local-ai` with its verb in a terminal: the clone's, or for a release install the
+  shim in the install folder.
+- The terminal waits for Enter after `status`, after `update` and after any exit code other
+  than 0, as `local-ai.cmd` does.
+- Each entry records the `local-ai` it runs in `X-LocalAI-Target`, which `update` reads to find
+  this install's entries.
+- `-Remove`, `update` and `uninstall` handle them as on Windows.
+
 ## What status checks
 
 `status` reads only. It never starts the Ollama app. Its sections are:
@@ -136,7 +148,12 @@ Shortcuts that point at a git clone or another folder stay as they are.
   `local-ai update`; a missing part names `local-ai install`. A ComfyUI venv on the Microsoft
   Store Python shows a line that says how to replace it.
 - **Doctor checks**: the PowerShell version, Group Policy execution policies, launcher files
-  that carry the download mark (`Zone.Identifier`), and the page file.
+  that carry the download mark (`Zone.Identifier`), and the page file. On Linux in place of the
+  last three:
+  - the `local-ai` that runs by its name, and where its link leads;
+  - whether `systemd-inhibit` can keep the PC awake during `install` and `update`;
+  - memory, swap and the kernel's overcommit mode, with advice when `vm.overcommit_memory` is 2
+    and a commit limit below 20 GB leaves too little for `Images.UnloadChat`.
 - **Logs**: the log files, the last error of the newest launcher run, and partial downloads
   left behind.
 
@@ -163,4 +180,4 @@ Nothing is written inside this repository, or inside the folder of a release ver
 | Open WebUI's embedding model, downloaded at its first start | `%USERPROFILE%\.cache\huggingface` |
 | ComfyUI, its `.venv` and the checkpoint | `%USERPROFILE%\ComfyUI` (`ComfyUI.Dir`), on Linux `~/ComfyUI` |
 | The chat model | Ollama's store (`OLLAMA_MODELS`, else `%USERPROFILE%\.ollama\models`) |
-| Start menu shortcuts | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI` |
+| Start menu shortcuts | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI`, on Linux the menu entries in `~/.local/share/applications/local-ai` |

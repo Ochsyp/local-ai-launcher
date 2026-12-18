@@ -129,6 +129,11 @@ Describe 'The platform layer' {
         }
 
         It 'refuses a verb that does not run on Linux before it touches anything' {
+            # Every verb runs on Linux today, so a stand-in table marks one as Windows-only.
+            Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith {
+                @{ shortcuts = @{ Function = 'Set-LocalAIShortcut'; Switches = @('Remove'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'
+                        Redirected = 'Refuse'; Linux = $false } }
+            }
             $root = Join-Path $TestDrive 'refused'
             $output = Invoke-LocalAI -Verb shortcuts -Root $root -LockName "Local\LocalAITest-$([guid]::NewGuid().ToString('N'))" 6>&1
             $output[-1] | Should -Be 1
@@ -162,9 +167,9 @@ Describe 'The platform layer' {
             Invoke-ModuleFunction 'Test-LocalAIFullPath' @{ Path = $Path } | Should -Be $Expected
         }
 
-        It 'runs every verb but shortcuts on Linux too, and shortcuts on Windows only for now' {
+        It 'runs every verb on Linux too' {
             $verbs = Invoke-ModuleFunction 'Get-LocalAIVerb'
-            @($verbs.Keys | Where-Object { $verbs[$_].Linux } | Sort-Object) | Should -Be @('install', 'start', 'status', 'stop', 'uninstall', 'update')
+            @($verbs.Keys | Where-Object { $verbs[$_].Linux } | Sort-Object) | Should -Be @('install', 'shortcuts', 'start', 'status', 'stop', 'uninstall', 'update')
         }
     }
 }

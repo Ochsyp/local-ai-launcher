@@ -1188,6 +1188,8 @@ Describe 'Set-LocalAIShortcut' {
         Mock Get-WScriptShell -ModuleName LocalAI -MockWith { $shell }
         Mock Get-OllamaIcon -ModuleName LocalAI -MockWith { $icon }
         Mock Update-SessionPath -ModuleName LocalAI
+        # The Windows shortcuts, through the stand-in WScript.Shell, on Linux too; tests\LocalAI.Linux.Tests.ps1 has the menu entries.
+        Mock Test-LocalAIWindows -ModuleName LocalAI -MockWith { $true }
     }
 
     It 'creates Start, Stop, Status and Update shortcuts that run local-ai.cmd with their verb in a normal window, with the Ollama icon' -Tag 'Windows' {
@@ -1375,6 +1377,8 @@ Describe 'Update-LocalAIShortcut' {
         $saves = New-Object System.Collections.Generic.List[string]
         $shell = Get-FakeShell -Store $store -Saves $saves
         Mock Get-WScriptShell -ModuleName LocalAI -MockWith { $shell }
+        # The Windows shortcuts on Linux too; tests\LocalAI.Linux.Tests.ps1 has the menu entries.
+        Mock Test-LocalAIWindows -ModuleName LocalAI -MockWith { $true }
         $seen = New-Object System.Collections.Generic.List[hashtable]
         Mock Set-LocalAIShortcut -ModuleName LocalAI -MockWith {
             $seen.Add($Context)

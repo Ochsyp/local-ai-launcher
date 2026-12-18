@@ -859,13 +859,19 @@ function Test-LocalAILockHeld {
 
 # Ask Windows to keep the PC awake while this thread runs (-Enabled $true), or hand sleep back
 # to the power plan (-Enabled $false). Changes no setting, and Windows drops the request when the
-# process exits. The kernel32 binding is compiled once per session. Does nothing on Linux yet.
+# process exits. The kernel32 binding is compiled once per session. On Linux, while systemd-inhibit
+# is on PATH, it holds a block on idle and sleep through logind (Start-LinuxKeepAwake) instead.
 function Set-LocalAIKeepAwake {
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)][bool]$Enabled
     )
-    if (-not (Test-LocalAIWindows)) { return }
+    if (-not (Test-LocalAIWindows)) {
+        if ($PSCmdlet.ShouldProcess('this PC', "keep awake: $Enabled")) {
+            if ($Enabled) { Start-LinuxKeepAwake } else { Stop-LinuxKeepAwake }
+        }
+        return
+    }
     if (-not ('LocalAI.NativeMethods' -as [type])) {
         Add-Type -Namespace LocalAI -Name NativeMethods -MemberDefinition @'
 [DllImport("kernel32.dll")]
@@ -880,6 +886,82 @@ public static extern uint SetThreadExecutionState(uint esFlags);
             Write-Warning 'Windows refused the keep-awake request.'
         }
     }
+}
+
+# The program Start-LinuxKeepAwake runs, looked up on PATH; the tests name a stand-in, so that they never keep the PC they run on awake.
+$script:LocalAIKeepAwakeCommand = 'systemd-inhibit'
+
+# Linux: start systemd-inhibit, unless it already runs for this process, so that logind keeps the PC from going idle or to sleep while it runs; it holds
+# the block for a sh loop that ends once this process has, so the block ends with this process even when it is killed. Closing a laptop's lid still
+# suspends it, as logind ignores such a block for the lid by default. Without systemd-inhibit on PATH it does nothing; a start that fails only warns.
+function Start-LinuxKeepAwake {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by Set-LocalAIKeepAwake, which offers -WhatIf.')]
+    [CmdletBinding()]
+    param()
+    $running = $script:LocalAIKeepAwake
+    if ($running -and -not $running.HasExited) { return }
+    $inhibit = @(Get-Command -Name $script:LocalAIKeepAwakeCommand -CommandType Application -ErrorAction SilentlyContinue)
+    if ($inhibit.Count -eq 0) {
+        Write-Verbose "$($script:LocalAIKeepAwakeCommand) is not on PATH, so nothing keeps this PC awake."
+        return
+    }
+    $info = New-Object Diagnostics.ProcessStartInfo -ArgumentList $inhibit[0].Source
+    foreach ($argument in @('--what=idle:sleep', '--who=Local AI launcher', '--why=local-ai install or update is running', '--mode=block',
+            'sh', '-c', 'while kill -0 "$0" 2>/dev/null; do sleep 5; done', [string]$PID)) {
+        $info.ArgumentList.Add($argument)
+    }
+    # Its own input and output, so it never reads this console or writes into it.
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    try {
+        $script:LocalAIKeepAwake = [Diagnostics.Process]::Start($info)
+    } catch {
+        Write-Warning "Could not keep this PC awake through systemd-inhibit: $($_.Exception.Message)"
+    }
+}
+
+# Linux: end the systemd-inhibit that Start-LinuxKeepAwake started, and the loop it runs, which hands idle and sleep back to the desktop's power settings.
+function Stop-LinuxKeepAwake {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by Set-LocalAIKeepAwake, which offers -WhatIf.')]
+    [CmdletBinding()]
+    param()
+    $running = $script:LocalAIKeepAwake
+    $script:LocalAIKeepAwake = $null
+    if (-not $running) { return }
+    try {
+        if (-not $running.HasExited) {
+            $running.Kill($true)
+            $null = $running.WaitForExit(5000)
+        }
+    } catch {
+        Write-Verbose "systemd-inhibit had ended already: $($_.Exception.Message)"
+    } finally {
+        $running.Dispose()
+    }
+}
+
+# Linux: return what /proc says of memory as @{ TotalBytes; SwapBytes; CommitLimitBytes; Overcommit }, from MemTotal, SwapTotal and CommitLimit in
+# $MeminfoPath and the mode in $OvercommitPath (0 heuristic, 1 always, 2 never beyond CommitLimit). Throws when a file cannot be read. Reads only.
+function Get-LinuxMemoryStatus {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [string]$MeminfoPath = '/proc/meminfo',
+        [string]$OvercommitPath = '/proc/sys/vm/overcommit_memory'
+    )
+    $values = @{}
+    foreach ($line in [IO.File]::ReadAllLines($MeminfoPath)) {
+        if ($line -match '^(\w+):\s+(\d+) kB\z') { $values[$Matches[1]] = [long]$Matches[2] * 1024 }
+    }
+    foreach ($name in 'MemTotal', 'SwapTotal', 'CommitLimit') {
+        if (-not $values.ContainsKey($name)) { throw "$MeminfoPath names no $name." }
+    }
+    return @{ TotalBytes = $values['MemTotal']; SwapBytes = $values['SwapTotal']; CommitLimitBytes = $values['CommitLimit']
+        Overcommit = [int]([IO.File]::ReadAllText($OvercommitPath).Trim()) }
 }
 
 # Return the Ollama base URL without a trailing '/': $Setting when it is not empty, else OLLAMA_HOST
@@ -6957,8 +7039,9 @@ function Get-StatusPinSection {
 }
 
 # Return the status section of doctor checks, which never change the exit code: the PowerShell version, Group Policy execution policies, Zone.Identifier
-# marks in $RepoRoot, and the page file, with advice while $Settings has Images.UnloadChat on; on Linux, where those three are no matter, only the
-# PowerShell version. Reads only.
+# marks in $RepoRoot, and the page file, with advice while $Settings has Images.UnloadChat on. On Linux, where those three are no matter, the PowerShell
+# version, the local-ai that runs by its name, whether systemd-inhibit can keep the PC awake (Start-LinuxKeepAwake), and memory and swap, with advice
+# when the kernel's strict overcommit leaves too little for Images.UnloadChat. Reads only.
 function Get-StatusDoctorSection {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -6971,7 +7054,10 @@ function Get-StatusDoctorSection {
     $add = { param([string]$Level, [string]$Text) $section.Lines.Add([ordered]@{ level = $Level; text = $Text }) }
     $data.powerShell = [string]$PSVersionTable.PSVersion
     & $add 'fact' "PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))."
-    if (-not (Test-LocalAIWindows)) { return $section }
+    if (-not (Test-LocalAIWindows)) {
+        Add-LinuxDoctorCheck -Section $section -Settings $Settings
+        return $section
+    }
 
     try {
         $policies = @(Get-ExecutionPolicy -List)
@@ -7028,6 +7114,57 @@ function Get-StatusDoctorSection {
         & $add 'info' "The page file settings cannot be read: $($_.Exception.Message)"
     }
     return $section
+}
+
+# Linux: add the doctor checks of Get-StatusDoctorSection to $Section: the local-ai that PATH runs by its name, systemd-inhibit for keep-awake, and memory
+# and swap (Get-LinuxMemoryStatus), with advice while $Settings has Images.UnloadChat on and vm.overcommit_memory is 2 with a commit limit below 20 GB.
+# Reads only.
+function Add-LinuxDoctorCheck {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Section,
+        [hashtable]$Settings
+    )
+    $data = $Section.Data
+    $add = { param([string]$Level, [string]$Text) $Section.Lines.Add([ordered]@{ level = $Level; text = $Text }) }
+
+    $command = @(Get-Command -Name 'local-ai' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($command.Count -gt 0) {
+        $path = [string]$command[0].Source
+        $target = Resolve-LinuxRealPath -Path $path
+        $data.localAiCommand = [ordered]@{ path = $path; target = $target }
+        $leads = if ($target -cne $path) { ", which leads to $target" } else { '' }
+        & $add 'fact' "local-ai runs $path by its name$leads."
+    } else {
+        $data.localAiCommand = $null
+        & $add 'info' ("No local-ai is on PATH, so it runs only by its path. install.ps1 -AddToPath links a release install's in ~/.local/bin; for a git " +
+            'checkout, link its local-ai there yourself.')
+    }
+
+    $inhibit = @(Get-Command -Name $script:LocalAIKeepAwakeCommand -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1)
+    $data.keepAwake = if ($inhibit.Count -gt 0) { [string]$inhibit[0].Source } else { $null }
+    if ($data.keepAwake) {
+        & $add 'fact' "install and update keep this PC from going idle or to sleep through $($data.keepAwake)."
+    } else {
+        & $add 'info' ('systemd-inhibit is not on PATH, so install and update cannot keep this PC from going to sleep during long downloads; turn off ' +
+            'automatic suspend while they run.')
+    }
+
+    try {
+        $memory = Get-LinuxMemoryStatus
+        $data.memory = [ordered]@{ totalBytes = $memory.TotalBytes; swapBytes = $memory.SwapBytes; commitLimitBytes = $memory.CommitLimitBytes
+            overcommit = $memory.Overcommit }
+        & $add 'fact' ("Memory $(Format-LocalAISize -Bytes $memory.TotalBytes), swap $(Format-LocalAISize -Bytes $memory.SwapBytes); " +
+            "vm.overcommit_memory $($memory.Overcommit), commit limit $(Format-LocalAISize -Bytes $memory.CommitLimitBytes).")
+        # Reloading local-chat after an image commits about 11 GB, which strict overcommit refuses beyond the commit limit.
+        if ($Settings -and $Settings.Images.Enabled -and $Settings.Images.UnloadChat -and $memory.Overcommit -eq 2 -and $memory.CommitLimitBytes -lt 20GB) {
+            & $add 'advice' ("Images.UnloadChat makes Ollama reload $($Settings.Model.Alias) after every image, which commits about 11 GB of memory, and " +
+                "vm.overcommit_memory 2 refuses memory beyond the commit limit of $(Format-LocalAISize -Bytes $memory.CommitLimitBytes), so such a reload " +
+                'can fail. Add swap, or raise vm.overcommit_ratio, until the commit limit reaches about 20 GB; the launcher never changes either.')
+        }
+    } catch {
+        & $add 'info' "Memory and swap cannot be read: $($_.Exception.Message)"
+    }
 }
 
 # Return the status section for the logs: the log files of each entry in $Services (the services section's data), the newest launcher transcript in
@@ -7281,17 +7418,87 @@ function Get-LocalAIShortcutSpec {
     # $Items joined as 'a', 'a and b' or 'a, b and c'.
     $join = { param([string[]]$Items) if ($Items.Count -gt 1) { ($Items[0..($Items.Count - 2)] -join ', ') + ' and ' + $Items[-1] } else { $Items -join '' } }
     $alias = $Settings.Model.Alias
-    @{ Name = 'Start Local AI.lnk'; Arguments = 'start'; Description = "Start $(& $join $names), with $alias in Ollama" }
-    @{ Name = 'Stop Local AI.lnk'; Arguments = 'stop'; Description = "Stop $(& $join $names), unload $alias from Ollama, and quit the Ollama app when local-ai started it" }
-    @{ Name = 'Status Local AI.lnk'; Arguments = 'status'; Description = "Show whether $(& $join (@('Ollama') + $names)) run, and what needs attention" }
-    @{ Name = 'Update Local AI.lnk'; Arguments = 'update'; Description = ('Bring a release install of the launcher to its latest release and every part to ' +
-            'its pin, after showing the plan and asking') }
+    # Windows names a shortcut by its title; a Linux menu entry has a file name of its own, as the Desktop Entry Specification asks, and its title inside.
+    $onWindows = Test-LocalAIWindows
+    $file = { param([string]$Title, [string]$Verb) if ($onWindows) { "$Title.lnk" } else { "local-ai-$Verb.desktop" } }
+    $quit = if ($onWindows) { ', and quit the Ollama app when local-ai started it' } else { '' }
+    @{ Name = (& $file 'Start Local AI' 'start'); Title = 'Start Local AI'; Arguments = 'start'; Description = "Start $(& $join $names), with $alias in Ollama" }
+    @{ Name = (& $file 'Stop Local AI' 'stop'); Title = 'Stop Local AI'; Arguments = 'stop'; Description = "Stop $(& $join $names), unload $alias from Ollama$quit" }
+    @{ Name = (& $file 'Status Local AI' 'status'); Title = 'Status Local AI'; Arguments = 'status'
+        Description = "Show whether $(& $join (@('Ollama') + $names)) run, and what needs attention" }
+    @{ Name = (& $file 'Update Local AI' 'update'); Title = 'Update Local AI'; Arguments = 'update'
+        Description = 'Bring a release install of the launcher to its latest release and every part to its pin, after showing the plan and asking' }
+}
+
+# Return $Text as one argument of the Exec key of a Linux desktop entry: in double quotes, with ", `, $ and \ escaped by a backslash and % doubled, as the
+# Desktop Entry Specification asks, then with each backslash doubled, as the key's value is a string whose own escapes are read first. Pure.
+function ConvertTo-DesktopExecArgument {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowEmptyString()][Parameter(Mandatory)][string]$Text
+    )
+    $quoted = '"' + [regex]::Replace($Text, '(["`$\\])', '\$1').Replace('%', '%%') + '"'
+    return $quoted.Replace('\', '\\')
+}
+
+# Return the text of a Linux desktop entry, with LF line ends, that shows $Title with the tooltip $Description in the menu and runs `local-ai $Verb` from
+# the file $Target in a terminal, working in $WorkFolder. Like local-ai.cmd, it then waits for Enter after status, update or a failure, so that the
+# window stays open to be read. X-LocalAI-Target records $Target for update (Update-LocalAIShortcut). Throws when a text holds a line break. Pure.
+function Get-LocalAIDesktopEntryText {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Title,
+        [Parameter(Mandatory)][string]$Description,
+        [Parameter(Mandatory)][string]$Target,
+        [Parameter(Mandatory)][string]$Verb,
+        [Parameter(Mandatory)][string]$WorkFolder
+    )
+    foreach ($text in $Title, $Description, $Target, $WorkFolder) {
+        if ($text -match '[\r\n]') { throw "A desktop entry cannot hold the line break in '$text'." }
+    }
+    # A string value escapes its backslashes.
+    $value = { param([string]$Text) $Text.Replace('\', '\\') }
+    # sh runs local-ai, a sh script, as $0 with the verb as $1, then waits as local-ai.cmd does; sh, so that a local-ai without its execute bit runs too.
+    $script = ('sh "$0" "$1"; code=$?; if [ "$code" -ne 0 ] || [ "$1" = status ] || [ "$1" = update ]; then echo; ' +
+        "printf 'Press Enter to close this window. '; read -r answer; fi; exit `"`$code`"")
+    $exec = "sh -c $(ConvertTo-DesktopExecArgument -Text $script) $(ConvertTo-DesktopExecArgument -Text $Target) $Verb"
+    $lines = @(
+        '[Desktop Entry]'
+        'Type=Application'
+        'Version=1.5'
+        "Name=$(& $value $Title)"
+        "Comment=$(& $value $Description)"
+        "Exec=$exec"
+        "Path=$(& $value $WorkFolder)"
+        'Terminal=true'
+        'Categories=Utility;'
+        "X-LocalAI-Target=$(& $value $Target)"
+    )
+    return ($lines -join "`n") + "`n"
+}
+
+# Return the file X-LocalAI-Target names in the Linux desktop entry $Path, which Get-LocalAIDesktopEntryText wrote, or $null when the file is missing or
+# names none. Reads only.
+function Get-LocalAIDesktopEntryTarget {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Path
+    )
+    if (-not [IO.File]::Exists($Path)) { return $null }
+    foreach ($line in [IO.File]::ReadAllLines($Path)) {
+        if ($line.StartsWith('X-LocalAI-Target=', [StringComparison]::Ordinal)) { return $line.Substring(17).Replace('\\', '\') }
+    }
+    return $null
 }
 
 # The shortcuts verb: create or replace Start, Stop, Status and Update Local AI.lnk in Shortcuts.Folder, each running this repository's local-ai.cmd with its
 # verb in a normal window, with the Ollama app's icon when there is one; a shortcut that already matches is left alone. For a release install they run the
-# shim local-ai.cmd in the install folder, which is also their working folder, never a version folder, which update may delete. With -Remove it deletes
-# those four names only, and the folder when that leaves it empty. Returns 0; throws when local-ai.cmd is missing or a shortcut cannot be saved or removed.
+# shim local-ai.cmd in the install folder, which is also their working folder, never a version folder, which update may delete. On Linux the four are menu
+# entries local-ai-<verb>.desktop that run local-ai in a terminal (Set-LocalAIDesktopEntry). With -Remove it deletes those four names only, and the folder
+# when that leaves it empty. Returns 0; throws when local-ai.cmd is missing or a shortcut cannot be saved or removed.
 function Set-LocalAIShortcut {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'A launcher verb, which offers no -WhatIf.')]
@@ -7329,7 +7536,8 @@ function Set-LocalAIShortcut {
     # A window works in its folder, which Windows then refuses to rename or delete.
     $workFolder = [string]$Context.RepoRoot
     $installRoot = if ($Context.InstallRoot) { [string]$Context.InstallRoot } else { Get-LauncherDefaultInstallRoot }
-    if ((Get-LauncherInstallKind -RepoRoot $workFolder -InstallRoot $installRoot) -eq 'release') { $workFolder = [IO.Path]::GetFullPath($installRoot).TrimEnd('\') }
+    if ((Get-LauncherInstallKind -RepoRoot $workFolder -InstallRoot $installRoot) -eq 'release') { $workFolder = [IO.Path]::GetFullPath($installRoot).TrimEnd('\', '/') }
+    if (-not (Test-LocalAIWindows)) { return Set-LocalAIDesktopEntry -Folder $folder -Specs $specs -WorkFolder $workFolder }
     $target = Join-Path $workFolder 'local-ai.cmd'
     if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "Cannot find $target, which the shortcuts run." }
     Update-SessionPath
@@ -7381,24 +7589,75 @@ function Update-LocalAIShortcut {
     param(
         [Parameter(Mandatory)][hashtable]$Context
     )
+    $onWindows = Test-LocalAIWindows
+    $kind = if ($onWindows) { 'Start menu shortcuts' } else { 'menu entries' }
     try {
         $folder = Resolve-FolderPath -Path $Context.Settings.Shortcuts.Folder
-        $start = [IO.Path]::Combine($folder, 'Start Local AI.lnk')
+        $start = [IO.Path]::Combine($folder, $(if ($onWindows) { 'Start Local AI.lnk' } else { 'local-ai-start.desktop' }))
         if (-not [IO.File]::Exists($start)) { return }
         # The target Set-LocalAIShortcut gives the shortcuts of a release install.
         $installRoot = if ($Context.InstallRoot) { [string]$Context.InstallRoot } else { Get-LauncherDefaultInstallRoot }
-        $shim = [IO.Path]::Combine([IO.Path]::GetFullPath($installRoot).TrimEnd('\'), 'local-ai.cmd')
-        # CreateShortcut loads an existing file and writes nothing until Save.
-        $ran = [string](Get-WScriptShell).CreateShortcut($start).TargetPath
-        if (-not [string]::Equals($ran, $shim, [StringComparison]::OrdinalIgnoreCase)) { return }
-        Write-Host "Bringing the launcher's Start menu shortcuts up to date..."
+        $shim = [IO.Path]::Combine([IO.Path]::GetFullPath($installRoot).TrimEnd('\', '/'), $(if ($onWindows) { 'local-ai.cmd' } else { 'local-ai' }))
+        if ($onWindows) {
+            # CreateShortcut loads an existing file and writes nothing until Save.
+            $ran = [string](Get-WScriptShell).CreateShortcut($start).TargetPath
+            if (-not [string]::Equals($ran, $shim, [StringComparison]::OrdinalIgnoreCase)) { return }
+        } elseif ([string](Get-LocalAIDesktopEntryTarget -Path $start) -cne $shim) {
+            return
+        }
+        Write-Host "Bringing the launcher's $kind up to date..."
         $shortcuts = @{ Settings = $Context.Settings; Paths = $Context.Paths; RepoRoot = $Context.RepoRoot; InstallRoot = $Context.InstallRoot; Remove = $false }
         $null = Set-LocalAIShortcut -Context $shortcuts
     } catch {
-        $text = "Could not bring the Start menu shortcuts up to date: $($_.Exception.Message) Run 'local-ai shortcuts' to try again."
+        $text = "Could not bring the $kind up to date: $($_.Exception.Message) Run 'local-ai shortcuts' to try again."
         Write-Warning $text
         return $text
     }
+}
+
+# Linux, for the shortcuts verb: write the menu entries $Specs (Get-LocalAIShortcutSpec) into $Folder as desktop entries (Get-LocalAIDesktopEntryText)
+# that run local-ai in $WorkFolder, the git checkout or the release install's folder with its shim; an entry that already matches is left alone. Returns 0;
+# throws when local-ai is missing or an entry cannot be written.
+function Set-LocalAIDesktopEntry {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'A launcher verb, which offers no -WhatIf.')]
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)][string]$Folder,
+        [Parameter(Mandatory)][hashtable[]]$Specs,
+        [Parameter(Mandatory)][string]$WorkFolder
+    )
+    $target = [IO.Path]::Combine($WorkFolder, 'local-ai')
+    if (-not [IO.File]::Exists($target)) { throw "Cannot find $target, which the menu entries run." }
+    $null = [IO.Directory]::CreateDirectory($Folder)
+    foreach ($spec in $Specs) {
+        $path = [IO.Path]::Combine($Folder, $spec.Name)
+        $text = Get-LocalAIDesktopEntryText -Title $spec.Title -Description $spec.Description -Target $target -Verb $spec.Arguments -WorkFolder $WorkFolder
+        $existed = [IO.File]::Exists($path)
+        if ($existed -and [IO.File]::ReadAllText($path) -ceq $text) {
+            Write-Host "$path is up to date."
+            continue
+        }
+        $ran = if ($existed) { Get-LocalAIDesktopEntryTarget -Path $path } else { $null }
+        # A .tmp moved into place, so that a menu never reads half an entry.
+        $temp = "$path.tmp"
+        try {
+            [IO.File]::WriteAllText($temp, $text, (New-Object Text.UTF8Encoding -ArgumentList $false))
+            [IO.File]::Move($temp, $path, $true)
+        } finally {
+            if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
+        }
+        if (-not $existed) {
+            Write-Host "Created $path."
+        } elseif ($ran -and $ran -cne $target) {
+            Write-Host "Replaced $path, which ran $ran."
+        } else {
+            Write-Host "Updated $path."
+        }
+    }
+    Write-Host "The menu folder $Folder holds Start, Stop, Status and Update Local AI." -ForegroundColor Green
+    return 0
 }
 
 # Return the Python minor version, such as '3.12', that $Version, such as '3.12.16', starts with; $Version itself when it names none. Pure.
@@ -9457,14 +9716,16 @@ function Get-LocalAIUninstallPlan {
     $kept = New-Object System.Collections.Generic.List[string]
     # Combine, unlike Join-Path, accepts a drive letter that is not present at the moment, such as an unplugged disk.
     $onWindows = Test-LocalAIWindows
-    # Shortcuts come to Linux later; install makes none there.
-    $folder = if ($onWindows) { [string]$Settings.Shortcuts.Folder } else { '' }
-    if ($folder -match '^[A-Za-z]:\\') {
+    # Linux has menu entries in place of Start menu shortcuts, in a folder below / as Test-LocalAIFullPath has it.
+    $folder = [string]$Settings.Shortcuts.Folder
+    $full = if ($onWindows) { $folder -match '^[A-Za-z]:\\' } else { $folder.StartsWith('/') }
+    if ($folder -and $full) {
         $folder = Resolve-FolderPath -Path $folder
         $present = @(Get-LocalAIShortcutSpec -Settings $Settings -Paths $Paths | Where-Object { [IO.File]::Exists([IO.Path]::Combine($folder, $_.Name)) } | ForEach-Object { $_.Name })
-        if ($present.Count -gt 0) { $items.Add(@{ Kind = 'Shortcuts'; Path = $folder; Text = "the Start menu shortcuts $($present -join ', ') in $folder" }) }
+        $what = if ($onWindows) { 'the Start menu shortcuts' } else { 'the menu entries' }
+        if ($present.Count -gt 0) { $items.Add(@{ Kind = 'Shortcuts'; Path = $folder; Text = "$what $($present -join ', ') in $folder" }) }
     } elseif ($folder) {
-        $kept.Add("the shortcuts: Shortcuts.Folder '$folder' is not a full path on a drive letter.")
+        $kept.Add("the shortcuts: Shortcuts.Folder '$folder' is not $(if ($onWindows) { 'a full path on a drive letter' } else { 'a full path' }).")
     }
 
     # Only a tool that has an install-stamp.json entry counts, looked for in the folder that entry records. An entry that records no folder is looked for
@@ -9698,7 +9959,7 @@ function Get-LocalAIDataPlan {
 # word, then also deletes what Get-LocalAIDataPlan lists. A release install goes last, once all that is gone: its entry in the user's Path, then its install
 # folder, which a hidden process deletes once this window has closed (Start-LauncherCleanup); on Linux its link ~/.local/bin/local-ai, then its install folder
 # at once. A git checkout or another folder stays. Works without settings,
-# going by state.json and install-stamp.json. Returns 0, or 1 naming what stayed. On Linux there are no shortcuts and no winget: after the 'ollama serve'
+# going by state.json and install-stamp.json. Returns 0, or 1 naming what stayed. On Linux the shortcuts are menu entries, and there is no winget: after the 'ollama serve'
 # local-ai started, it removes the uv and Ollama folders install downloaded, unless an earlier step failed, and says where Ollama's models and uv's
 # cache stay.
 function Uninstall-LocalAI {
@@ -11591,7 +11852,7 @@ function Invoke-LauncherPassiveCheck {
         }
         Save-LauncherCheck -StatePath $Context.Paths.State -Check $check
         if ($check.Latest -and (ConvertTo-LauncherVersion -Tag $check.Latest) -gt (ConvertTo-LauncherVersion -Tag $running)) {
-            $route = if (Test-LocalAIWindows) { " or the Start menu shortcut 'Update Local AI'" } else { '' }
+            $route = if (Test-LocalAIWindows) { " or the Start menu shortcut 'Update Local AI'" } else { " or the menu entry 'Update Local AI'" }
             Write-Host "The launcher $($check.Latest) is out, and this one is $running; 'local-ai update'$route installs it." -ForegroundColor Cyan
             return $true
         }
@@ -11633,7 +11894,7 @@ function Get-LauncherStatus {
     # What runs the active version: the shim, and on Windows the Start menu shortcuts too.
     $onWindows = Test-LocalAIWindows
     $shimName = if ($onWindows) { 'local-ai.cmd' } else { 'local-ai' }
-    $shortcuts = if ($onWindows) { ' and the Start menu shortcuts' } else { '' }
+    $shortcuts = if ($onWindows) { ' and the Start menu shortcuts' } else { ' and the menu entries' }
     $running = [IO.Path]::GetFileName($RepoRoot.TrimEnd('\', '/'))
     $versions = [IO.Path]::Combine($InstallRoot, 'versions')
     $current = Get-LauncherCurrent -InstallRoot $InstallRoot
@@ -11875,7 +12136,7 @@ function Get-LocalAIVerb {
         status    = @{ Function = 'Get-LocalAIStatus'; Switches = @('Json'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Probe'; Redirected = 'Warn'; Linux = $true }
         update    = @{ Function = 'Update-LocalAI'; Switches = @('Tools', 'Rollback'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
         uninstall = @{ Function = 'Uninstall-LocalAI'; Switches = @('RemoveData'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
-        shortcuts = @{ Function = 'Set-LocalAIShortcut'; Switches = @('Remove'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
+        shortcuts = @{ Function = 'Set-LocalAIShortcut'; Switches = @('Remove'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
     }
 }
 
