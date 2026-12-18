@@ -336,7 +336,7 @@ Describe "A service's environment on every system" {
             [Environment]::SetEnvironmentVariable($name, 'from this process', 'Process')
         }
         try {
-            $list = "import os; print(sorted(k.upper() + '=' + v for k, v in os.environ.items() if k.upper().startswith('LOCAL_AI_CASE_')))"
+            $list = "import os; print(sorted(set(k.upper() + '=' + v for k, v in os.environ.items() if k.upper().startswith('LOCAL_AI_CASE_'))))"
             $service = @{
                 Name = 'Probe'; FilePath = $python; Port = 0; WorkingDirectory = Join-Path $folder 'work'
                 ArgumentList = @('-c', $list)
@@ -348,8 +348,29 @@ Describe "A service's environment on every system" {
         } finally {
             foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
         }
-        # k.upper() names a spelling twice if it came twice, so one entry proves one variable.
+        # Every spelling has the table's value, and none of the unset one is left; the next test names the spellings.
         Get-Content -LiteralPath $service.OutLog | Should -Be "['LOCAL_AI_CASE_SET=from the table']"
+    }
+
+    It 'gives the variable under the spelling the table names when this process has another' -Tag 'Linux' {
+        # The program reads the launcher's spelling; the inherited one gets the same value, as on Windows they are one variable.
+        $python = (Get-Command -Name 'python3' -CommandType Application)[0].Source
+        $folder = Join-Path $TestDrive 'spelling'
+        $saved = [Environment]::GetEnvironmentVariable('local_ai_spelling', 'Process')
+        [Environment]::SetEnvironmentVariable('local_ai_spelling', 'from this process', 'Process')
+        try {
+            $service = @{
+                Name = 'Probe'; FilePath = $python; Port = 0; WorkingDirectory = Join-Path $folder 'work'
+                ArgumentList = @('-c', "import os; print(sorted(k + '=' + v for k, v in os.environ.items() if k.upper() == 'LOCAL_AI_SPELLING'))")
+                Environment = @{ LOCAL_AI_SPELLING = 'from the table' }
+                OutLog = Join-Path $folder 'out.log'; ErrLog = Join-Path $folder 'err.log'
+            }
+            $started = Invoke-ModuleFunction 'Start-LocalAIService' @{ Service = $service }
+            $started.Process.WaitForExit(20000) | Should -BeTrue
+        } finally {
+            [Environment]::SetEnvironmentVariable('local_ai_spelling', $saved, 'Process')
+        }
+        Get-Content -LiteralPath $service.OutLog | Should -Be "['LOCAL_AI_SPELLING=from the table', 'local_ai_spelling=from the table']"
     }
 }
 
@@ -422,6 +443,28 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
         Get-Content -LiteralPath (Join-Path $outside 'keep.txt') | Should -Be 'not the launcher''s'
         ($output -join "`n") | Should -BeLike "*Removed Ollama 0.40.11 from $old.*"
         ($output -join "`n") | Should -BeLike "*Kept $($busy): sleep (PID $($running.Id)) runs from it. Run local-ai stop, and the next install removes it.*"
+    }
+
+    It 'keeps a folder in use when the tools folder is reached through a symlink' {
+        # /proc names the program by its real path, which the folder as the launcher spells it does not start with.
+        $real = Join-Path $TestDrive 'real-tools'
+        $busy = Join-Path $real 'ollama-0.40.12'
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $busy 'bin')
+        Write-LocalAIState -Path (Join-Path $busy 'local-ai-tool.json') -State @{ Name = 'Ollama'; Version = '0.40.12' }
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $paths.Tools)
+        $null = New-Item -ItemType SymbolicLink -Path $paths.Tools -Target $real
+        $program = Join-Path $busy 'bin/sleep'
+        Copy-Item -LiteralPath (Get-Command -Name 'sleep' -CommandType Application)[0].Source -Destination $program
+        $running = [Diagnostics.Process]::Start($program, '60')
+        try {
+            $output = Invoke-ModuleFunction 'Remove-LocalAIOldTool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>&1
+        } finally {
+            $running.Kill()
+            $null = $running.WaitForExit(5000)
+            Invoke-TestLinkRemoval -Path $paths.Tools
+        }
+        Test-Path -LiteralPath $program -PathType Leaf | Should -BeTrue
+        ($output -join "`n") | Should -BeLike "*Kept *ollama-0.40.12: sleep (PID $($running.Id)) runs from it.*"
     }
 
     It 'deletes a download whose SHA-256 differs from the pin, and leaves no tool folder' {

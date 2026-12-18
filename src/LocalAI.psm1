@@ -2113,7 +2113,8 @@ function Resolve-LinuxRealPath {
         }
         $candidate = "$resolved/$part"
         $info = New-Object IO.FileInfo -ArgumentList $candidate
-        $target = if ($links -lt 40) { $info.LinkTarget } else { $null }
+        # A folder this user may not search ends what can be resolved.
+        try { $target = if ($links -lt 40) { $info.LinkTarget } else { $null } } catch { $pending.Insert(0, $part); break }
         if ($target) {
             $links++
             if ($target.StartsWith('/')) { $resolved = '' }
@@ -2435,7 +2436,8 @@ function Remove-LocalAIOldTool {
         $marker = Join-Path $folder.FullName 'local-ai-tool.json'
         $recorded = if ([IO.File]::Exists($marker)) { Read-LocalAIState -Path $marker } else { @{} }
         if (-not ($folder.Name.EndsWith('.partial', [StringComparison]::Ordinal) -or [string]$recorded.Name -ceq $Name)) { continue }
-        $busy = @(Get-BusyProcess -Folder $folder.FullName)
+        # /proc names a program by its path with links followed.
+        $busy = @(Get-BusyProcess -Folder $folder.FullName, (Resolve-LinuxRealPath -Path $folder.FullName))
         if ($busy.Count -gt 0) {
             Write-Host ("Kept $($folder.FullName): $(@($busy | ForEach-Object { "$($_.ProcessName) (PID $($_.Id))" }) -join ', ') runs from it. " +
                 'Run local-ai stop, and the next install removes it.')
@@ -4648,14 +4650,13 @@ function Start-LinuxService {
     foreach ($name in $Remove) { $null = $startInfo.Environment.Remove($name) }
     foreach ($name in @($Set.Keys)) {
         # As on Windows, a name stands for each spelling of it this process passes on, so database_url replaces or removes DATABASE_URL. The value goes
-        # under those spellings, else under $name. An empty value unsets: Linux would pass the variable set but empty, which a program reading it with a
-        # default (Open WebUI's DATABASE_URL) takes as the value.
+        # under $name and under those spellings, so the program finds it whichever it reads. An empty value unsets: Linux would pass the variable set
+        # but empty, which a program reading it with a default (Open WebUI's DATABASE_URL) takes as the value.
         $value = [string]$Set[$name]
         $spellings = @($startInfo.Environment.Keys | Where-Object { $_ -eq [string]$name })
         foreach ($spelling in $spellings) { $null = $startInfo.Environment.Remove($spelling) }
         if (-not $value) { continue }
-        if ($spellings.Count -eq 0) { $spellings = @([string]$name) }
-        foreach ($spelling in $spellings) { $startInfo.Environment[$spelling] = $value }
+        foreach ($spelling in @($spellings) + @([string]$name)) { $startInfo.Environment[$spelling] = $value }
     }
     try {
         $process = [Diagnostics.Process]::Start($startInfo)
