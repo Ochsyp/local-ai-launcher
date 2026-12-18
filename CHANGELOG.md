@@ -7,6 +7,28 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-18
+
+Linux is new in this release. The launcher runs the whole stack there without root, from a
+release install or a git clone: chat, images on an NVIDIA graphics card, the file tools and menu
+entries.
+
+On Linux you need:
+
+- PowerShell 7, `git`, `tar`, `zstd` and `setsid`, from your distribution;
+- the NVIDIA driver, version 580 or newer for images.
+
+`install` downloads the rest:
+
+- Ollama, uv and, for the file tools, Node.js, each checked against its SHA-256;
+- through uv, Python 3.12 for Open WebUI and the file tools, and Python 3.13 for ComfyUI;
+- the Python packages of Open WebUI and ComfyUI, with PyTorch and NVIDIA's CUDA libraries at the
+  versions PyTorch pins;
+- the chat model and the image checkpoint, as on Windows.
+
+To see that images run on the graphics card, look for `Device: cuda:0` and `Prompt executed in`
+in ComfyUI's log; see [Images](docs/services.md#images).
+
 ### Added
 
 - On Linux, `shortcuts` and `install.ps1 -Shortcuts` make menu entries, which `update` and
@@ -15,7 +37,6 @@ All notable changes to this project are listed here. The format follows
 - Install from a release on Linux: `install.ps1` runs in PowerShell 7, and `update`, `-Rollback`
   and `uninstall` handle that install; see [On Linux](docs/install.md#on-linux). The release zip
   now holds `local-ai`.
-
 - The file tools on Linux, on a pinned Node.js that `install` downloads, `update` moves and
   `uninstall` removes. `start` checks `Files.Root` with Linux rules; see
   [The folder check](docs/file-tools.md#the-folder-check).
@@ -580,7 +601,8 @@ service that an earlier start left running keeps the environment it started with
   folder of the working folder. SECURITY.md describes what this trusts, also for
   `Launcher.Repo` and the one-liner.
 
-[Unreleased]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.1.0...v1.1.1

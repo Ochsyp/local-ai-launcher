@@ -93,6 +93,12 @@ With `Images.Enabled`, `install` sets up images:
 
 Open WebUI's image button then renders 1024x1024 images in 6 steps through ComfyUI.
 
+To see that images render on the graphics card, read `comfyui.log` in the logs folder; see
+[Logs](reference.md#logs). At its start ComfyUI writes `Device: cuda:0` with the card's name.
+After each image it writes `Prompt executed in` and the seconds, about 8 on the test GPU. The
+memory list of `nvidia-smi` proves nothing here: right after an image, `local-chat` is back on
+the card and the image model is gone, as [The image gate](#the-image-gate) says.
+
 - ComfyUI runs with its core nodes only and with `--offline`. For the flags the launcher drops,
   see [Network](../SECURITY.md#network) in SECURITY.md.
 - The image gate runs on ComfyUI's `.venv` too.
@@ -128,7 +134,9 @@ unloads `local-chat` from Ollama and waits until Ollama no longer lists it. Then
 image to ComfyUI.
 
 - On the test GPU: about 8 s per image instead of 32 to 38 s.
-- The next chat or coding-tool request reloads `local-chat`, which takes 7 to 10 s.
+- Open WebUI's reply to the image message reloads `local-chat` at once, which takes 7 to 10 s.
+  Open WebUI makes the image inside the chat request, then has the model say that it is shown.
+  A coding-tool request after an image reloads it too.
 - The gate waits at most `Images.UnloadTimeoutSeconds` (30 s), an answer still streaming
   included. On an Ollama error or a timeout it logs a warning and forwards the image anyway.
 - It unloads only `Model.Alias`, so another model stays in VRAM while an image renders.
