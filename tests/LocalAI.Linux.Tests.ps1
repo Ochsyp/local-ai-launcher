@@ -405,10 +405,10 @@ Describe 'The file tools folder check on Linux' -Tag 'Linux' {
         $paths = Get-LocalAIPaths -Root (Join-Path $base 'data')
         # The checks of Test-FilesRoot, with Files.Root $Root and no other folder of the launcher.
         $check = {
-            param([string]$Root, [hashtable]$More = @{})
+            param([string]$Root, [hashtable]$More = @{}, [string]$UserProfile = $homeDir)
             $settings = @{ Files = @{ Root = $Root; DenyPatterns = @('*.key', '.ssh') }; OpenWebUI = @{ DataDir = '' }; ComfyUI = @{ Dir = '' } }
             foreach ($key in $More.Keys) { $settings[$key] = $More[$key] }
-            $said = @(Invoke-ModuleFunction 'Test-FilesRoot' @{ Settings = $settings; Paths = $paths; UserProfile = $homeDir } 3>&1 6>&1)
+            $said = @(Invoke-ModuleFunction 'Test-FilesRoot' @{ Settings = $settings; Paths = $paths; UserProfile = $UserProfile } 3>&1 6>&1)
             @{ Served = @($said | Where-Object { $_ -is [bool] }) -contains $true; Text = (@($said | Where-Object { $_ -isnot [bool] }) -join "`n") }
         }
         Mock Get-LinuxMountPoint -ModuleName LocalAI -MockWith { '/', '/tmp' }
@@ -428,6 +428,31 @@ Describe 'The file tools folder check on Linux' -Tag 'Linux' {
         $result = & $check $Root.Replace('<home>', $homeDir).Replace('<base>', $base)
         $result.Served | Should -BeFalse
         $result.Text | Should -BeLike $Text
+    }
+
+    It 'compares with where a link leads when the home folder is reached through one' {
+        # The home folder as written lies below the link; on disk it is $homeDir.
+        $linked = Join-Path $TestDrive ('linked-' + (Split-Path $base -Leaf))
+        & ln -s $base $linked
+        foreach ($root in $base, $homeDir) {
+            $result = & $check $root -UserProfile (Join-Path $linked 'home')
+            $result.Served | Should -BeFalse
+            $result.Text | Should -BeLike '*it is your home folder or a folder above it.*'
+        }
+        (& $check $files -UserProfile (Join-Path $linked 'home')).Served | Should -BeTrue
+    }
+
+    It 'compares with where a link leads when a folder of the launcher is reached through one' {
+        $data = Join-Path $base 'other/webui'
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $data 'sub')
+        $linked = Join-Path $TestDrive ('via-' + (Split-Path $base -Leaf))
+        & ln -s (Join-Path $base 'other') $linked
+        $more = @{ OpenWebUI = @{ DataDir = (Join-Path $linked 'webui') } }
+        foreach ($root in (Join-Path $base 'other'), (Join-Path $data 'sub')) {
+            $result = & $check $root -More $more
+            $result.Served | Should -BeFalse
+            $result.Text | Should -BeLike "*it is inside or holds OpenWebUI.DataDir, $data.*"
+        }
     }
 
     It 'refuses a folder that is a symbolic link, or has one on its path' {

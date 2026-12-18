@@ -103,6 +103,24 @@ Describe 'Get-LiveFailureText' {
     }
 }
 
+Describe 'Invoke-LiveDownload' {
+    It 'tries a failed download again and then names it' {
+        $script:tries = 0
+        $failure = { Invoke-LiveDownload -What 'Installing mcpo' -DelaySeconds 0 -Action { $script:tries++; throw "'uv tool install mcpo' failed with exit code 2." } } |
+            Should -Throw -ExpectedMessage 'Installing mcpo failed 3 times*' -PassThru
+        $failure.Exception.Data['LiveKind'] | Should -Be 'Download'
+        $script:tries | Should -Be 3
+    }
+
+    It 'stops at once when tar cannot unpack an archive' {
+        $script:tries = 0
+        $failure = { Invoke-LiveDownload -What 'Downloading Node.js' -DelaySeconds 0 -Action { $script:tries++; throw "'tar -x -f node.tar.gz -C staging' failed with exit code 2." } } |
+            Should -Throw -ExpectedMessage "'tar -x*" -PassThru
+        $failure.Exception.Data['LiveKind'] | Should -Be 'Setup'
+        $script:tries | Should -Be 1
+    }
+}
+
 Describe 'Invoke-LiveCheck against a stand-in for mcpo' -Tag 'Windows' {
     BeforeAll {
         # A compiled stand-in, since a PowerShell one costs seconds per start on a CI runner. It answers with

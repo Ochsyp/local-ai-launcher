@@ -99,7 +99,7 @@ function Get-LiveFreePort {
 }
 
 # Return what $Action returns, trying it up to $Tries times while a program it runs fails, as a download does.
-# Any other failure, such as pins that disagree or a full disk, is thrown at once as a setup failure.
+# Any other failure, such as pins that disagree, an archive tar cannot unpack or a full disk, is thrown at once as a setup failure.
 function Invoke-LiveDownload {
     [CmdletBinding()]
     param(
@@ -115,7 +115,8 @@ function Invoke-LiveDownload {
             $message = $_.Exception.Message
             # The words Invoke-Native throws when uv, npm or pip ends with an error, and the errors of a download that Invoke-WebRequest makes.
             $web = $_.Exception.GetType().FullName -match 'HttpRequestException|HttpResponseException|WebException'
-            if (-not $web -and $message -notmatch 'failed with exit code') { throw (Get-LiveFailure -Kind 'Setup' -Message $message) }
+            # tar unpacks what was already downloaded and checked, so trying again gives the same result.
+            if ((-not $web -and $message -notmatch 'failed with exit code') -or $message.StartsWith("'tar ", [StringComparison]::Ordinal)) { throw (Get-LiveFailure -Kind 'Setup' -Message $message) }
             if ($try -ge $Tries) { throw (Get-LiveFailure -Kind 'Download' -Message "$What failed $Tries times: $message") }
             Write-Host "$What failed (try $try of $Tries): $message Trying again."
             Start-Sleep -Seconds $DelaySeconds

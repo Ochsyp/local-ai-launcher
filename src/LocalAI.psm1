@@ -4128,6 +4128,12 @@ function Test-FilesRoot {
         $more = if ($sorted.Count -gt 5) { " and $($sorted.Count - 5) more" } else { '' }
         (@($sorted | Select-Object -First 5) -join ', ') + $more
     }
+    # The path of the folder $Path as it is on disk. On Linux every symbolic link on it is followed, since the home folder or a folder of the
+    # launcher may be reached through one, and Root, which may have none, is compared with where it leads.
+    $real = {
+        param([string]$Path)
+        if ($onWindows) { (Resolve-OnDiskPath -Path $Path).Path } else { Resolve-LinuxRealPath -Path (Resolve-FolderPath -Path $Path) }
+    }
     $choose = 'Choose a folder that holds only what the model may read.'
     $linkKind = if ($onWindows) { 'a junction or symbolic link' } else { 'a symbolic link' }
     if ($onWindows -and $given -notmatch '^[A-Za-z]:\\') {
@@ -4156,7 +4162,7 @@ function Test-FilesRoot {
             } elseif ($refused) {
                 $problem = ("the name '$refused' on its path is a Windows device name or ends in a dot or a space, which the files server refuses in every " +
                     'path. Choose a folder whose path has no such name.')
-            } elseif ($UserProfile -and (& $within (Resolve-OnDiskPath -Path $UserProfile).Path $onDisk.Path)) {
+            } elseif ($UserProfile -and (& $within (& $real $UserProfile) $onDisk.Path)) {
                 $problem = "it is $(if ($onWindows) { '%USERPROFILE%' } else { 'your home folder' }) or a folder above it. $choose"
             } elseif ($mounts.Count -gt 0) {
                 $problem = ("it holds $($mounts.Count) mount point(s), where the file tools would read another file system or a folder mounted in from " +
@@ -4172,7 +4178,7 @@ function Test-FilesRoot {
                 }
                 foreach ($label in $own.Keys) {
                     if (-not $own[$label]) { continue }
-                    $other = (Resolve-OnDiskPath -Path ([string]$own[$label])).Path
+                    $other = & $real ([string]$own[$label])
                     if ((& $within $onDisk.Path $other) -or (& $within $other $onDisk.Path)) {
                         $problem = "it is inside or holds $label, $other. $choose"
                         break
