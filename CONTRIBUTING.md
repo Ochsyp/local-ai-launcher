@@ -138,15 +138,17 @@ Run these from the repository root.
 
 - In Windows PowerShell 5.1, with PSScriptAnalyzer 1.25.0 and Pester 6.2.0 installed: the
   analyzer over `src`, `config`, `tests`, `ci` and `.github`, then every Pester test. The
-  script points `LOCALAPPDATA` at a temporary folder, so the tests leave a real install alone.
+  script points `LOCALAPPDATA`, `APPDATA`, `TEMP` and `TMP` at one temporary folder, so the
+  tests leave a real install alone. Each test file refuses to run without it, so run the tests
+  through this script; `-Filter '*name*'` picks some.
 
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-checks.ps1
   ```
 
 - On Linux, in PowerShell 7.5 or later with Pester 6.2.0 installed: the Pester tests that hold
-  there, as the `system` stage runs them. The script points `XDG_DATA_HOME` and
-  `XDG_CONFIG_HOME` at temporary folders too.
+  there, as the `system` stage runs them. The script points `HOME`, `XDG_DATA_HOME`,
+  `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `TMPDIR` at that temporary folder instead.
 
   ```sh
   pwsh -NoProfile -File tests/run-checks.ps1 -SkipAnalyzer
