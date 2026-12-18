@@ -2974,6 +2974,22 @@ Describe 'The release install on Linux' -Tag 'Linux' {
         Test-Path -LiteralPath $link | Should -BeFalse
     }
 
+    It 'uninstall deletes a linked install folder where it lies, then the link, and an ordinary one as it is' {
+        $base = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $real = Join-Path $base 'disk/local-ai-launcher'
+        $null = Write-TestReleaseFolder -Path (Join-Path $real 'versions/v1.3.0') -Tag 'v1.3.0'
+        $root = Join-Path $base 'share/local-ai-launcher'
+        $null = New-Item -ItemType Directory -Path (Split-Path $root -Parent)
+        $null = [IO.Directory]::CreateSymbolicLink($root, $real)
+        Invoke-ModuleFunction 'Remove-LauncherLinuxRoot' @{ Root = $root } | Should -BeExactly "Deleted the launcher's own folder $real and the link $root to it."
+        Test-Path -LiteralPath $real | Should -BeFalse
+        (New-Object IO.FileInfo -ArgumentList $root).LinkTarget | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $root | Should -BeFalse
+        $null = Write-TestReleaseFolder -Path (Join-Path $root 'versions/v1.3.0') -Tag 'v1.3.0'
+        Invoke-ModuleFunction 'Remove-LauncherLinuxRoot' @{ Root = $root } | Should -BeExactly "Deleted the launcher's own folder $root."
+        Test-Path -LiteralPath $root | Should -BeFalse
+    }
+
     It "Invoke-LauncherChild runs another version's local-ai.ps1 in pwsh with each argument as it is, and returns its exit code" {
         $script = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/src/local-ai.ps1"
         $null = New-Item -ItemType Directory -Path (Split-Path $script -Parent)

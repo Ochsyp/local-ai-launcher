@@ -9981,8 +9981,7 @@ function Uninstall-LocalAI {
             }
         }
         try {
-            Remove-LocalAIFolder -Path $launcher.Root
-            Write-Host "Deleted the launcher's own folder $($launcher.Root)."
+            Write-Host (Remove-LauncherLinuxRoot -Root $launcher.Root)
         } catch {
             $failed.Add("$($launcher.Root): $($_.Exception.Message)")
             Write-Host "Could not delete $($launcher.Root): $($_.Exception.Message)" -ForegroundColor Red
@@ -10969,6 +10968,27 @@ function Resolve-LinuxRealPath {
 }
 
 # END LAUNCHER RELEASE FUNCTIONS
+
+# Linux: delete the release install folder $Root for uninstall (Remove-LocalAIFolder) and return what was done. When $Root itself is a symbolic link, as
+# after the folder was moved to another disk, the folder it leads to goes first and then the link, since removing the link alone would keep every version.
+function Remove-LauncherLinuxRoot {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the uninstall verb, which asks before it changes anything.')]
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Root
+    )
+    if (-not (New-Object IO.DirectoryInfo -ArgumentList $Root).LinkTarget) {
+        Remove-LocalAIFolder -Path $Root
+        return "Deleted the launcher's own folder $Root."
+    }
+    $real = (Resolve-LinuxRealPath -Path $Root).TrimEnd('/')
+    Remove-LocalAIFolder -Path $real
+    # File.Delete removes the link itself, also once what it led to is gone.
+    [IO.File]::Delete($Root)
+    return "Deleted the launcher's own folder $real and the link $Root to it."
+}
 
 # Return the folder of a release install for this user (Get-LauncherInstallRoot): below %LOCALAPPDATA% on Windows, below XDG_DATA_HOME or ~/.local/share
 # on Linux; $null when the environment names none. Reads only the environment.
