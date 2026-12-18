@@ -39,3 +39,5 @@ package-lock.json text eol=lf
 # of its documents.
 /PSScriptAnalyzerSettings.psd1 export-ignore
 /docs/release-contract.md export-ignore
+# The Linux entry point, for a git checkout; it joins the release zip once a release installs on Linux.
+/local-ai export-ignore

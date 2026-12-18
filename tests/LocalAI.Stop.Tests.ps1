@@ -52,7 +52,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         Mock Start-Sleep -ModuleName LocalAI -MockWith { [Threading.Thread]::Sleep(10) }
     }
 
-    It 'stops a recorded service whose PID still matches with taskkill /T /F and drops its record' {
+    It 'stops a recorded service whose PID still matches with taskkill /T /F and drops its record' -Tag 'Windows' {
         $run = Invoke-StopVerb -Context $context
         $run.Code | Should -Be @(0)
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter {
@@ -62,7 +62,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         (Read-LocalAIState -Path $paths.State).Services.ContainsKey('OpenWebUI') | Should -BeFalse
     }
 
-    It 'stops ComfyUI, mcpo and the image gate, each with its process tree, before Open WebUI' {
+    It 'stops ComfyUI, mcpo and the image gate, each with its process tree, before Open WebUI' -Tag 'Windows' {
         $comfyRecord = @{ Pid = 4300; StartTicks = 333; Path = 'C:\WINDOWS\system32\cmd.exe'; Port = 18188 }
         $gateRecord = @{ Pid = 4400; StartTicks = 444; Path = 'C:\WINDOWS\system32\cmd.exe'; Port = 18190; Listener = @{ Pid = 7900; StartTicks = 445; Path = 'C:\uv\python\python.exe' } }
         $filesRecord = @{ Pid = 4500; StartTicks = 555; Path = 'C:\WINDOWS\system32\cmd.exe'; Port = 18189; Listener = @{ Pid = 7950; StartTicks = 556; Path = 'C:\uv\python\python.exe' } }
@@ -81,7 +81,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         (Read-LocalAIState -Path $paths.State).Services.Count | Should -Be 0
     }
 
-    It 'kills the recorded listener when only it still runs, and names it as the server the service left running' {
+    It 'kills the recorded listener when only it still runs, and names it as the server the service left running' -Tag 'Windows' {
         Mock Get-RecordedProcessState -ModuleName LocalAI -MockWith { if ($world.Alive -and $Record.Pid -eq 1624) { 'match' } else { 'other' } }
         $run = Invoke-StopVerb -Context $context
         $run.Code | Should -Be @(0)
@@ -92,7 +92,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         $run.Printed | Should -Not -BeLike '*Stopped OpenWebUI (PID*'
     }
 
-    It 'counts taskkill exit code 128, a process that already ended, as stopped once the poll confirms it' {
+    It 'counts taskkill exit code 128, a process that already ended, as stopped once the poll confirms it' -Tag 'Windows' {
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'taskkill' } -MockWith {
             if ($SuccessCode -notcontains 128) { throw "'taskkill' failed with exit code 128." }
             $world.Alive = $false
@@ -105,7 +105,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         (Read-LocalAIState -Path $paths.State).Services.ContainsKey('OpenWebUI') | Should -BeFalse
     }
 
-    It 'counts taskkill exit code 255, a process of the tree that ended by itself first, as stopped once the poll confirms it' {
+    It 'counts taskkill exit code 255, a process of the tree that ended by itself first, as stopped once the poll confirms it' -Tag 'Windows' {
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'taskkill' } -MockWith {
             $Capture.Add('Reason: There is no running instance of the task.')
             if ($SuccessCode -notcontains 255) { throw "'taskkill /PID 4242 /T /F' failed with exit code 255." }
@@ -120,7 +120,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         (Read-LocalAIState -Path $paths.State).Services.ContainsKey('OpenWebUI') | Should -BeFalse
     }
 
-    It 'still reports failed after taskkill exit code 255 when the process outlives the wait' {
+    It 'still reports failed after taskkill exit code 255 when the process outlives the wait' -Tag 'Windows' {
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'taskkill' } -MockWith {
             if ($SuccessCode -notcontains 255) { throw "'taskkill /PID 4242 /T /F' failed with exit code 255." }
             255
@@ -131,7 +131,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         $printed | Should -Be 'OpenWebUI (PID 4242) still runs, or port 18431 is still held, 1 s after taskkill.'
     }
 
-    It 'returns 1, keeps the record and prints in red when taskkill exits 255 but the process still runs after the wait' {
+    It 'returns 1, keeps the record and prints in red when taskkill exits 255 but the process still runs after the wait' -Tag 'Windows' {
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'taskkill' } -MockWith {
             $Capture.Add('Reason: There is no running instance of the task.')
             if ($SuccessCode -notcontains 255) { throw "'taskkill /PID 4242 /T /F' failed with exit code 255." }
@@ -146,7 +146,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         (Read-LocalAIState -Path $paths.State).Services.OpenWebUI.Pid | Should -Be 4242
     }
 
-    It 'reports stopped, names the program that took the port after taskkill, returns 0 and drops the record' {
+    It 'reports stopped, names the program that took the port after taskkill, returns 0 and drops the record' -Tag 'Windows' {
         $other = [pscustomobject]@{ Id = 9100; Name = 'nginx'; Path = 'C:\nginx\nginx.exe'; StartTicks = $null }
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'taskkill' } -MockWith {
             $world.Alive = $false
@@ -162,7 +162,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         (Read-LocalAIState -Path $paths.State).Services.ContainsKey('OpenWebUI') | Should -BeFalse
     }
 
-    It 'still reports failed after the wait when the process ended but the program on the port <Case>' -ForEach @(
+    It 'still reports failed after the wait when the process ended but the program on the port <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'started before taskkill ran, so it may belong to the tree it killed'; Owner = @{ Id = 9100; Name = 'nginx'; Path = 'C:\nginx\nginx.exe'; StartTicks = 5 } }
         @{ Case = 'has a start time that cannot be read'; Owner = @{ Id = 9100; Name = $null; Path = $null; StartTicks = $null } }
         @{ Case = 'is the recorded listener'; Owner = @{ Id = 1624; Name = 'python'; Path = 'C:\uv\python\python.exe'; StartTicks = 222 } }
@@ -193,7 +193,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         (Read-LocalAIState -Path $paths.State).Services.ContainsKey('OpenWebUI') | Should -BeFalse
     }
 
-    It 'returns 1 and keeps the record when taskkill fails, printing what it said' {
+    It 'returns 1 and keeps the record when taskkill fails, printing what it said' -Tag 'Windows' {
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'taskkill' } -MockWith {
             $Capture.Add('ERROR: The process with PID 4242 (child process of PID 9) could not be terminated.')
             $Capture.Add('Reason: Access is denied.')
@@ -210,7 +210,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         Stop-LocalAIService -Name 'OpenWebUI' -Record $record -TimeoutSeconds 1 6>$null | Should -Be 'failed'
     }
 
-    It 'unloads the chat model from the recorded server over REST and confirms it through /api/ps, leaving Ollama running' {
+    It 'unloads the chat model from the recorded server over REST and confirms it through /api/ps, leaving Ollama running' -Tag 'Windows' {
         $world.Loaded = $true
         $run = Invoke-StopVerb -Context $context
         $run.Code | Should -Be @(0)
@@ -225,7 +225,7 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
             'Stop finished: stopped OpenWebUI, local-chat; Ollama keeps running.')
     }
 
-    It 'sends no unload request when <Case>' -ForEach @(
+    It 'sends no unload request when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'the model is not loaded'; Answers = $true }
         @{ Case = 'Ollama does not answer'; Answers = $false }
     ) {
@@ -301,7 +301,7 @@ Describe 'Stop-OllamaApp' {
         }
     }
 
-    It 'quits the app through the window its PID owns, as the tray does, and waits for the app to end and the port to free' {
+    It 'quits the app through the window its PID owns, as the tray does, and waits for the app to end and the port to free' -Tag 'Windows' {
         # The look before the quit, and two polls after it, still find the server on the port.
         $world.Free = 4
         $run = & $quit
@@ -314,7 +314,7 @@ Describe 'Stop-OllamaApp' {
         Should -Invoke Start-Sleep -ModuleName LocalAI -Times 3 -Exactly
     }
 
-    It 'ends the app with taskkill /PID /T /F once, never /IM, when it does not quit within the timeout, and says so once it did' {
+    It 'ends the app with taskkill /PID /T /F once, never /IM, when it does not quit within the timeout, and says so once it did' -Tag 'Windows' {
         $world.Quits = $false
         $run = & $quit
         $run.Result.Result | Should -Be 'forced'
@@ -328,7 +328,7 @@ Describe 'Stop-OllamaApp' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $ArgumentList -contains '/IM' }
     }
 
-    It 'reports it forced and names the program that took the port after taskkill ended the app and its server' {
+    It 'reports it forced and names the program that took the port after taskkill ended the app and its server' -Tag 'Windows' {
         $world.Quits = $false
         $other = [pscustomobject]@{ Id = 9300; Name = 'llama-server'; Path = 'C:\llama\llama-server.exe'; StartTicks = $null }
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'taskkill' } -MockWith {
@@ -345,7 +345,7 @@ Describe 'Stop-OllamaApp' {
             'taskkill /T /F ended it, its server and the models it held.')
     }
 
-    It 'goes straight to taskkill for the verified PID when <Case>' -ForEach @(
+    It 'goes straight to taskkill for the verified PID when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'the app has no window'; NoWindow = $true; Why = 'has no window to ask it to quit' }
         @{ Case = 'Windows refuses the quit'; NoWindow = $false; Why = 'refused the request to quit' }
     ) {
@@ -358,7 +358,7 @@ Describe 'Stop-OllamaApp' {
         if ($NoWindow) { Should -Invoke Send-OllamaAppClose -ModuleName LocalAI -Times 0 -Exactly }
     }
 
-    It 'keeps the app running when <Case>, killing nothing' -ForEach @(
+    It 'keeps the app running when <Case>, killing nothing' -Tag 'Windows' -ForEach @(
         @{ Case = 'another program has a model loaded'; Setup = 'model'
             Message = ('Ollama still has qwen3:8b loaded, which another program may be using, so the Ollama app local-ai started (PID 100) keeps running. ' +
                 "Ollama unloads an idle model after its keep-alive (5 minutes by default); run 'local-ai stop' again then, or quit the app from its tray icon.")
@@ -397,7 +397,7 @@ Describe 'Stop-OllamaApp' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'counts no connection of this window or of the app and its own processes as another program''s' {
+    It 'counts no connection of this window or of the app and its own processes as another program''s' -Tag 'Windows' {
         Mock Get-LoopbackClient -ModuleName LocalAI -MockWith { [pscustomobject]@{ Id = 210; Name = 'msedgewebview2' } }
         Mock Test-ProcessDescendant -ModuleName LocalAI -MockWith { ($world.Alive -and $ProcessId -eq 200 -and $AncestorId -eq 100) -or ($ProcessId -eq 210 -and $AncestorId -eq 100) }
         (& $quit).Result.Result | Should -Be 'stopped'
@@ -405,7 +405,7 @@ Describe 'Stop-OllamaApp' {
         Should -Invoke Test-ProcessInThisSession -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 100 }
     }
 
-    It 'ends with taskkill /PID <server> /T /F the server the app left running when the app ended only after the wait' {
+    It 'ends with taskkill /PID <server> /T /F the server the app left running when the app ended only after the wait' -Tag 'Windows' {
         $world.Quits = $false
         $life = @{ App = $true; Serve = $true; Sleeps = 0 }
         Mock Get-RecordedProcessState -ModuleName LocalAI -MockWith {
@@ -434,7 +434,7 @@ Describe 'Stop-OllamaApp' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $FilePath -eq 'taskkill' -and ($ArgumentList -join ' ') -eq '/PID 200 /T /F' }
     }
 
-    It 'fails, killing nothing, when neither the app nor its recorded server runs but the server the app ran last still holds the port' {
+    It 'fails, killing nothing, when neither the app nor its recorded server runs but the server the app ran last still holds the port' -Tag 'Windows' {
         $world.Quits = $false
         $life = @{ App = $true; Sleeps = 0 }
         Mock Get-RecordedProcessState -ModuleName LocalAI -MockWith { if ([int]$Record.Pid -eq 100 -and $life.App) { 'match' } else { 'other' } }
@@ -454,7 +454,7 @@ Describe 'Stop-OllamaApp' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'says the app ended by itself, killing nothing, when it is gone before taskkill and the port is free' {
+    It 'says the app ended by itself, killing nothing, when it is gone before taskkill and the port is free' -Tag 'Windows' {
         # The app ends just as stop finds it has no window.
         Mock Find-OllamaAppWindow -ModuleName LocalAI -MockWith {
             $world.Alive = $false
@@ -468,7 +468,7 @@ Describe 'Stop-OllamaApp' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'quits the app when only the alias is loaded, or when nothing serves the port to list models' {
+    It 'quits the app when only the alias is loaded, or when nothing serves the port to list models' -Tag 'Windows' {
         $world.Models = @([pscustomobject]@{ name = 'local-chat:latest'; model = 'local-chat:latest' })
         (& $quit).Result.Result | Should -Be 'stopped'
         $world.Alive = $true
@@ -477,7 +477,7 @@ Describe 'Stop-OllamaApp' {
         (& $quit).Result.Result | Should -Be 'stopped'
     }
 
-    It 'leaves Ollama alone when <Case>' -ForEach @(
+    It 'leaves Ollama alone when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'the recorded app no longer runs'; Setup = 'gone'; Message = 'The Ollama app local-ai started (PID 100) no longer runs, or was restarted by an update or by you, so stop leaves Ollama as it is.' }
         @{ Case = 'the server is on another computer'; Setup = 'remote'; Message = 'Ollama at http://127.0.0.1:11434 runs on another computer, so stop quits no Ollama app for it.' }
     ) {
@@ -489,7 +489,7 @@ Describe 'Stop-OllamaApp' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'fails without killing anything when the app cannot be inspected' {
+    It 'fails without killing anything when the app cannot be inspected' -Tag 'Windows' {
         Mock Get-RecordedProcessState -ModuleName LocalAI -MockWith { 'unreadable' }
         $run = & $quit
         $run.Result.Result | Should -Be 'failed'
@@ -497,7 +497,7 @@ Describe 'Stop-OllamaApp' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'fails without killing anything when the windows cannot be read' {
+    It 'fails without killing anything when the windows cannot be read' -Tag 'Windows' {
         Mock Test-OllamaAppWindowOpen -ModuleName LocalAI -MockWith { throw 'Cannot add type. Compilation is not allowed.' }
         $run = & $quit
         $run.Result.Result | Should -Be 'failed'
@@ -506,7 +506,7 @@ Describe 'Stop-OllamaApp' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'fails when the app or its server outlives taskkill' {
+    It 'fails when the app or its server outlives taskkill' -Tag 'Windows' {
         $world.Quits = $false
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'taskkill' } -MockWith { 0 }
         $run = & $quit @{ TimeoutSeconds = 1 }
@@ -559,7 +559,7 @@ Describe 'Stop-LocalAI and the Ollama app' {
         Mock Start-Sleep -ModuleName LocalAI
     }
 
-    It 'unloads the alias, then quits the app local-ai started through its window, never with taskkill, and drops the record' {
+    It 'unloads the alias, then quits the app local-ai started through its window, never with taskkill, and drops the record' -Tag 'Windows' {
         $run = Invoke-StopVerb -Context $context
         $run.Code | Should -Be @(0)
         $run.Printed | Should -BeLike '*Unloaded local-chat.*Quit the Ollama app local-ai started (PID 100).*Stop finished: stopped local-chat, Ollama.'
@@ -570,7 +570,7 @@ Describe 'Stop-LocalAI and the Ollama app' {
         $state.Ollama.Url | Should -Be 'http://127.0.0.1:11434'
     }
 
-    It 'ends the app with taskkill /T /F on its PID exactly once, never /IM, when it does not quit in time' {
+    It 'ends the app with taskkill /T /F on its PID exactly once, never /IM, when it does not quit in time' -Tag 'Windows' {
         $world.Quits = $false
         $run = Invoke-StopVerb -Context $context
         $run.Code | Should -Be @(0)
@@ -581,7 +581,7 @@ Describe 'Stop-LocalAI and the Ollama app' {
         (Read-LocalAIState -Path $paths.State).Ollama.App | Should -BeNullOrEmpty
     }
 
-    It 'ends the verified app with taskkill when it has no window to ask' {
+    It 'ends the verified app with taskkill when it has no window to ask' -Tag 'Windows' {
         $world.Handle = [IntPtr]::Zero
         $run = Invoke-StopVerb -Context $context
         $run.Code | Should -Be @(0)
@@ -590,7 +590,7 @@ Describe 'Stop-LocalAI and the Ollama app' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $FilePath -eq 'taskkill' -and ($ArgumentList -join ' ') -eq '/PID 100 /T /F' }
     }
 
-    It 'says Ollama keeps running, and quits nothing, when state.json records no app' {
+    It 'says Ollama keeps running, and quits nothing, when state.json records no app' -Tag 'Windows' {
         Write-LocalAIState -Path $paths.State -State @{ Ollama = @{ Url = 'http://127.0.0.1:11434'; Alias = 'local-chat' } }
         $world.Loaded = $false
         $run = Invoke-StopVerb -Context $context
@@ -610,7 +610,7 @@ Describe 'Stop-LocalAI and the Ollama app' {
         $run.Printed | Should -BeLike '*Stop finished: nothing was running.'
     }
 
-    It 'drops a stale record, killing nothing, and says why Ollama is left as it is' {
+    It 'drops a stale record, killing nothing, and says why Ollama is left as it is' -Tag 'Windows' {
         $world.Alive = $false
         $run = Invoke-StopVerb -Context $context
         $run.Code | Should -Be @(0)
@@ -630,7 +630,7 @@ Describe 'Stop-LocalAI and the Ollama app' {
         (Read-LocalAIState -Path $paths.State).Ollama.App.Pid | Should -Be 100
     }
 
-    It 'returns 0 and keeps the app and its record when <Case>' -ForEach @(
+    It 'returns 0 and keeps the app and its record when <Case>' -Tag 'Windows' -ForEach @(
         @{ Case = 'another program has a model loaded'; Setup = 'model'; Message = '*Ollama still has qwen3:8b loaded, which another program may be using*' }
         @{ Case = 'another program is still connected'; Setup = 'client'; Message = '*still has connections from python (PID 4500), which may still use it*' }
         @{ Case = 'the app runs in another Windows session'; Setup = 'session'; Message = '*runs in another Windows session, whose windows stop cannot see*' }

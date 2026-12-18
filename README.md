@@ -3,7 +3,8 @@
 [![CI](https://github.com/Ochsyp/local-ai-launcher/actions/workflows/ci.yml/badge.svg)](https://github.com/Ochsyp/local-ai-launcher/actions/workflows/ci.yml)
 
 A launcher that installs and runs a private AI stack for chat and images on one Windows PC with
-an NVIDIA GPU. The chats and images stay on that PC.
+an NVIDIA GPU. The chats and images stay on that PC. On Linux it runs the chat part so far; see
+[On Linux](#on-linux).
 
 The stack:
 
@@ -134,6 +135,37 @@ To change a setting, put it in `%LOCALAPPDATA%\local-ai\settings.psd1`; see
 [Settings](docs/settings.md). To keep the launcher current, run `local-ai update`; see
 [Updates, backups and uninstall](docs/updates.md).
 
+## On Linux
+
+On Linux the launcher runs chat: Ollama, `local-chat` and Open WebUI, from a git clone, with
+`install`, `start`, `stop` and `status`. Images, the file tools, `update`, `uninstall` and
+`shortcuts` come in later versions; with images or the file tools turned on, `install` and
+`start` leave them out with a warning.
+
+You need:
+
+- PowerShell 7 (`pwsh`), from your distribution or from Microsoft;
+- `git`, `tar`, `zstd` and `setsid` (part of util-linux), from your distribution;
+- the NVIDIA driver, for chat on the GPU;
+- free disk space as in [What you need](#what-you-need), plus about 5 GB for Ollama.
+
+No step needs root. `install` downloads the pinned uv and Ollama into
+`~/.local/share/local-ai/tools` and checks each against its SHA-256 before it unpacks it.
+uv puts Open WebUI in `~/.local/share/uv` and `~/.local/bin`; Ollama keeps the model in
+`~/.ollama`.
+
+```sh
+git clone https://github.com/Ochsyp/local-ai-launcher.git
+cd local-ai-launcher
+./local-ai install
+./local-ai start
+```
+
+`start` runs `ollama serve` itself, on `127.0.0.1` only, and `stop` ends it again. An Ollama that
+already answers on its port, such as a system service, is used as it is and never stopped.
+Settings go in `~/.config/local-ai/settings.psd1`; the data, logs and state go in
+`~/.local/share/local-ai`. Both follow `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
+
 ## What can go wrong
 
 | What you see | Where the fix is |
@@ -168,14 +200,15 @@ To change a setting, put it in `%LOCALAPPDATA%\local-ai\settings.psd1`; see
 
 ```text
 local-ai.cmd       entry point; runs src\local-ai.ps1 in Windows PowerShell 5.1
+local-ai           entry point on Linux; runs src/local-ai.ps1 in PowerShell 7, from a git clone
 src\               the module LocalAI.psm1, its verb parser and the image gate; install.ps1
                    installs a release and holds a copy of the module's release functions
 config\            defaults.psd1 with every setting and pin, the local-chat Modelfile,
                    ComfyUI's workflow and torch pins, the files server's lockfile
 docs\              the pages above, shipped in the release zip; release-contract.md and
                    writing.md are for contributors and stay out of it
-tests\             Pester tests, one file per area, the image gate's unittest, and
-                   run-checks.ps1, which runs PSScriptAnalyzer and Pester
+tests\             Pester tests, one file per area, the image gate's unittest, stand-ins for
+                   Ollama and Open WebUI, and run-checks.ps1, which runs PSScriptAnalyzer and Pester
 ci\                the CI stages lint, test and system, the files server's live check, the release
                    build
 .github\           the repository standard's workflows and tools, standard.conf and Dependabot

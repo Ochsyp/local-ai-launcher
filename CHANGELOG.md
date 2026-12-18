@@ -9,8 +9,16 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
-- The groundwork for Linux: the module asks one function which platform it runs on. Each verb
-  still says on Linux that it runs on Windows only, and changes nothing.
+- The groundwork for Linux: the module asks one function which platform it runs on. A verb that
+  does not run on Linux yet says so there and changes nothing.
+- Chat on Linux, from a git clone: `./local-ai install`, `start`, `stop` and `status` run Ollama,
+  `local-chat` and Open WebUI without root. Images, the file tools and the other verbs come later.
+- On Linux, `install` downloads uv and Ollama into the data folder's `tools` folder. The `Tools`
+  table of `config/defaults.psd1` pins each by version, URL and SHA-256.
+- On Linux, `start` runs `ollama serve` on `127.0.0.1` in a session of its own, and `stop` ends
+  its process group: SIGTERM, then SIGKILL. An Ollama that already answers is left alone.
+- The `local-ai` script runs the launcher in PowerShell 7 on Linux. It stays out of the release
+  zip until a release installs on Linux.
 - On Linux the launcher keeps its data in `~/.local/share/local-ai` and its settings in
   `~/.config/local-ai`, or below `XDG_DATA_HOME` and `XDG_CONFIG_HOME` when those are set.
 - `config/defaults.psd1` has a `Linux` table with the folders that differ there. On Linux a
