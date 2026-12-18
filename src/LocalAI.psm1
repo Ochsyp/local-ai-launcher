@@ -1945,8 +1945,20 @@ function Get-OllamaModelBlob {
         if ($text -match "model '[^']*' not found") { return }
         throw "'ollama show --modelfile $Name' failed with exit code ${code}: $text"
     }
-    $blobs = @(foreach ($line in $lines) {
-            if ($line -match '^FROM\s+(.+?)\s*\z') {
+    ConvertFrom-OllamaModelfile -Name $Name -Line $lines
+}
+
+# Return Get-OllamaModelBlob's objects for the FROM lines among $Line, the Modelfile of the model $Name. Throws when a FROM names no Ollama blob or
+# there is no FROM line. Pure.
+function ConvertFrom-OllamaModelfile {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Line
+    )
+    $blobs = @(foreach ($entry in $Line) {
+            if ($entry -match '^FROM\s+(.+?)\s*\z') {
                 $from = $Matches[1]
                 if ($from -notmatch '[\\/]sha256-([0-9a-fA-F]{64})\z') {
                     throw "The weights of '$Name' are not an Ollama blob: 'ollama show --modelfile' prints FROM $from."
@@ -1955,6 +1967,27 @@ function Get-OllamaModelBlob {
             }
         })
     if ($blobs.Count -eq 0) { throw "'ollama show --modelfile $Name' printed no FROM line." }
+    foreach ($blob in $blobs) { $blob }
+}
+
+# Return Get-OllamaModelBlob's objects for the model $Name as the Ollama server at $Url reports them in POST /api/show, which needs no ollama
+# program: on Linux a server that local-ai did not install, such as a system service, may already hold the model. Returns nothing when nothing
+# answers within 5 s, the server knows no such model or its Modelfile names no blob. Never throws.
+function Get-OllamaServerModelBlob {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][string]$Name
+    )
+    try {
+        $body = ConvertTo-Json -InputObject @{ model = $Name } -Depth 2 -Compress
+        $show = Invoke-RestMethod -Method Post -Uri "$Url/api/show" -Body $body -ContentType 'application/json' -UseBasicParsing -TimeoutSec 5
+        $blobs = @(ConvertFrom-OllamaModelfile -Name $Name -Line @(([string]$show.modelfile) -split '\r?\n'))
+    } catch {
+        Write-Verbose "Ollama at $Url does not report the blobs of ${Name}: $($_.Exception.Message)"
+        return
+    }
     foreach ($blob in $blobs) { $blob }
 }
 
@@ -2390,7 +2423,8 @@ function Install-LocalAI {
         $url = Resolve-OllamaUrl -Setting $settings.Ollama.Url
         Assert-OllamaCliUrl -Url $url
 
-        # An installed Ollama tells whether the model still has to be downloaded. On Linux only the launcher's own counts.
+        # An installed Ollama tells whether the model still has to be downloaded. On Linux the launcher's own program asks; without it, an Ollama
+        # that already answers, such as a system service, is asked over REST.
         $blobs = @()
         $ollamaThere = if ($onWindows) {
             [bool](Get-Command -Name 'ollama' -CommandType Application -ErrorAction SilentlyContinue)
@@ -2402,6 +2436,8 @@ function Install-LocalAI {
             # Saved at once, so stop quits the app this wait started also when a later step throws.
             if ($wait.App) { $null = Save-OllamaRecord -Path $paths.State -Url $url -Alias $settings.Model.Alias -App $wait.App }
             $blobs = @(Get-OllamaModelBlob -Name $settings.Model.Source)
+        } elseif (-not $onWindows) {
+            $blobs = @(Get-OllamaServerModelBlob -Url $url -Name $settings.Model.Source)
         }
         Test-ChatModelSpace -Settings $settings -Blobs $blobs -WarningVariable +warned
 

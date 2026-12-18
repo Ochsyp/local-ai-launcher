@@ -520,4 +520,19 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
         $output = Invoke-LocalAI -Verb stop -Root $root -LockName $lockName 6>&1
         $output[-1] | Should -Be 0
     }
+
+    It 'asks an Ollama it did not install for the model before it checks the space for the pull' {
+        # A system service may already serve the model; without the launcher's own ollama program, install asks the server.
+        $held = @([pscustomobject]@{ Digest = 'weights'; Path = '/srv/ollama/blobs/sha256-weights' })
+        Mock Get-OllamaServerModelBlob -ModuleName LocalAI -MockWith { $held }
+        Mock Get-OllamaModelBlob -ModuleName LocalAI -MockWith { throw 'the ollama program is not installed yet' }
+        Mock Test-ChatModelSpace -ModuleName LocalAI -MockWith { throw 'checked' }
+        Remove-Item -LiteralPath $ollama
+        $output = Invoke-LocalAI -Verb install -Root $root -LockName $lockName 6>&1 2>&1
+        $output[-1] | Should -Be 1
+        Should -Invoke Get-OllamaServerModelBlob -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter {
+            $Url -eq "http://127.0.0.1:$ollamaPort" -and $Name -eq 'hf.co/HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive:Q6_K'
+        }
+        Should -Invoke Test-ChatModelSpace -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { @($Blobs).Count -eq 1 -and $Blobs[0].Digest -eq 'weights' }
+    }
 }
