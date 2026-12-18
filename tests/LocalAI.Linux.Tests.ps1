@@ -1389,8 +1389,8 @@ Describe 'Menu entries, keep-awake and doctor checks on Linux' -Tag 'Linux' {
             $info.RedirectStandardOutput = $true
             $info.RedirectStandardError = $true
             $process = [Diagnostics.Process]::Start($info)
-            $process.StandardInput.Write($Answer)
-            $process.StandardInput.Close()
+            # An entry that does not wait may have ended before it reads, which closes its input.
+            try { $process.StandardInput.Write($Answer); $process.StandardInput.Close() } catch [IO.IOException] { Write-Verbose 'The entry read no answer.' }
             $out = $process.StandardOutput.ReadToEndAsync()
             $err = $process.StandardError.ReadToEndAsync()
             if (-not $process.WaitForExit(20000)) { $process.Kill($true); throw 'The entry did not end.' }
