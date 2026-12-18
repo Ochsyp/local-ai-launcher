@@ -121,6 +121,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- In PowerShell 7, `status` advised to restart Open WebUI right after every `start` with images,
+  and a second `start` warned that its settings differ. The image workflow is now written with
+  its keys in a fixed order, so `start` and `status` compute the same settings.
 - `tests\run-checks.ps1` fails when Pester runs no test: no test file found, a `-Filter` that
   matches none, or every test skipped. It used to end with 0 then.
 - On Linux, `start` gave a service each variable its settings set to `''` as an empty variable,
