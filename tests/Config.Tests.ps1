@@ -30,6 +30,8 @@ BeforeDiscovery {
 }
 
 BeforeAll {
+    # Refuses the run unless run-checks.ps1 gave it scratch folders.
+    . (Join-Path $PSScriptRoot 'TestScratch.ps1')
     Import-Module (Join-Path $PSScriptRoot '..\src\LocalAI.psm1') -Force
     $defaultsPath = Join-Path $PSScriptRoot '..\config\defaults.psd1'
 }

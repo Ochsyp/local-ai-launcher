@@ -15,6 +15,8 @@ BeforeDiscovery {
 }
 
 BeforeAll {
+    # Refuses the run unless run-checks.ps1 gave it scratch folders.
+    . (Join-Path $PSScriptRoot 'TestScratch.ps1')
     $repoRoot = Split-Path $PSScriptRoot -Parent
     $liveScript = Join-Path $repoRoot 'ci\files-server-live.ps1'
     Import-Module (Join-Path $repoRoot 'src\LocalAI.psm1') -Force
