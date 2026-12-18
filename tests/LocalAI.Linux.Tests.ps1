@@ -395,6 +395,84 @@ Describe 'Invoke-Native with a single argument' {
     }
 }
 
+Describe 'What uninstall -RemoveData may delete on Linux' -Tag 'Linux' {
+    BeforeAll {
+        $savedHome = $HOME
+        $savedVariables = @($env:HOME, $env:XDG_DATA_HOME, $env:XDG_CONFIG_HOME)
+    }
+
+    BeforeEach {
+        $base = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $base 'home/.local/share'), (Join-Path $base 'repo/config'), (Join-Path $base 'elsewhere')
+        $env:HOME = Join-Path $base 'home'
+        Set-Variable -Name HOME -Value $env:HOME -Scope Global -Force
+        $env:XDG_DATA_HOME = Join-Path $base 'home/.local/share'
+        $env:XDG_CONFIG_HOME = Join-Path $base 'home/.config'
+        $repo = Join-Path $base 'repo'
+    }
+
+    AfterAll {
+        $env:HOME, $env:XDG_DATA_HOME, $env:XDG_CONFIG_HOME = $savedVariables
+        Set-Variable -Name HOME -Value $savedHome -Scope Global -Force
+    }
+
+    It 'refuses <Case>' -ForEach @(
+        @{ Case = 'a path that is not full'; Path = { 'data' }; Expected = 'it is not a full path' }
+        @{ Case = 'the root folder'; Path = { '/' }; Expected = 'it is the root folder /' }
+        @{ Case = 'a folder directly in /'; Path = { '/srv/' }; Expected = 'it lies directly in /' }
+        @{ Case = 'the home folder'; Path = { $env:HOME }; Expected = 'it is or holds $HOME, *' }
+        @{ Case = 'a folder that holds the home folder'; Path = { $base }; Expected = 'it is or holds $HOME, *' }
+        @{ Case = '~/.local'; Path = { Join-Path $env:HOME '.local' }; Expected = 'it is or holds *' }
+        @{ Case = '~/.ollama, where the models are'; Path = { Join-Path $env:HOME '.ollama' }; Expected = 'it is or holds ~/.ollama, *' }
+        @{ Case = 'a folder in the repository'; Path = { Join-Path $repo 'config' }; Expected = 'it lies in the launcher repository *' }
+    ) {
+        Invoke-ModuleFunction 'Get-LinuxRemovalProblem' @{ Path = (& $Path); RepoRoot = $repo } | Should -BeLike $Expected
+    }
+
+    It 'refuses a folder reached through a symbolic link, and one that holds a folder it must keep' {
+        $link = Join-Path $base 'home/.local/share/linked'
+        $null = New-Item -ItemType SymbolicLink -Path $link -Target (Join-Path $base 'elsewhere')
+        try {
+            Invoke-ModuleFunction 'Get-LinuxRemovalProblem' @{ Path = $link; RepoRoot = $repo } |
+                Should -BeExactly "a symbolic link on its path leads to $(Join-Path $base 'elsewhere'), so it may lead elsewhere"
+        } finally {
+            Invoke-TestLinkRemoval -Path $link
+        }
+        Invoke-ModuleFunction 'Get-LinuxRemovalProblem' @{ Path = (Join-Path $base 'elsewhere'); RepoRoot = $repo; Keep = @{ 'Files.Root' = (Join-Path $base 'elsewhere/files') } } |
+            Should -BeExactly "it is or holds Files.Root, $(Join-Path $base 'elsewhere/files')"
+    }
+
+    It 'lets it delete the data folder, the settings folder and the launcher folder below XDG_DATA_HOME' {
+        $data = Join-Path $env:XDG_DATA_HOME 'open-webui'
+        $paths = Get-LocalAIPaths -Root (Join-Path $env:XDG_DATA_HOME 'local-ai') -ConfigRoot (Join-Path $env:XDG_CONFIG_HOME 'local-ai')
+        $null = New-Item -ItemType Directory -Force -Path $data, $paths.Root, (Split-Path $paths.Settings -Parent)
+        $settings = @{ OpenWebUI = @{ DataDir = $data }; Files = @{ Root = '' }; ComfyUI = @{ Dir = '' } }
+        $plan = Invoke-ModuleFunction 'Get-LocalAIDataPlan' @{ Settings = $settings; Paths = $paths; Stamp = @{ OpenWebUI = @{ DataDir = "$data/" } }; RepoRoot = $repo }
+        @($plan.Items | ForEach-Object { $_.Path }) | Should -Be @($data, (Split-Path $paths.Settings -Parent), $paths.Root)
+        @($plan.Items | Where-Object { $_.Problem }).Count | Should -Be 0
+        $plan.Items[1].Text | Should -BeLike "the launcher's settings: settings.psd1*"
+        $plan.Items[2].Text | Should -Not -BeLike '*settings.psd1*'
+        @($plan.Items | Where-Object { $_.Root }).Count | Should -Be 1
+    }
+
+    It 'deletes a folder with a link inside as a link, and keeps what the link leads to' {
+        $doomed = Join-Path $base 'home/.local/share/local-ai'
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $doomed 'logs')
+        [IO.File]::WriteAllText((Join-Path $base 'elsewhere/keep.txt'), 'kept')
+        $null = New-Item -ItemType SymbolicLink -Path (Join-Path $doomed 'logs/linked') -Target (Join-Path $base 'elsewhere')
+        Invoke-ModuleFunction 'Remove-LocalAIFolder' @{ Path = $doomed }
+        Test-Path -LiteralPath $doomed | Should -BeFalse
+        @(Get-ChildItem -LiteralPath (Split-Path $doomed -Parent) -Force).Count | Should -Be 0
+        Get-Content -LiteralPath (Join-Path $base 'elsewhere/keep.txt') | Should -Be 'kept'
+    }
+
+    It 'gives a Linux path back whole for the long-path form, and drops a trailing slash from a folder' {
+        Invoke-ModuleFunction 'ConvertTo-LocalAILongPath' @{ Path = '/test-home/data/../data/x' } | Should -BeExactly '/test-home/data/x'
+        Invoke-ModuleFunction 'Resolve-FolderPath' @{ Path = '/test-home/data/' } | Should -BeExactly '/test-home/data'
+        Invoke-ModuleFunction 'Resolve-FolderPath' @{ Path = '/' } | Should -BeExactly '/'
+    }
+}
+
 Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
     BeforeAll {
         # An archive laid out as Ollama's: bin/ollama and a library beside it.
@@ -427,6 +505,97 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
         Should -Invoke Invoke-WebRequest -ModuleName LocalAI -Times 1 -Exactly
     }
 
+    It 'downloads the pinned version again when its local-ai-tool.json does not read' {
+        $where = Invoke-ModuleFunction 'Install-LocalAITool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>$null
+        [IO.File]::WriteAllText((Join-Path $where.Folder 'local-ai-tool.json'), '{ broken')
+        $output = Invoke-ModuleFunction 'Install-LocalAITool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>&1
+        ($output -join "`n") | Should -BeLike '*is not valid JSON*So Ollama 0.40.23 is downloaded again.*Installed Ollama 0.40.23 in*'
+        (Read-LocalAIState -Path (Join-Path $where.Folder 'local-ai-tool.json')).Sha256 | Should -BeExactly $hash
+        Should -Invoke Invoke-WebRequest -ModuleName LocalAI -Times 2 -Exactly
+    }
+
+    It 'keeps an earlier folder whose local-ai-tool.json does not read, with a warning, and finds the current one by name' {
+        $broken = Join-Path $paths.Tools 'ollama-0.40.11'
+        $null = New-Item -ItemType Directory -Force -Path $broken
+        [IO.File]::WriteAllText((Join-Path $broken 'local-ai-tool.json'), '{ broken')
+        $null = Invoke-ModuleFunction 'Install-LocalAITool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>$null
+        # A trailing and a doubled slash in the tools folder must not make the current folder look like an earlier one.
+        $spelled = $paths.Clone()
+        $spelled.Tools = $paths.Tools.Replace('/tools', '//tools/')
+        $left = @(Invoke-ModuleFunction 'Remove-LocalAIOldTool' @{ Settings = $settings; Paths = $spelled; Name = 'Ollama' } 6>$null 3>$null)
+        @(Get-ChildItem -LiteralPath $paths.Tools -Force | ForEach-Object { $_.Name } | Sort-Object) | Should -Be @('ollama-0.40.11', 'ollama-0.40.23')
+        $left.Count | Should -Be 1
+        $left[0] | Should -BeLike "*ollama-0.40.11: *is not valid JSON* So it is not clear that install made it*"
+    }
+
+    It 'runs the version install-stamp.json records, else the pinned one, else the newest whole folder' {
+        $settings.Tools.Uv = @{ Version = '0.13.17'; Bin = 'uv-x86_64-unknown-linux-gnu'; Sha256 = 'uvpin' }
+        foreach ($version in '0.40.9', '0.40.11', '0.40.23') {
+            $bin = Join-Path $paths.Tools "ollama-$version/bin"
+            $null = New-Item -ItemType Directory -Force -Path $bin
+            [IO.File]::WriteAllText((Join-Path $bin 'ollama'), 'fake')
+            $sha = if ($version -eq '0.40.23') { $hash } else { "sha-$version" }
+            Write-LocalAIState -Path (Join-Path $paths.Tools "ollama-$version/local-ai-tool.json") -State @{ Name = 'Ollama'; Version = $version; Sha256 = $sha }
+        }
+        # Not whole: another tool's marker, and a version whose program is missing.
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $paths.Tools 'ollama-0.50.0'), (Join-Path $paths.Tools 'ollama-0.60.0/bin')
+        Write-LocalAIState -Path (Join-Path $paths.Tools 'ollama-0.50.0/local-ai-tool.json') -State @{ Name = 'Uv'; Version = '0.50.0' }
+        Write-LocalAIState -Path (Join-Path $paths.Tools 'ollama-0.60.0/local-ai-tool.json') -State @{ Name = 'Ollama'; Version = '0.60.0' }
+        $find = { param($Stamp) Invoke-ModuleFunction 'Get-LocalAIInstalledTool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama'; Stamp = $Stamp } }
+
+        $recorded = & $find @{ Tools = @{ Ollama = @{ Version = '0.40.11'; Sha256 = 'sha-0.40.11' } } }
+        $recorded.Version | Should -Be '0.40.11'
+        $recorded.Pinned | Should -BeFalse
+        $recorded.Program | Should -BeExactly (Join-Path $paths.Tools 'ollama-0.40.11/bin/ollama')
+        # A record whose hash differs from the folder's marker does not count.
+        (& $find @{ Tools = @{ Ollama = @{ Version = '0.40.11'; Sha256 = 'other' } } }).Version | Should -Be '0.40.23'
+        $pinned = & $find @{}
+        $pinned.Version | Should -Be '0.40.23'
+        $pinned.Pinned | Should -BeTrue
+        Remove-Item -LiteralPath (Join-Path $paths.Tools 'ollama-0.40.23') -Recurse -Force
+        (& $find $null).Version | Should -Be '0.40.11'
+        Invoke-ModuleFunction 'Get-LocalAIInstalledTool' @{ Settings = $settings; Paths = $paths; Name = 'Uv'; Stamp = @{} } | Should -BeNullOrEmpty
+    }
+
+    It 'plans the pinned version, and refuses a download of the version that runs with another SHA-256, which would replace its folder' {
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $paths.Tools 'ollama-0.40.11/bin'), (Join-Path $paths.Tools 'ollama-0.40.23/bin')
+        foreach ($version in '0.40.11', '0.40.23') {
+            [IO.File]::WriteAllText((Join-Path $paths.Tools "ollama-$version/bin/ollama"), 'fake')
+            Write-LocalAIState -Path (Join-Path $paths.Tools "ollama-$version/local-ai-tool.json") -State @{ Name = 'Ollama'; Version = $version; Sha256 = "sha-$version" }
+        }
+        $plan = Invoke-ModuleFunction 'Get-LocalAIToolUpdatePlan' @{ Settings = $settings; Paths = $paths; Name = 'Ollama'
+            Stamp = @{ Tools = @{ Ollama = @{ Version = '0.40.11'; Sha256 = 'sha-0.40.11' } } } }
+        $plan.Changes | Should -Be @('0.40.11 -> 0.40.23')
+        $plan.Problem | Should -BeNullOrEmpty
+        $plan = Invoke-ModuleFunction 'Get-LocalAIToolUpdatePlan' @{ Settings = $settings; Paths = $paths; Name = 'Ollama'
+            Stamp = @{ Tools = @{ Ollama = @{ Version = '0.40.23'; Sha256 = 'sha-0.40.23' } } } }
+        @($plan.Changes).Count | Should -Be 0
+        $plan.Problem | Should -BeLike "Ollama 0.40.23 runs from another download than Tools.Ollama.Sha256 pins*Run 'local-ai stop', then 'local-ai install'*"
+    }
+
+    It 'puts the recorded version on PATH and takes the other versions of the tools off it' {
+        $saved = $env:PATH
+        try {
+            $settings.Tools.Uv = @{ Version = '0.13.17'; Bin = 'uv-x86_64-unknown-linux-gnu' }
+            foreach ($version in '0.40.11', '0.40.23') {
+                $null = New-Item -ItemType Directory -Force -Path (Join-Path $paths.Tools "ollama-$version/bin")
+                [IO.File]::WriteAllText((Join-Path $paths.Tools "ollama-$version/bin/ollama"), 'fake')
+                Write-LocalAIState -Path (Join-Path $paths.Tools "ollama-$version/local-ai-tool.json") -State @{ Name = 'Ollama'; Version = $version; Sha256 = "sha-$version" }
+            }
+            Write-LocalAIState -Path $paths.InstallStamp -State @{ Tools = @{ Ollama = @{ Version = '0.40.11'; Sha256 = 'sha-0.40.11' } } }
+            $old = Join-Path $paths.Tools 'ollama-0.40.11/bin'
+            $new = Join-Path $paths.Tools 'ollama-0.40.23/bin'
+            $uv = Join-Path $paths.Tools 'uv-0.13.17/uv-x86_64-unknown-linux-gnu'
+            $env:PATH = "$new`:/usr/bin"
+            Invoke-ModuleFunction 'Add-LocalAIToolPath' @{ Settings = $settings; Paths = $paths }
+            $env:PATH | Should -BeExactly "$old`:$uv`:/usr/bin"
+            Invoke-ModuleFunction 'Add-LocalAIToolPath' @{ Settings = $settings; Paths = $paths; Pinned = $true }
+            $env:PATH | Should -BeExactly "$new`:$uv`:/usr/bin"
+        } finally {
+            $env:PATH = $saved
+        }
+    }
+
     It 'removes the earlier versions it installed, but no folder of its own name it did not make, nothing a link leads to, and no folder in use' {
         $old = Join-Path $paths.Tools 'ollama-0.40.11'
         $busy = Join-Path $paths.Tools 'ollama-0.40.12'
@@ -453,7 +622,7 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
             Should -Be @('ollama-0.40.12', 'ollama-0.40.23', 'ollama-mine', 'uv-0.13.1')
         Get-Content -LiteralPath (Join-Path $outside 'keep.txt') | Should -Be 'not the launcher''s'
         ($output -join "`n") | Should -BeLike "*Removed Ollama 0.40.11 from $old.*"
-        ($output -join "`n") | Should -BeLike "*Kept $($busy): sleep (PID $($running.Id)) runs from it. Run local-ai stop, and the next install removes it.*"
+        ($output -join "`n") | Should -BeLike "*Kept $($busy): sleep (PID $($running.Id)) runs from it. Once that has stopped, the next install, update or uninstall removes it.*"
     }
 
     It 'keeps a folder in use when the tools folder is reached through a symlink' {
@@ -559,15 +728,22 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
                     '    Launcher  = @{ CheckForUpdates = $false }'
                     '}'
                 ) -join "`n"))
-        # The stand-ins where install would put Ollama and where uv would put Open WebUI.
-        $ollama = Join-Path $paths.Tools 'ollama-0.40.23/bin/ollama'
+        # The stand-ins where install would put Ollama and uv, with the markers it writes, and where uv would put Open WebUI.
+        $pins = $defaults.Tools
+        $ollama = Join-Path $paths.Tools "ollama-$($pins.Ollama.Version)/bin/ollama"
+        $uv = Join-Path $paths.Tools "uv-$($pins.Uv.Version)/$($pins.Uv.Bin)/uv"
         $webUI = Join-Path $root 'uv-bin/open-webui'
-        foreach ($pair in @(@($ollama, 'ollama'), @($webUI, 'open-webui'))) {
+        foreach ($pair in @(@($ollama, 'ollama'), @($uv, 'uv'), @($webUI, 'open-webui'))) {
             $null = New-Item -ItemType Directory -Force -Path (Split-Path $pair[0] -Parent)
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot "fakes/$($pair[1])") -Destination $pair[0]
             & chmod +x $pair[0]
         }
+        foreach ($name in 'Ollama', 'Uv') {
+            Write-LocalAIState -Path (Join-Path $paths.Tools "$($name.ToLowerInvariant())-$($pins[$name].Version)/local-ai-tool.json") -State @{
+                Name = $name; Version = $pins[$name].Version; Sha256 = $pins[$name].Sha256; Bin = $pins[$name].Bin }
+        }
         Write-LocalAIState -Path $paths.InstallStamp -State @{
+            Tools     = @{ Ollama = @{ Version = $pins.Ollama.Version; Sha256 = $pins.Ollama.Sha256 }; Uv = @{ Version = $pins.Uv.Version; Sha256 = $pins.Uv.Sha256 } }
             Ollama    = @{ Version = '0.40.23' }
             Model     = @{ Alias = 'local-chat'; BaseDigest = $defaults.Model.Sha256; ProjectorDigest = $defaults.Model.ProjectorSha256
                 ModelfileSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '../config/local-chat.Modelfile') -Algorithm SHA256).Hash.ToLowerInvariant() }
@@ -639,7 +815,7 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
         Mock Install-LocalAITool -ModuleName LocalAI -MockWith {
             $calls.Add($Name)
             if ($Name -eq 'Ollama') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fakes/ollama') -Destination $ollama; & chmod +x $ollama }
-            @{}
+            @{ Version = $pins[$Name].Version; Sha256 = $pins[$Name].Sha256 }
         }
         # The pull would need the space; the stand-in holds no model.
         Mock Test-ChatModelSpace -ModuleName LocalAI -MockWith { }
@@ -651,6 +827,7 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
         $output[-1] | Should -Be 0
         @($calls) | Should -Be @('Ollama', 'Uv')
         Should -Invoke Install-WingetPackage -ModuleName LocalAI -Times 0 -Exactly
+        (Read-LocalAIState -Path $paths.InstallStamp).Tools.Ollama.Version | Should -Be $pins.Ollama.Version
         $output = Invoke-LocalAI -Verb stop -Root $root -LockName $lockName 6>&1
         $output[-1] | Should -Be 0
     }
@@ -668,5 +845,109 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
             $Url -eq "http://127.0.0.1:$ollamaPort" -and $Name -eq 'hf.co/HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive:Q6_K'
         }
         Should -Invoke Test-ChatModelSpace -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { @($Blobs).Count -eq 1 -and $Blobs[0].Digest -eq 'weights' }
+    }
+
+    Context 'update and uninstall' {
+        BeforeEach {
+            # The Ollama that ran before the pin moved on: its own folder, recorded in install-stamp.json.
+            $oldFolder = Join-Path $paths.Tools 'ollama-0.40.11'
+            $null = New-Item -ItemType Directory -Force -Path (Join-Path $oldFolder 'bin')
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fakes/ollama') -Destination (Join-Path $oldFolder 'bin/ollama')
+            & chmod +x (Join-Path $oldFolder 'bin/ollama')
+            Write-LocalAIState -Path (Join-Path $oldFolder 'local-ai-tool.json') -State @{ Name = 'Ollama'; Version = '0.40.11'; Sha256 = 'sha-old'; Bin = 'bin' }
+            $newFolder = Split-Path (Split-Path $ollama -Parent) -Parent
+            Remove-Item -LiteralPath $newFolder -Recurse -Force
+            $stamp = Read-LocalAIState -Path $paths.InstallStamp
+            $stamp.Tools.Ollama = @{ Version = '0.40.11'; Sha256 = 'sha-old' }
+            Write-LocalAIState -Path $paths.InstallStamp -State $stamp
+            # The download of the pinned Ollama, with the program $newProgram names.
+            $newProgram = Join-Path $PSScriptRoot 'fakes/ollama'
+            Mock Install-LocalAITool -ModuleName LocalAI -ParameterFilter { $Name -eq 'Ollama' } -MockWith {
+                $null = New-Item -ItemType Directory -Force -Path (Join-Path $newFolder 'bin')
+                Copy-Item -LiteralPath $newProgram -Destination $ollama
+                & chmod +x $ollama
+                Write-LocalAIState -Path (Join-Path $newFolder 'local-ai-tool.json') -State @{ Name = 'Ollama'; Version = $pins.Ollama.Version; Sha256 = $pins.Ollama.Sha256; Bin = 'bin' }
+                @{ Folder = $newFolder; Bin = (Split-Path $ollama -Parent); Program = $ollama; Version = $pins.Ollama.Version; Sha256 = $pins.Ollama.Sha256 }
+            }
+            Mock Confirm-LocalAIAction -ModuleName LocalAI -MockWith { $true }
+            Mock Get-UvTool -ModuleName LocalAI -MockWith { @{ Version = '0.12.4'; Python = '3.12.10'; Path = $webUI } }
+        }
+
+        It 'brings Ollama to its pin: stops the old ollama serve, starts the new one, checks the stack and then removes the old folder' {
+            $output = Invoke-LocalAI -Verb update -Root $root -LockName $lockName 6>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*Update plan:*Ollama: 0.40.11 -> $($pins.Ollama.Version)*The new Ollama goes into $($paths.Tools) beside what runs now*"
+            $text | Should -BeLike "*Stopped the Ollama server local-ai started*Started the Ollama server (PID *)*passes the check*Removed Ollama 0.40.11 from $oldFolder.*"
+            $output[-1] | Should -Be 0
+            Test-Path -LiteralPath $oldFolder | Should -BeFalse
+            (Read-LocalAIState -Path $paths.InstallStamp).Tools.Ollama.Version | Should -Be $pins.Ollama.Version
+            # The stack did not run before, so update stops it again.
+            (Read-LocalAIState -Path $paths.State).Ollama.App | Should -BeNullOrEmpty
+        }
+
+        It 'goes back to the Ollama that ran before when the new one does not answer, and keeps both folders' {
+            # A program that ends at once, as a download that cannot run on this computer would.
+            $newProgram = Join-Path $TestDrive 'broken-ollama'
+            [IO.File]::WriteAllText($newProgram, "#!/bin/sh`nexit 3`n")
+            $output = Invoke-LocalAI -Verb update -Root $root -LockName $lockName 6>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*Ollama $($pins.Ollama.Version) does not answer:*Going back to 0.40.11...*"
+            $text | Should -BeLike "*Update failed: Ollama $($pins.Ollama.Version) did not answer after the update:*Update went back to Ollama 0.40.11, which answers again.*"
+            $output[-1] | Should -Be 1
+            Test-Path -LiteralPath $oldFolder, $newFolder | Should -Be @($true, $true)
+            (Read-LocalAIState -Path $paths.InstallStamp).Tools.Ollama.Version | Should -Be '0.40.11'
+        }
+
+        It 'refuses -Tools, which only winget uses' {
+            $output = Invoke-LocalAI -Verb update -Tools -Root $root -LockName $lockName 6>&1
+            $output[-1] | Should -Be 1
+            ($output -join "`n") | Should -BeLike '*-Tools upgrades winget packages, which Linux does not use*Nothing was changed.*'
+            Should -Invoke Install-LocalAITool -ModuleName LocalAI -Times 0 -Exactly
+        }
+
+        It 'reports the Ollama that runs against its pin in status' {
+            $settings = Invoke-ModuleFunction 'Import-LocalAIDefault' @{ Path = (Join-Path $PSScriptRoot '../config/defaults.psd1') }
+            $section = Invoke-ModuleFunction 'Get-StatusPinSection' @{ Settings = $settings; Paths = $paths; Stamp = (Read-LocalAIState -Path $paths.InstallStamp)
+                RepoRoot = (Join-Path $PSScriptRoot '..') }
+            @($section.Lines | ForEach-Object { $_.text }) | Should -Contain "Ollama 0.40.11 runs, but Tools.Ollama.Version pins $($pins.Ollama.Version). Run 'local-ai update'."
+            $section.Data.drift[0].setting | Should -Be 'Tools.Ollama.Version'
+        }
+
+        It 'removes the uv tool, the alias, and the uv and Ollama it downloaded, and keeps the models and the data' {
+            $null = New-Item -ItemType Directory -Force -Path (Join-Path $root 'uv-tools/open-webui'), (Join-Path $root 'open-webui')
+            $output = Invoke-LocalAI -Verb uninstall -Root $root -LockName $lockName 6>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*Uninstall removes:*the uv tool open-webui*the Ollama model local-chat*uv $($pins.Uv.Version) in *Ollama 0.40.11 in $oldFolder, which install downloaded*"
+            $text | Should -BeLike "*Removed the uv tool open-webui*Removed local-chat from Ollama.*Stopped the Ollama server local-ai started*Removed uv $($pins.Uv.Version) from*Removed Ollama 0.40.11 from $oldFolder.*"
+            $text | Should -BeLike "*stay in Ollama's store*uv's cache and the Pythons it downloaded stay in /test-home/.cache/uv and /test-home/.local/share/uv/python*Uninstall finished.*"
+            $output[-1] | Should -Be 0
+            @(Get-ChildItem -LiteralPath $paths.Tools -Force).Count | Should -Be 0
+            $stamp = Read-LocalAIState -Path $paths.InstallStamp
+            @($stamp.Keys | Sort-Object) | Should -Be @()
+            Test-Path -LiteralPath (Join-Path $root 'open-webui'), $paths.Settings | Should -Be @($true, $true)
+        }
+
+        It 'leaves a tool folder whose marker does not read, and says so, but removes the others' {
+            [IO.File]::WriteAllText((Join-Path $oldFolder 'local-ai-tool.json'), '{ broken')
+            # The recorded Ollama does not count any more, so the pinned one runs; it needs a whole folder.
+            $null = Invoke-ModuleFunction 'Install-LocalAITool' @{ Settings = @{ Tools = $pins }; Paths = $paths; Name = 'Ollama' }
+            $output = Invoke-LocalAI -Verb uninstall -Root $root -LockName $lockName 6>&1 3>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*It leaves:*$($oldFolder): its local-ai-tool.json does not read, so it is not clear that install made it. Delete it yourself.*"
+            $text | Should -Not -BeLike "*Ollama 0.40.11 in $oldFolder*"
+            $output[-1] | Should -Be 0
+            @(Get-ChildItem -LiteralPath $paths.Tools -Force | ForEach-Object { $_.Name }) | Should -Be @('ollama-0.40.11')
+        }
+
+        It 'keeps uv and Ollama when the alias could not be removed, since the next run needs them' {
+            Mock Remove-OllamaModel -ModuleName LocalAI -MockWith { throw 'ollama rm failed' }
+            $output = Invoke-LocalAI -Verb uninstall -Root $root -LockName $lockName 6>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*Kept uv and Ollama in $($paths.Tools), since the next uninstall run needs them to remove what stays above.*"
+            $text | Should -BeLike '*Uninstall finished, but these stay:*ollama rm failed*'
+            $output[-1] | Should -Be 1
+            Test-Path -LiteralPath $oldFolder | Should -BeTrue
+            (Read-LocalAIState -Path $paths.InstallStamp).Tools.Ollama.Version | Should -Be '0.40.11'
+        }
     }
 }

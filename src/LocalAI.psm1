@@ -2343,23 +2343,105 @@ function Get-LocalAIToolPath {
     return @{ Folder = $folder; Bin = $bin; Program = Join-Path $bin $Name.ToLowerInvariant() }
 }
 
-# Linux: put the Bin folders of the pinned uv and Ollama (Get-LocalAIToolPath) first on this process's PATH, once each, so the launcher and the
-# services it starts run those. Returns nothing.
+# Linux: return the uv or Ollama ($Name) that the launcher runs, as @{ Folder; Bin; Program; Version; Sha256; Pinned }: the version install-stamp.json
+# $Stamp records as Tools.<Name> when its folder in Paths.Tools is whole, else the pinned one (Get-LocalAIToolPath), else the newest whole folder, as for
+# an install from before that record. Whole: its local-ai-tool.json names $Name and the version of the folder's name, and the program is there. Pinned
+# tells whether it is the Version and Sha256 that Tools.<Name> pins. $null when no folder is whole. Reads only.
+function Get-LocalAIInstalledTool {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name,
+        [AllowNull()][hashtable]$Stamp
+    )
+    if (-not [IO.Directory]::Exists($Paths.Tools)) { return $null }
+    $pin = $Settings.Tools[$Name]
+    $lower = $Name.ToLowerInvariant()
+    $read = {
+        param([string]$Folder)
+        $marker = Join-Path $Folder 'local-ai-tool.json'
+        if (-not [IO.File]::Exists($marker)) { return $null }
+        try {
+            $recorded = Read-LocalAIState -Path $marker
+        } catch {
+            Write-Verbose "$Folder does not count as $Name`: $($_.Exception.Message)"
+            return $null
+        }
+        if ([string]$recorded.Name -cne $Name -or [IO.Path]::GetFileName($Folder) -cne "$lower-$($recorded.Version)") { return $null }
+        # Markers before this one name no Bin; the pin's is the same for every version so far.
+        $bin = Join-Path $Folder $(if ($recorded.Bin) { [string]$recorded.Bin } else { [string]$pin.Bin })
+        $program = Join-Path $bin $lower
+        if (-not [IO.File]::Exists($program)) { return $null }
+        return @{ Folder = $Folder; Bin = $bin; Program = $program; Version = [string]$recorded.Version; Sha256 = [string]$recorded.Sha256
+            Pinned = [string]$recorded.Version -ceq [string]$pin.Version -and [string]$recorded.Sha256 -ceq [string]$pin.Sha256 }
+    }
+    $record = if ($Stamp -and $Stamp['Tools'] -is [hashtable] -and $Stamp['Tools'][$Name] -is [hashtable]) { $Stamp['Tools'][$Name] } else { $null }
+    if ($record -and $record.Version) {
+        $tool = & $read (Join-Path $Paths.Tools "$lower-$($record.Version)")
+        if ($tool -and $tool.Sha256 -ceq [string]$record.Sha256) { return $tool }
+    }
+    $tool = & $read (Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name).Folder
+    if ($tool) { return $tool }
+    # Not a link, which Remove-LocalAIOldTool never touches either.
+    $whole = @(foreach ($folder in @(Get-ChildItem -LiteralPath $Paths.Tools -Directory -Force -Filter "$lower-*" | Where-Object { -not $_.LinkTarget })) {
+            $found = & $read $folder.FullName
+            if ($found -and ($found.Version -as [version])) { $found }
+        })
+    if ($whole.Count -eq 0) { return $null }
+    return @($whole | Sort-Object -Property { [version]$_.Version } -Descending)[0]
+}
+
+# Linux: put the Bin folders of the uv and Ollama the launcher runs (Get-LocalAIInstalledTool, by install-stamp.json) first on this process's PATH, once
+# each, so the launcher and the services it starts run those; with -Pinned, or when none is whole, the pinned ones (Get-LocalAIToolPath), as install sets
+# those up. Bin folders of other versions in Paths.Tools leave PATH. Returns nothing.
 function Add-LocalAIToolPath {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][hashtable]$Settings,
-        [Parameter(Mandatory)][hashtable]$Paths
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [switch]$Pinned
     )
-    $bins = @(foreach ($name in 'Ollama', 'Uv') { (Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $name).Bin })
-    $rest = @(([string]$env:PATH).Split([IO.Path]::PathSeparator) | Where-Object { $_ -and $bins -cnotcontains $_ })
+    $stamp = $null
+    if (-not $Pinned) {
+        try {
+            $stamp = Read-LocalAIState -Path $Paths.InstallStamp
+        } catch {
+            Write-Verbose "install-stamp.json does not read, so the newest uv and Ollama in $($Paths.Tools) run: $($_.Exception.Message)"
+        }
+    }
+    $bins = @(foreach ($name in 'Ollama', 'Uv') {
+            $tool = if ($Pinned) { $null } else { Get-LocalAIInstalledTool -Settings $Settings -Paths $Paths -Name $name -Stamp $stamp }
+            if ($tool) { $tool.Bin } else { (Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $name).Bin }
+        })
+    $tools = $Paths.Tools.TrimEnd('/') + '/'
+    $rest = @(([string]$env:PATH).Split([IO.Path]::PathSeparator) | Where-Object { $_ -and $bins -cnotcontains $_ -and -not $_.StartsWith($tools, [StringComparison]::Ordinal) })
     $env:PATH = (@($bins) + $rest) -join [IO.Path]::PathSeparator
 }
 
+# Linux: record in install-stamp.json, as Tools.<name>, the uv and Ollama $Tools (name -> Get-LocalAIInstalledTool's or Install-LocalAITool's table with
+# Version and Sha256), which start, update and uninstall then run. Returns nothing.
+function Save-LocalAIToolRecord {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the install and update verbs, which offer no -WhatIf.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [Parameter(Mandatory)][hashtable]$Tools
+    )
+    $stamp = Read-LocalAIState -Path $Paths.InstallStamp
+    $entry = if ($stamp['Tools'] -is [hashtable]) { $stamp['Tools'] } else { @{} }
+    foreach ($name in $Tools.Keys) { $entry[$name] = @{ Version = [string]$Tools[$name].Version; Sha256 = [string]$Tools[$name].Sha256 } }
+    $stamp['Tools'] = $entry
+    Write-LocalAIState -Path $Paths.InstallStamp -State $stamp
+}
+
 # Linux: make sure the tool $Name of $Settings.Tools is unpacked at its pinned Version (Get-LocalAIToolPath), which local-ai-tool.json in its folder
-# records. Otherwise, after a Test-FreeSpace check for Bytes plus UnpackedBytes, download Url into a folder beside it, check the archive's SHA-256,
-# unpack it there with tar, check that the program is there and move the folder into place, so a failed run leaves no half tool behind. Returns
-# Get-LocalAIToolPath's table; throws when the download, the hash, tar or the program check fails.
+# records; one that does not read counts as missing. Otherwise, after a Test-FreeSpace check for Bytes plus UnpackedBytes, download Url into a folder
+# beside it, check the archive's SHA-256, unpack it there with tar, check that the program is there and move the folder into place, so a failed run
+# leaves no half tool behind. Returns Get-LocalAIToolPath's table with Version and Sha256; throws when the download, the hash, tar or the program check
+# fails.
 function Install-LocalAITool {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Called by the install verb, which offers no -WhatIf.')]
@@ -2374,9 +2456,16 @@ function Install-LocalAITool {
     $where = Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name
     $marker = Join-Path $where.Folder 'local-ai-tool.json'
     $label = if ($Name -eq 'Uv') { 'uv' } else { 'Ollama' }
+    $where['Version'] = [string]$tool.Version
+    $where['Sha256'] = [string]$tool.Sha256
     if (Test-Path -LiteralPath $marker -PathType Leaf) {
-        $recorded = Read-LocalAIState -Path $marker
-        if ([string]$recorded.Sha256 -eq [string]$tool.Sha256 -and (Test-Path -LiteralPath $where.Program -PathType Leaf)) {
+        $recorded = $null
+        try {
+            $recorded = Read-LocalAIState -Path $marker
+        } catch {
+            Write-Host "$($_.Exception.Message) So $label $($tool.Version) is downloaded again."
+        }
+        if ($recorded -and [string]$recorded.Sha256 -eq [string]$tool.Sha256 -and (Test-Path -LiteralPath $where.Program -PathType Leaf)) {
             Write-Host "$label $($tool.Version) is installed in $($where.Folder)."
             return $where
         }
@@ -2408,7 +2497,8 @@ function Install-LocalAITool {
         if (-not (Test-Path -LiteralPath $program -PathType Leaf)) {
             throw "The archive of $label $($tool.Version) holds no $($where.Program.Substring($where.Folder.Length + 1)); check Tools.$Name.Bin."
         }
-        Write-LocalAIState -Path (Join-Path $staging 'local-ai-tool.json') -State @{ Name = $Name; Version = $tool.Version; Url = $tool.Url; Sha256 = $tool.Sha256 }
+        Write-LocalAIState -Path (Join-Path $staging 'local-ai-tool.json') -State @{ Name = $Name; Version = $tool.Version; Url = $tool.Url; Sha256 = $tool.Sha256
+            Bin = $tool.Bin }
         [IO.Directory]::Move($staging, $where.Folder)
     } catch {
         if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
@@ -2418,34 +2508,52 @@ function Install-LocalAITool {
     return $where
 }
 
-# Linux: delete the folders of other versions of the tool $Name in Paths.Tools that Install-LocalAITool made: <name>-<version> with a
-# local-ai-tool.json naming $Name, or one it left as <name>-<version>.partial. A folder a running program comes from stays, with a note, for the
-# next install. Links in a folder are removed, never followed. Returns nothing; a folder that cannot be deleted warns.
+# Linux: delete the folders of the tool $Name in Paths.Tools that Install-LocalAITool made: <name>-<version> with a local-ai-tool.json naming $Name, or
+# one it left as <name>-<version>.partial, but none whose name $Keep lists (by default the pinned version's, Get-LocalAIToolPath). A folder a running
+# program comes from stays, with a note; one whose local-ai-tool.json does not read stays with a warning. Links in a folder are removed, never followed.
+# Returns one text per folder that stays and why; a folder that cannot be deleted also warns.
 function Remove-LocalAIOldTool {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
-        Justification = 'Called by the install verb, which offers no -WhatIf.')]
+        Justification = 'Called by the install, update and uninstall verbs, which offer no -WhatIf.')]
     [CmdletBinding()]
+    [OutputType([string])]
     param(
         [Parameter(Mandatory)][hashtable]$Settings,
         [Parameter(Mandatory)][hashtable]$Paths,
-        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name,
+        [AllowEmptyCollection()][string[]]$Keep
     )
     if (-not [IO.Directory]::Exists($Paths.Tools)) { return }
-    $current = (Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name).Folder
+    # By name, so a Tools path written with a trailing or doubled slash still finds the current folder.
+    if (-not $PSBoundParameters.ContainsKey('Keep')) { $Keep = @([IO.Path]::GetFileName((Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name).Folder)) }
     $label = if ($Name -eq 'Uv') { 'uv' } else { 'Ollama' }
     $prefix = "$($Name.ToLowerInvariant())-"
     $folders = @(Get-ChildItem -LiteralPath $Paths.Tools -Directory -Force -ErrorAction Stop | Where-Object {
-            $_.Name.StartsWith($prefix, [StringComparison]::Ordinal) -and $_.FullName -cne $current -and -not $_.LinkTarget
+            $_.Name.StartsWith($prefix, [StringComparison]::Ordinal) -and @($Keep) -cnotcontains $_.Name -and -not $_.LinkTarget
         })
     foreach ($folder in $folders) {
         $marker = Join-Path $folder.FullName 'local-ai-tool.json'
-        $recorded = if ([IO.File]::Exists($marker)) { Read-LocalAIState -Path $marker } else { @{} }
-        if (-not ($folder.Name.EndsWith('.partial', [StringComparison]::Ordinal) -or [string]$recorded.Name -ceq $Name)) { continue }
+        $partial = $folder.Name.EndsWith('.partial', [StringComparison]::Ordinal)
+        $recorded = @{}
+        if ([IO.File]::Exists($marker)) {
+            try {
+                $recorded = Read-LocalAIState -Path $marker
+            } catch {
+                if (-not $partial) {
+                    $why = "$($folder.FullName): $($_.Exception.Message) So it is not clear that install made it; delete it yourself once nothing runs from it."
+                    Write-Warning "Kept $why"
+                    $why
+                    continue
+                }
+            }
+        }
+        if (-not ($partial -or [string]$recorded.Name -ceq $Name)) { continue }
         # /proc names a program by its path with links followed.
         $busy = @(Get-BusyProcess -Folder $folder.FullName, (Resolve-LinuxRealPath -Path $folder.FullName))
         if ($busy.Count -gt 0) {
-            Write-Host ("Kept $($folder.FullName): $(@($busy | ForEach-Object { "$($_.ProcessName) (PID $($_.Id))" }) -join ', ') runs from it. " +
-                'Run local-ai stop, and the next install removes it.')
+            $why = "$($folder.FullName): $(@($busy | ForEach-Object { "$($_.ProcessName) (PID $($_.Id))" }) -join ', ') runs from it"
+            Write-Host "Kept $why. Once that has stopped, the next install, update or uninstall removes it."
+            $why
             continue
         }
         try {
@@ -2453,7 +2561,9 @@ function Remove-LocalAIOldTool {
             [IO.Directory]::Delete($folder.FullName, $true)
             Write-Host "Removed $label $(if ($recorded.Version) { "$($recorded.Version) " })from $($folder.FullName)."
         } catch {
-            Write-Warning "Cannot remove $($folder.FullName): $($_.Exception.GetBaseException().Message)"
+            $why = "$($folder.FullName): $($_.Exception.GetBaseException().Message)"
+            Write-Warning "Cannot remove $why"
+            $why
         }
     }
 }
@@ -2513,7 +2623,8 @@ function Install-LocalAI {
     Set-LocalAIKeepAwake -Enabled $true
     try {
         $onWindows = Test-LocalAIWindows
-        if ($onWindows) { Update-SessionPath } else { Add-LocalAIToolPath -Settings $settings -Paths $paths }
+        # install sets up the pinned uv and Ollama, so it runs those, not the ones install-stamp.json records.
+        if ($onWindows) { Update-SessionPath } else { Add-LocalAIToolPath -Settings $settings -Paths $paths -Pinned }
         $url = Resolve-OllamaUrl -Setting $settings.Ollama.Url
         Assert-OllamaCliUrl -Url $url
 
@@ -2550,10 +2661,11 @@ function Install-LocalAI {
                 $null = Install-WingetPackage -Package $package -LogDir $paths.Logs -WarningVariable +warned
             }
         } else {
-            foreach ($name in 'Ollama', 'Uv') {
-                $null = Install-LocalAITool -Settings $settings -Paths $paths -Name $name
-                Remove-LocalAIOldTool -Settings $settings -Paths $paths -Name $name -WarningVariable +warned
-            }
+            $tools = @{}
+            foreach ($name in 'Ollama', 'Uv') { $tools[$name] = Install-LocalAITool -Settings $settings -Paths $paths -Name $name }
+            # From here start, update and uninstall run these.
+            Save-LocalAIToolRecord -Paths $paths -Tools $tools
+            foreach ($name in 'Ollama', 'Uv') { $null = Remove-LocalAIOldTool -Settings $settings -Paths $paths -Name $name -WarningVariable +warned }
         }
         $wait = Wait-OllamaServer -Url $url -PassThru -How 'install' -Paths $paths -Keep $settings.Logs.Keep
         $version = $wait.Version
@@ -3422,6 +3534,10 @@ function Resolve-FolderPath {
         [Parameter(Mandatory)][string]$Path
     )
     $full = [IO.Path]::GetFullPath($Path)
+    if (-not (Test-LocalAIWindows)) {
+        if ($full.Length -gt 1) { $full = $full.TrimEnd('/') }
+        return $full
+    }
     if ($full.Length -gt 3) { $full = $full.TrimEnd('\') }
     return $full
 }
@@ -6516,7 +6632,7 @@ function Get-StatusFilesSection {
     return $section
 }
 
-# Return the status section that compares what install-stamp.json $Stamp records with the pins in $Settings: Open WebUI's version and Python, ComfyUI's
+# Return the status section that compares what install-stamp.json $Stamp records with the pins in $Settings: on Linux the uv and Ollama that run, Open WebUI's version and Python, ComfyUI's
 # commit, origin and venv (Get-ComfyUIPinDrift), mcpo, the files server, and the model. Each difference is 'degraded' and names 'local-ai update'; a
 # part the settings turn on that install has not recorded names 'local-ai install'. Reads files and runs 'git config --get' only.
 function Get-StatusPinSection {
@@ -6545,6 +6661,22 @@ function Get-StatusPinSection {
         & $add 'degraded' "install-stamp.json records no $What. Run 'local-ai install'."
     }
 
+    # On Linux the launcher's own uv and Ollama, the ones install-stamp.json records as running (Get-LocalAIInstalledTool).
+    if (-not (Test-LocalAIWindows)) {
+        foreach ($name in 'Uv', 'Ollama') {
+            $display = if ($name -eq 'Uv') { 'uv' } else { 'Ollama' }
+            $pin = $Settings.Tools[$name]
+            $tool = Get-LocalAIInstalledTool -Settings $Settings -Paths $Paths -Name $name -Stamp $Stamp
+            if (-not $tool) {
+                $section.Data.missing.Add($display)
+                & $add 'degraded' "$($Paths.Tools) holds no $display that install set up. Run 'local-ai install'."
+            } elseif ($tool.Version -cne [string]$pin.Version) {
+                & $differ $display "Tools.$name.Version" ([string]$pin.Version) $tool.Version "$display $($tool.Version) runs, but Tools.$name.Version pins $($pin.Version)."
+            } elseif (-not $tool.Pinned) {
+                & $differ $display "Tools.$name.Sha256" ([string]$pin.Sha256) $tool.Sha256 "$display $($tool.Version) runs from another download than Tools.$name.Sha256 pins."
+            }
+        }
+    }
     $web = $Stamp['OpenWebUI']
     $pins = $Settings.OpenWebUI
     if ($web -isnot [hashtable]) {
@@ -7376,13 +7508,14 @@ function Move-ComfyUICheckout {
 }
 
 # Return $Path as a full path in the \\?\ form (\\?\UNC\ for a share), which Windows PowerShell 5.1's .NET reaches also beyond 259 characters; a path already
-# in that form is returned as it is. Pure.
+# in that form is returned as it is. On Linux, which has no such form, the full path. Pure.
 function ConvertTo-LocalAILongPath {
     [CmdletBinding()]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)][string]$Path
     )
+    if (-not (Test-LocalAIWindows)) { return [IO.Path]::GetFullPath($Path) }
     if ($Path.StartsWith('\\?\')) { return $Path }
     $full = [IO.Path]::GetFullPath($Path)
     if ($full.StartsWith('\\')) { return '\\?\UNC\' + $full.Substring(2) }
@@ -8164,7 +8297,8 @@ function Update-OpenWebUITool {
     # Without the list, a reinstall of the old version resolves its dependencies anew, to newer versions than it had.
     $constraints = Join-Path $backup 'open-webui-packages.txt'
     try {
-        $count = Save-UvFreeze -Python (Join-Path $ToolDir 'open-webui\Scripts\python.exe') -Path $constraints
+        $venvPython = if (Test-LocalAIWindows) { 'open-webui\Scripts\python.exe' } else { 'open-webui/bin/python' }
+        $count = Save-UvFreeze -Python (Join-Path $ToolDir $venvPython) -Path $constraints
         Write-Host "Saved the versions of the $count packages of Open WebUI $($old.Version) to $constraints, for a rollback."
     } catch {
         $constraints = $null
@@ -8328,7 +8462,95 @@ function Update-ComfyUICheckout {
     return "ComfyUI: $($comfy.Ref) ($($result.Commit)) with origin $($comfy.Repo), torch $($result.Torch)"
 }
 
-# Return update's plan: @{ Components (each part's plan with Name, Display, Changes, Problem and Note, in the order update runs them: Open WebUI, ComfyUI with
+# Linux: return update's plan for the launcher's uv or Ollama ($Name): @{ Name; Display; Changes; Problem; Note; Installed (Get-LocalAIInstalledTool) },
+# with the change '<installed> -> <pinned>' when the one install-stamp.json $Stamp records is not the Version Tools.<Name> pins. A Problem when Paths.Tools
+# holds none, or when the one that runs has the pinned Version but another Sha256, whose new download would replace its folder. Reads only.
+function Get-LocalAIToolUpdatePlan {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [Parameter(Mandatory)][hashtable]$Stamp,
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name
+    )
+    $display = if ($Name -eq 'Uv') { 'uv' } else { 'Ollama' }
+    $pin = $Settings.Tools[$Name]
+    $installed = Get-LocalAIInstalledTool -Settings $Settings -Paths $Paths -Name $Name -Stamp $Stamp
+    $plan = @{ Name = $Name; Display = $display; Changes = @(); Problem = $null; Note = $null; Installed = $installed }
+    if (-not $installed) {
+        $plan.Problem = "$($Paths.Tools) holds no $display that install set up, so there is none to update. Run 'local-ai install', which installs $display $($pin.Version)."
+    } elseif ($installed.Version -ceq [string]$pin.Version -and -not $installed.Pinned) {
+        # The new download would replace the folder that runs, which leaves no way back.
+        $plan.Problem = ("$display $($installed.Version) runs from another download than Tools.$Name.Sha256 pins, in the folder the new one would take. Run " +
+            "'local-ai stop', then 'local-ai install', which downloads it again.")
+    } elseif (-not $installed.Pinned) {
+        $plan.Changes = @("$($installed.Version) -> $($pin.Version)")
+    }
+    return $plan
+}
+
+# Linux: make the Ollama $Tool (Install-LocalAITool's table) the one the launcher runs, in place of $Previous (Get-LocalAIInstalledTool's): stop the
+# 'ollama serve' state.json records as local-ai's, record $Tool (Save-LocalAIToolRecord), put it on PATH and, when one was stopped, start the new one and
+# record it as start does. When the new one does not answer, go back: record $Previous, start it again when one ran, and throw saying so. Returns the
+# version that answers at $Url, or $null when local-ai ran none, as when another Ollama serves $Url.
+function Switch-LocalAIOllama {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the update verb, which asks before it changes anything.')]
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][hashtable]$Tool,
+        [Parameter(Mandatory)][hashtable]$Previous
+    )
+    $alias = [string]$Settings.Model.Alias
+    # Stops what state.json records as local-ai's; returns whether one ran.
+    $stop = {
+        param([string]$Which)
+        $entry = (Read-LocalAIState -Path $Paths.State)['Ollama']
+        if (-not ($entry -is [hashtable] -and $entry.App -is [hashtable] -and (Test-RecordedProcess -Record $entry.App))) { return $false }
+        $quit = Stop-OllamaApp -Record $entry.App -Url $Url -Alias ([string]$entry.Alias)
+        if (@('stopped', 'forced', 'stale') -notcontains $quit.Result) {
+            throw "The 'ollama serve' local-ai started could not be stopped, so $Which does not run yet: $($quit.Reason) Run 'local-ai stop', then 'local-ai update' again."
+        }
+        $null = Save-OllamaRecord -Path $Paths.State -Url $Url -Alias $alias -App $null
+        return $quit.Result -ne 'stale'
+    }
+    $begin = {
+        param([hashtable]$Which)
+        Save-LocalAIToolRecord -Paths $Paths -Tools @{ Ollama = $Which }
+        Add-LocalAIToolPath -Settings $Settings -Paths $Paths
+    }
+    $ran = & $stop "Ollama $($Tool.Version)"
+    & $begin $Tool
+    if (-not $ran) {
+        Write-Host "Ollama $($Tool.Version) is in place; local-ai runs it from its next start, as it runs no Ollama now."
+        return $null
+    }
+    try {
+        $wait = Wait-OllamaServer -Url $Url -PassThru -How 'update' -Paths $Paths -Keep $Settings.Logs.Keep
+    } catch {
+        $why = $_.Exception.Message
+        Write-Host "Ollama $($Tool.Version) does not answer: $why Going back to $($Previous.Version)..." -ForegroundColor Red
+        try {
+            $null = & $stop "Ollama $($Previous.Version)"
+            & $begin $Previous
+            $again = Wait-OllamaServer -Url $Url -PassThru -How 'update' -Paths $Paths -Keep $Settings.Logs.Keep
+            if ($again.App) { $null = Save-OllamaRecord -Path $Paths.State -Url $Url -Alias $alias -App $again.App }
+            $back = "Update went back to Ollama $($Previous.Version), which answers again."
+        } catch {
+            $back = "Going back to Ollama $($Previous.Version) failed too: $($_.Exception.Message) Run 'local-ai start' once that is fixed."
+        }
+        throw "Ollama $($Tool.Version) did not answer after the update: $why $back"
+    }
+    if ($wait.App) { $null = Save-OllamaRecord -Path $Paths.State -Url $Url -Alias $alias -App $wait.App }
+    return [string]$wait.Version
+}
+
+# Return update's plan: @{ Components (each part's plan with Name, Display, Changes, Problem and Note, in the order update runs them: on Linux uv and Ollama, then Open WebUI, ComfyUI with
 # Images.Enabled, the file tools with Files.Root, the model, and the checkpoint once ComfyUI is set up); Tools (with $Tools, Get-WingetUpdatePlan's list); ToolDir
 # (uv's tool folder) }, judged against install-stamp.json $Stamp and state.json $State. Warns for each part a Note leaves out. Reads only; Ollama must answer.
 function Get-LocalAIUpdatePlan {
@@ -8343,6 +8565,10 @@ function Get-LocalAIUpdatePlan {
         [switch]$Tools
     )
     $components = New-Object System.Collections.Generic.List[hashtable]
+    # On Linux uv and Ollama are the launcher's own, and come first, so the parts after them run on the new ones.
+    if (-not (Test-LocalAIWindows)) {
+        foreach ($name in 'Uv', 'Ollama') { $components.Add((Get-LocalAIToolUpdatePlan -Settings $Settings -Paths $Paths -Stamp $Stamp -Name $name)) }
+    }
     $components.Add((Get-OpenWebUIUpdatePlan -Settings $Settings -Stamp $Stamp))
     $comfy = $null
     if ($Settings.Images.Enabled) {
@@ -8380,6 +8606,16 @@ function Write-LocalAIUpdatePlan {
     if (@($Plan.Tools | Where-Object { $_.Name -eq 'Ollama' }).Count -gt 0) {
         Write-Warning "Ollama's installer stops the Ollama app in the tray, and with it any model it has loaded; update starts the app again afterwards."
     }
+    $own = @($Plan.Components | Where-Object { @('Uv', 'Ollama') -contains $_.Name -and $_.Changes.Count -gt 0 })
+    if ($own.Count -gt 0) {
+        $goes = if ($own.Count -gt 1) { 'go' } else { 'goes' }
+        Write-Host ("The new $(@($own | ForEach-Object { $_.Display }) -join ' and ') $goes into $($Paths.Tools) beside what runs now, which stays until the check " +
+            'has passed.')
+    }
+    if (@($own | Where-Object { $_.Name -eq 'Ollama' }).Count -gt 0) {
+        Write-Host ("The 'ollama serve' local-ai started stops, and with it any model it has loaded; the new Ollama starts in its place, and when it does not " +
+            'answer, update goes back to the old one.')
+    }
 }
 
 # The update verb, with the PC kept awake. When anything differs from its pin (Get-LocalAIUpdatePlan), it shows the plan and asks, stops the stack but
@@ -8391,6 +8627,8 @@ function Write-LocalAIUpdatePlan {
 # about with the parts. A yes makes this version active (Enable-LauncherVersion) before any part changes, once the stop and the check for busy programs
 # passed, or without a stop when nothing else differs. The launcher's Start menu shortcuts then follow it (Update-LocalAIShortcut).
 # Context.Warnings count as warnings. Returns 0; 2 when degraded or declined, or when that quit fails; 1 on a failure.
+# On Linux uv and Ollama are parts of the plan, first in it (Get-LocalAIToolUpdatePlan): each new one is downloaded beside the old, Ollama's server is
+# switched over (Switch-LocalAIOllama, which goes back to the old one when the new one does not answer), and the old folders go once the check passed.
 function Update-LocalAI {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'A launcher verb, which asks through Confirm-LocalAIAction instead of -WhatIf.')]
@@ -8424,7 +8662,8 @@ function Update-LocalAI {
             # Before anything changes: a run handed over to must be that version, whose folder matches its manifest.
             $activation = $null
             if ($Context.ActivateLauncher) { $activation = Get-LauncherActivation -Context $Context }
-            Update-SessionPath
+            $onWindows = Test-LocalAIWindows
+            if ($onWindows) { Update-SessionPath } else { Add-LocalAIToolPath -Settings $settings -Paths $paths }
             # Before the wait, which may start the Ollama app for nothing.
             $stamp = Read-LocalAIState -Path $paths.InstallStamp
             $missing = @(foreach ($key in 'Ollama', 'Model', 'OpenWebUI') { if ($stamp[$key] -isnot [hashtable]) { $key } })
@@ -8450,7 +8689,7 @@ function Update-LocalAI {
             }
             $url = Resolve-OllamaUrl -Setting $settings.Ollama.Url
             Assert-OllamaCliUrl -Url $url
-            $firstWait = Wait-OllamaServer -Url $url -PassThru -How 'update'
+            $firstWait = Wait-OllamaServer -Url $url -PassThru -How 'update' -Paths $paths -Keep $settings.Logs.Keep
             # An Ollama that answered without this wait's start, the user's own or one an earlier start recorded, stays running after update.
             $ollamaWasUp = -not $firstWait.Started
             # As start records it, at once, so the app this wait started is quit again also when update ends early. Otherwise the recorded Url and Alias stay
@@ -8543,11 +8782,32 @@ function Update-LocalAI {
             $done = New-Object System.Collections.Generic.List[string]
             $failure = $null
             $webChange = $null
+            # Linux: the uv and Ollama folders that ran before, which go once the check has passed.
+            $replaced = New-Object System.Collections.Generic.List[hashtable]
             # In the plan's order: Open WebUI after a backup, ComfyUI moved to its tag, the file tools, the model and the checkpoint; then uv, Git, Node.js and
             # Ollama last with winget. The backups are pruned only once the new Open WebUI passed the check below.
             try {
                 foreach ($component in $pending) {
                     switch ($component.Name) {
+                        'Uv' {
+                            $new = Install-LocalAITool -Settings $settings -Paths $paths -Name 'Uv'
+                            # uv runs no service, so the next part already installs with the new one.
+                            Save-LocalAIToolRecord -Paths $paths -Tools @{ Uv = $new }
+                            Add-LocalAIToolPath -Settings $settings -Paths $paths
+                            $replaced.Add(@{ Name = 'Uv'; Keep = [IO.Path]::GetFileName($new.Folder) })
+                            $done.Add("uv: $($component.Installed.Version) -> $($new.Version)")
+                        }
+                        'Ollama' {
+                            $new = Install-LocalAITool -Settings $settings -Paths $paths -Name 'Ollama'
+                            $version = Switch-LocalAIOllama -Settings $settings -Paths $paths -Url $url -Tool $new -Previous $component.Installed
+                            $replaced.Add(@{ Name = 'Ollama'; Keep = [IO.Path]::GetFileName($new.Folder) })
+                            if ($version) {
+                                $stamp = Read-LocalAIState -Path $paths.InstallStamp
+                                $stamp['Ollama'] = @{ Version = $version }
+                                Write-LocalAIState -Path $paths.InstallStamp -State $stamp
+                            }
+                            $done.Add("Ollama: $($component.Installed.Version) -> $($new.Version)")
+                        }
                         'OpenWebUI' {
                             $result = Update-OpenWebUITool -Settings $settings -Paths $paths -Plan $component -ToolDir $plan.ToolDir -WarningVariable +warned
                             if ($result.Previous) { $webChange = $result }
@@ -8687,6 +8947,15 @@ function Update-LocalAI {
             }
             # Before the stop below, which may quit the Ollama app; a rollback adds to a failure set above, so it never reaches the offer.
             if (-not $failure) { $null = Remove-SupersededAlias -Settings $settings -Url $url -WarningVariable +warned }
+            # Only now, so a failed update keeps the way back to them.
+            foreach ($tool in $replaced) {
+                if ($failure) { break }
+                $null = Remove-LocalAIOldTool -Settings $settings -Paths $paths -Name $tool.Name -Keep @($tool.Keep) -WarningVariable +warned
+            }
+            if ($failure -and $replaced.Count -gt 0) {
+                $kept = @($replaced | ForEach-Object { if ($_.Name -eq 'Uv') { 'uv' } else { 'Ollama' } }) -join ' and '
+                Write-Host "The $kept that ran before the update stay in $($paths.Tools)."
+            }
             if ($rolledBack -and $before.Count -gt 0) {
                 $again = $null
                 try {
@@ -8735,18 +9004,19 @@ function Update-LocalAI {
             return 0
         }
     } finally {
+        $appName = if (Test-LocalAIWindows) { 'Ollama app' } else { "'ollama serve'" }
         try {
             # After an early return or a throw, the Ollama app the first wait started goes again, unless the stack runs on it.
             if (-not $stopDone -and $firstWait -and $firstWait.App -and @(Get-LocalAIRunningService -Path $paths.State).Count -eq 0) {
-                Write-Host 'Quitting the Ollama app update started, since Ollama did not run before the update...'
+                Write-Host "Quitting the $appName update started, since Ollama did not run before the update..."
                 if ((Stop-LocalAI -Context $Context) -ne 0) {
                     $quitFailed = $true
-                    Write-Warning "The Ollama app update started could not be quit; see above, then run 'local-ai stop'."
+                    Write-Warning "The $appName update started could not be quit; see above, then run 'local-ai stop'."
                 }
             }
         } catch {
             $quitFailed = $true
-            Write-Warning "The Ollama app update started could not be quit: $($_.Exception.Message) Run 'local-ai stop'."
+            Write-Warning "The $appName update started could not be quit: $($_.Exception.Message) Run 'local-ai stop'."
         } finally {
             Set-LocalAIKeepAwake -Enabled $false
         }
@@ -8801,6 +9071,7 @@ function Get-LocalAIRemovalProblem {
         [Parameter(Mandatory)][string]$RepoRoot,
         [hashtable]$Keep = @{}
     )
+    if (-not (Test-LocalAIWindows)) { return Get-LinuxRemovalProblem -Path $Path -RepoRoot $RepoRoot -Keep $Keep }
     if ($Path -notmatch '^[A-Za-z]:\\') { return 'it is not a full path on a drive letter' }
     $resolved = Resolve-OnDiskPath -Path $Path
     $full = $resolved.Path.TrimEnd('\')
@@ -8833,6 +9104,51 @@ function Get-LocalAIRemovalProblem {
     return $null
 }
 
+# Linux: return why uninstall -RemoveData must not delete the folder $Path, or $null when it may: it must be a full path with no symbolic link on it, itself
+# included, must not be / or lie directly in it, must not be or hold the home folder, an XDG base folder, ~/.local, ~/.ollama, a temporary or user folder,
+# the repository $RepoRoot or a folder in $Keep (name -> path), and must not lie in $RepoRoot. Compares the real paths (Resolve-LinuxRealPath) with case.
+# Reads only.
+function Get-LinuxRemovalProblem {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [hashtable]$Keep = @{}
+    )
+    if (-not $Path.StartsWith('/', [StringComparison]::Ordinal)) { return 'it is not a full path' }
+    $full = Resolve-FolderPath -Path $Path
+    if ($full -ceq '/') { return 'it is the root folder /' }
+    if ($full.LastIndexOf('/') -eq 0) { return 'it lies directly in /' }
+    $real = Resolve-LinuxRealPath -Path $full
+    if ($real -cne $full) { return "a symbolic link on its path leads to $real, so it may lead elsewhere" }
+    $protected = New-Object System.Collections.Generic.List[hashtable]
+    foreach ($name in 'HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'TMPDIR') {
+        $value = [Environment]::GetEnvironmentVariable($name, 'Process')
+        if ($value) { $protected.Add(@{ Name = "`$$name"; Path = $value }) }
+    }
+    foreach ($folder in 'UserProfile', 'Desktop', 'MyDocuments', 'MyPictures', 'MyMusic', 'MyVideos') {
+        $value = [Environment]::GetFolderPath($folder)
+        if ($value) { $protected.Add(@{ Name = "the $folder folder"; Path = $value }) }
+    }
+    foreach ($folder in '/tmp', '/var/tmp') { $protected.Add(@{ Name = 'a temporary folder'; Path = $folder }) }
+    if ($HOME) {
+        foreach ($child in 'Downloads', '.ollama', '.cache', '.config', '.local', '.local/share', '.local/bin', '.local/state') {
+            $protected.Add(@{ Name = "~/$child"; Path = Join-Path $HOME $child })
+        }
+    }
+    $protected.Add(@{ Name = 'the launcher repository'; Path = $RepoRoot })
+    foreach ($name in $Keep.Keys) { if ($Keep[$name]) { $protected.Add(@{ Name = [string]$name; Path = [string]$Keep[$name] }) } }
+    foreach ($entry in $protected) {
+        if (-not ([string]$entry.Path).StartsWith('/', [StringComparison]::Ordinal)) { continue }
+        $other = Resolve-LinuxRealPath -Path (Resolve-FolderPath -Path $entry.Path)
+        if ($full -ceq $other -or $other.StartsWith($full + '/', [StringComparison]::Ordinal)) { return "it is or holds $($entry.Name), $other" }
+    }
+    $repo = Resolve-LinuxRealPath -Path (Resolve-FolderPath -Path $RepoRoot)
+    if ($full.StartsWith($repo + '/', [StringComparison]::Ordinal)) { return "it lies in the launcher repository $repo" }
+    return $null
+}
+
 # Delete the folder $Path for uninstall: rename it first to '<name>.local-ai-removing-<yyyyMMddHHmmss>' beside it, which Windows refuses while a program holds a file in it
 # open or works in it, so a folder in use stays whole, then Remove-LocalAITree, which removes the links inside as links. A missing $Path is no error; throws naming the
 # folder, and where the rest is when the delete stopped part-way.
@@ -8851,7 +9167,8 @@ function Remove-LocalAIFolder {
     } catch {
         $reason = $_.Exception
         while ($reason.InnerException) { $reason = $reason.InnerException }
-        throw "Cannot delete ${full}: Windows refuses to rename it, as when a program still has a file in it open ($($reason.Message)). Close that program, then try again."
+        $system = if (Test-LocalAIWindows) { 'Windows' } else { 'Linux' }
+        throw "Cannot delete ${full}: $system refuses to rename it, as when a program still has a file in it open ($($reason.Message)). Close that program, then try again."
     }
     try {
         Remove-LocalAITree -Path $aside
@@ -8920,8 +9237,10 @@ function Remove-OllamaModel {
 }
 
 # Return what uninstall removes, changing nothing: @{ Items (in removal order, each @{ Kind (Shortcuts, UvTool, Folder, File or Alias); Text; Path; Name; ToolDir; Program;
-# Stamp (its install-stamp.json entry) }); Kept (one text per part it leaves, and why); Source (the model the alias was made from) }, judged from $Settings, $Stamp,
-# $State and $Paths. A uv tool counts only when $Stamp records it, and a ComfyUI venv only when its marker says install created it.
+# Stamp (its install-stamp.json entry) }); Kept (one text per part it leaves, and why); Source (the model the alias was made from); Tools (Linux: @{ Name; Path; Text }
+# for each uv and Ollama folder install downloaded); UvKeeps (Linux: uv's cache and Python folders, which stay); ToolsKept (Linux: the names of tool folders
+# whose marker does not read, which stay) }, judged from $Settings, $Stamp, $State and $Paths.
+# A uv tool counts only when $Stamp records it, and a ComfyUI venv only when its marker says install created it.
 function Get-LocalAIUninstallPlan {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -8934,7 +9253,9 @@ function Get-LocalAIUninstallPlan {
     $items = New-Object System.Collections.Generic.List[hashtable]
     $kept = New-Object System.Collections.Generic.List[string]
     # Combine, unlike Join-Path, accepts a drive letter that is not present at the moment, such as an unplugged disk.
-    $folder = [string]$Settings.Shortcuts.Folder
+    $onWindows = Test-LocalAIWindows
+    # Shortcuts come to Linux later; install makes none there.
+    $folder = if ($onWindows) { [string]$Settings.Shortcuts.Folder } else { '' }
     if ($folder -match '^[A-Za-z]:\\') {
         $folder = Resolve-FolderPath -Path $folder
         $present = @(Get-LocalAIShortcutSpec -Settings $Settings -Paths $Paths | Where-Object { [IO.File]::Exists([IO.Path]::Combine($folder, $_.Name)) } | ForEach-Object { $_.Name })
@@ -9009,6 +9330,48 @@ function Get-LocalAIUninstallPlan {
         if ($exists) { $items.Add($item) }
     }
 
+    # Linux: the uv and Ollama folders install downloaded, which go after the alias and the 'ollama serve' local-ai started, and where uv keeps what stays.
+    $toolFolders = New-Object System.Collections.Generic.List[hashtable]
+    $uvKeeps = @()
+    $skipped = @()
+    if (-not $onWindows -and [IO.Directory]::Exists($Paths.Tools)) {
+        foreach ($name in 'Uv', 'Ollama') {
+            $label = if ($name -eq 'Uv') { 'uv' } else { 'Ollama' }
+            foreach ($entry in @(Get-ChildItem -LiteralPath $Paths.Tools -Directory -Force -ErrorAction Stop | Where-Object {
+                        $_.Name.StartsWith("$($name.ToLowerInvariant())-", [StringComparison]::Ordinal) -and -not $_.LinkTarget })) {
+                $recorded = @{}
+                $partial = $entry.Name.EndsWith('.partial', [StringComparison]::Ordinal)
+                try {
+                    $recorded = Read-LocalAIState -Path (Join-Path $entry.FullName 'local-ai-tool.json')
+                } catch {
+                    if (-not $partial) {
+                        $kept.Add("$($entry.FullName): its local-ai-tool.json does not read, so it is not clear that install made it. Delete it yourself.")
+                        $skipped += $entry.Name
+                        continue
+                    }
+                }
+                if ($partial) {
+                    $toolFolders.Add(@{ Name = $name; Path = $entry.FullName; Text = "$($entry.FullName), which an interrupted download of $label left" })
+                } elseif ([string]$recorded.Name -ceq $name) {
+                    $version = if ($recorded.Version) { " $($recorded.Version)" } else { '' }
+                    $toolFolders.Add(@{ Name = $name; Path = $entry.FullName; Text = "$label$version in $($entry.FullName), which install downloaded" })
+                }
+            }
+        }
+        if (Get-Command -Name 'uv' -CommandType Application -ErrorAction SilentlyContinue) {
+            foreach ($kind in 'cache', 'python') {
+                $lines = New-Object System.Collections.Generic.List[string]
+                try {
+                    $null = Invoke-Native -FilePath 'uv' -ArgumentList $kind, 'dir' -Capture $lines
+                    $last = @($lines | Where-Object { $_.Trim() })
+                    if ($last.Count -gt 0) { $uvKeeps += $last[-1].Trim() }
+                } catch {
+                    Write-Verbose "uv names no $kind folder: $($_.Exception.Message)"
+                }
+            }
+        }
+    }
+
     $source = [string]$Settings.Model.Source
     if (-not $source -and $State['Model'] -is [hashtable]) { $source = [string]$State['Model'].Source }
     $alias = if ($Stamp['Model'] -is [hashtable]) { [string]$Stamp['Model'].Alias } else { '' }
@@ -9022,7 +9385,7 @@ function Get-LocalAIUninstallPlan {
             $items.Add(@{ Kind = 'Alias'; Name = $alias; Stamp = 'Model'; Text = "the Ollama model $alias, which install created$from" })
         }
     }
-    return @{ Items = $items.ToArray(); Kept = $kept.ToArray(); Source = $source }
+    return @{ Items = $items.ToArray(); Kept = $kept.ToArray(); Source = $source; Tools = $toolFolders.ToArray(); UvKeeps = $uvKeeps; ToolsKept = $skipped }
 }
 
 # Return what uninstall -RemoveData deletes, changing nothing: @{ Items (the data folder, a ComfyUI checkout install cloned and Paths.Root, each when it exists, as
@@ -9043,7 +9406,8 @@ function Get-LocalAIDataPlan {
     $web = if ($Stamp['OpenWebUI'] -is [hashtable]) { $Stamp['OpenWebUI'] } else { @{} }
     $filesEntry = if ($Stamp['Files'] -is [hashtable]) { $Stamp['Files'] } else { @{} }
     $filesRoot = if ($StampOnly) { [string]$filesEntry.Root } else { [string]$Settings.Files.Root }
-    if ($filesRoot -match '^[A-Za-z]:\\') { $keep['Files.Root'] = $filesRoot }
+    if (Test-LocalAIFullPath -Path $filesRoot) { $keep['Files.Root'] = $filesRoot }
+    $onWindows = Test-LocalAIWindows
     foreach ($scope in 'Process', 'User') {
         $store = [Environment]::GetEnvironmentVariable('OLLAMA_MODELS', $scope)
         if ($store) { $keep["Ollama's models (OLLAMA_MODELS)"] = $store }
@@ -9062,8 +9426,10 @@ function Get-LocalAIDataPlan {
     } else {
         $settingsData = [string]$Settings.OpenWebUI.DataDir
         $problem = $null
-        if ($stampedData -and $settingsData -match '^[A-Za-z]:\\' -and $stampedData -match '^[A-Za-z]:\\' -and
-            -not (Resolve-OnDiskPath -Path $settingsData).Path.TrimEnd('\').Equals((Resolve-OnDiskPath -Path $stampedData).Path.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
+        $differs = if (-not ($stampedData -and (Test-LocalAIFullPath -Path $settingsData) -and (Test-LocalAIFullPath -Path $stampedData))) { $false }
+        elseif ($onWindows) { -not (Resolve-OnDiskPath -Path $settingsData).Path.TrimEnd('\').Equals((Resolve-OnDiskPath -Path $stampedData).Path.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) }
+        else { (Resolve-LinuxRealPath -Path (Resolve-FolderPath -Path $settingsData)) -cne (Resolve-LinuxRealPath -Path (Resolve-FolderPath -Path $stampedData)) }
+        if ($differs) {
             $problem = "install recorded Open WebUI's data folder as $stampedData, not this one, which OpenWebUI.DataDir names; delete the one that holds the launcher's data by hand"
         }
         $candidates.Add(@{ Path = $settingsData; Text = $dataText; Root = $false; Problem = $problem })
@@ -9092,13 +9458,20 @@ function Get-LocalAIDataPlan {
             $keep["the ComfyUI checkout in $dir"] = $dir
         }
     }
-    $candidates.Add(@{ Path = $Paths.Root; Text = "the launcher's folder: settings.psd1, state.json, install-stamp.json, the logs and Open WebUI's backups"; Root = $true })
+    # On Linux settings.psd1 and the Modelfile lie in a folder of their own (XDG_CONFIG_HOME), apart from the data folder.
+    $configRoot = Split-Path -Parent $Paths.Settings
+    if (-not $onWindows -and $configRoot -cne $Paths.Root) {
+        $candidates.Add(@{ Path = $configRoot; Text = "the launcher's settings: settings.psd1 and the Modelfile it writes"; Root = $false })
+        $candidates.Add(@{ Path = $Paths.Root; Text = "the launcher's folder: state.json, install-stamp.json, the logs and Open WebUI's backups"; Root = $true })
+    } else {
+        $candidates.Add(@{ Path = $Paths.Root; Text = "the launcher's folder: settings.psd1, state.json, install-stamp.json, the logs and Open WebUI's backups"; Root = $true })
+    }
 
     $items = New-Object System.Collections.Generic.List[hashtable]
     foreach ($candidate in $candidates) {
         $path = $candidate.Path
         if (-not $path) { continue }
-        if ($path -match '^[A-Za-z]:\\') {
+        if (Test-LocalAIFullPath -Path $path) {
             $path = Resolve-FolderPath -Path $path
             if (-not [IO.Directory]::Exists($path)) { continue }
         }
@@ -9117,7 +9490,9 @@ function Get-LocalAIDataPlan {
 # model, then quit the Ollama app state.json records as local-ai's (Stop-OllamaApp), also one it started to remove the alias; -RemoveData asks again for a typed
 # word, then also deletes what Get-LocalAIDataPlan lists. A release install goes last, once all that is gone: its entry in the user's Path, then its install
 # folder, which a hidden process deletes once this window has closed (Start-LauncherCleanup); a git checkout or another folder stays. Works without settings,
-# going by state.json and install-stamp.json. Returns 0, or 1 naming what stayed.
+# going by state.json and install-stamp.json. Returns 0, or 1 naming what stayed. On Linux there are no shortcuts and no winget: after the 'ollama serve'
+# local-ai started, it removes the uv and Ollama folders install downloaded, unless an earlier step failed, and says where Ollama's models and uv's
+# cache stay.
 function Uninstall-LocalAI {
     # High, as it deletes what install made; it asks through Confirm-LocalAIAction, whose default is No, rather than ShouldProcess, whose default is Yes.
     [CmdletBinding(ConfirmImpact = 'High')]
@@ -9127,17 +9502,18 @@ function Uninstall-LocalAI {
     )
     $paths = $Context.Paths
     $settings = $Context.Settings
-    Update-SessionPath
+    $onWindows = Test-LocalAIWindows
     # Whether settings.psd1 itself was read; when not, the defaults may name another data folder than the launcher used.
     $userLoaded = $true
     if (-not $settings) {
         $skipped = New-Object System.Collections.Generic.List[string]
-        $settings = Get-LocalAIFallbackSetting -DefaultsPath (Join-Path $Context.RepoRoot 'config\defaults.psd1') -UserPath $paths.Settings -Problems $skipped `
+        $settings = Get-LocalAIFallbackSetting -DefaultsPath (Join-Path (Join-Path $Context.RepoRoot 'config') 'defaults.psd1') -UserPath $paths.Settings -Problems $skipped `
             -UserLoaded ([ref]$userLoaded)
         $without = if ($skipped.Count -gt 0) { " It skips what does not merge: $($skipped -join ' ')" } else { '' }
         $basis = if ($userLoaded) { 'the defaults with the values settings.psd1 sets' } else { "the defaults, as settings.psd1 does not load; Open WebUI's data folder comes from install-stamp.json only" }
         Write-Warning "The settings do not load, so uninstall goes by state.json, install-stamp.json and $basis.$without $($Context.SettingsError)"
     }
+    if ($onWindows) { Update-SessionPath } else { Add-LocalAIToolPath -Settings $settings -Paths $paths }
     $stamp = @{}
     $stampRead = $true
     try {
@@ -9164,18 +9540,21 @@ function Uninstall-LocalAI {
     $appRuns = $null -ne $recordedApp -and @('match', 'unreadable') -contains (Get-RecordedProcessState -Record $recordedApp)
 
     Write-Host ''
-    if ($plan.Items.Count -gt 0 -or $launcher) {
+    if ($plan.Items.Count -gt 0 -or $plan.Tools.Count -gt 0 -or $launcher) {
         Write-Host 'Uninstall removes:'
         foreach ($item in $plan.Items) { Write-Host "  $($item.Text)" }
+        foreach ($tool in $plan.Tools) { Write-Host "  $($tool.Text)" }
         if ($launcher -and $launcher.PathEntry) { Write-Host "  the entry $($launcher.Root) in your user Path" }
         if ($launcher) { Write-Host "  the launcher itself in $($launcher.Root), once this window has closed" }
     } else {
         Write-Host 'None of the parts install sets up is left to remove.'
     }
     if ($running.Count -gt 0) { Write-Host "It first stops what the launcher runs: $($running -join ', ')." }
-    if ($appRuns) {
+    if ($appRuns -and $onWindows) {
         Write-Host ("Last it quits the Ollama app local-ai started (PID $($recordedApp.Pid)), unless another program has a model loaded in it or its " +
             'window is open.')
+    } elseif ($appRuns) {
+        Write-Host "Before uv and Ollama go, it stops the 'ollama serve' local-ai started (PID $($recordedApp.Pid)), unless another program has a model loaded in it."
     }
     if ($plan.Kept.Count -gt 0) {
         Write-Host 'It leaves:'
@@ -9186,15 +9565,22 @@ function Uninstall-LocalAI {
         $dataDir = [string]$settings.OpenWebUI.DataDir
         if (-not $userLoaded) { $dataDir = if ($stamp['OpenWebUI'] -is [hashtable]) { [string]$stamp['OpenWebUI'].DataDir } else { '' } }
         if ($dataDir -and [IO.Directory]::Exists($dataDir)) { $left.Add("Open WebUI's in $dataDir") }
-        $comfyDir = [string]$settings.ComfyUI.Dir
+        # Images, and with them ComfyUI, do not run on Linux yet, so install sets up none there.
+        $comfyDir = if ($onWindows) { [string]$settings.ComfyUI.Dir } else { '' }
         if ($comfyDir -and [IO.Directory]::Exists($comfyDir)) { $left.Add("ComfyUI with its models in $comfyDir") }
-        if ([IO.Directory]::Exists($paths.Root)) { $left.Add("the launcher's settings, logs and backups in $($paths.Root)") }
+        $configRoot = Split-Path -Parent $paths.Settings
+        if (-not $onWindows -and $configRoot -cne $paths.Root) {
+            if ([IO.Directory]::Exists($configRoot)) { $left.Add("the launcher's settings in $configRoot") }
+            if ([IO.Directory]::Exists($paths.Root)) { $left.Add("its logs and backups in $($paths.Root)") }
+        } elseif ([IO.Directory]::Exists($paths.Root)) {
+            $left.Add("the launcher's settings, logs and backups in $($paths.Root)")
+        }
         if ($left.Count -gt 0) {
             $joined = if ($left.Count -gt 1) { ($left[0..($left.Count - 2)] -join ', ') + ' and ' + $left[-1] } else { $left[0] }
             Write-Host "Your data stays: $joined. 'local-ai uninstall -RemoveData' deletes it too, but not a ComfyUI checkout that install did not clone."
         }
     }
-    $work = $plan.Items.Count -gt 0 -or $running.Count -gt 0 -or $appRuns -or $null -ne $launcher
+    $work = $plan.Items.Count -gt 0 -or $plan.Tools.Count -gt 0 -or $running.Count -gt 0 -or $appRuns -or $null -ne $launcher
     if ($work -and -not (Confirm-LocalAIAction -Question 'Uninstall these now?')) {
         Write-Host 'Nothing was removed.' -ForegroundColor Yellow
         return 0
@@ -9269,7 +9655,7 @@ function Uninstall-LocalAI {
                     } else {
                         $url = Resolve-OllamaUrl -Setting $settings.Ollama.Url
                         Assert-OllamaCliUrl -Url $url
-                        $wait = Wait-OllamaServer -Url $url -PassThru -How 'uninstall'
+                        $wait = Wait-OllamaServer -Url $url -PassThru -How 'uninstall' -Paths $paths -Keep $settings.Logs.Keep
                         # Saved at once; the end of uninstall quits it, or a later 'local-ai stop' when uninstall stops early.
                         if ($wait.App) { $null = Save-OllamaRecord -Path $paths.State -Url $url -Alias $item.Name -App $wait.App }
                         if (@(Get-OllamaListedModel -Name $item.Name).Count -eq 0) {
@@ -9320,6 +9706,33 @@ function Uninstall-LocalAI {
                 Write-LocalAIState -Path $paths.State -State $final
             } catch {
                 Write-Warning "The Ollama app is no longer running, but state.json still records it: $($_.Exception.Message)"
+            }
+        }
+    }
+
+    # Linux: the uv and Ollama install downloaded, now that nothing runs from them.
+    if ($plan.Tools.Count -gt 0) {
+        $before = $failed.Count
+        $removing = $failed.Count -eq 0 -and -not $keptApp
+        if ($failed.Count -gt 0) {
+            # As for the launcher's folder below: the next run needs the ollama program to remove what stays above.
+            Write-Host "Kept uv and Ollama in $($paths.Tools), since the next uninstall run needs them to remove what stays above." -ForegroundColor Yellow
+        } elseif ($keptApp) {
+            $failed.Add("$(@($plan.Tools | ForEach-Object { $_.Path }) -join ', '): the 'ollama serve' local-ai started still runs, see above")
+        } else {
+            foreach ($name in @($plan.Tools | ForEach-Object { $_.Name } | Select-Object -Unique)) {
+                foreach ($line in @(Remove-LocalAIOldTool -Settings $settings -Paths $paths -Name $name -Keep @($plan.ToolsKept))) { $failed.Add($line) }
+            }
+        }
+        # So start runs install first, which downloads them again.
+        if ($removing -and $failed.Count -eq $before -and $stampRead -and [IO.File]::Exists($paths.InstallStamp)) {
+            try {
+                $stamp = Read-LocalAIState -Path $paths.InstallStamp
+                $stamp.Remove('Tools')
+                $stamp.Remove('Ollama')
+                Write-LocalAIState -Path $paths.InstallStamp -State $stamp
+            } catch {
+                Write-Warning "uv and Ollama are gone, but install-stamp.json still records them: $($_.Exception.Message)"
             }
         }
     }
@@ -9377,6 +9790,23 @@ function Uninstall-LocalAI {
     }
 
     Write-Host ''
+    if (-not $onWindows) {
+        $store = [Environment]::GetEnvironmentVariable('OLLAMA_MODELS', 'Process')
+        if (-not $store) { $store = Join-Path $HOME '.ollama/models' }
+        $models = if ($plan.Source) { "The weights of $($plan.Source) and every other model" } else { 'The models' }
+        Write-Host "$models stay in Ollama's store $store, which another Ollama on this computer may use too."
+        if ($plan.UvKeeps.Count -gt 0) {
+            Write-Host "uv's cache and the Pythons it downloaded stay in $($plan.UvKeeps -join ' and '); delete them once no other uv uses them."
+        }
+        foreach ($line in $refused) { $failed.Add($line) }
+        if ($failed.Count -gt 0) {
+            Write-Host 'Uninstall finished, but these stay:' -ForegroundColor Red
+            foreach ($line in $failed) { Write-Host "  $line" -ForegroundColor Red }
+            return 1
+        }
+        Write-Host 'Uninstall finished.' -ForegroundColor Green
+        return 0
+    }
     $packages = $settings.Winget.Packages
     $names = @('Ollama', 'Uv', 'Git')
     # Only a Node.js that a launcher install put in; one that was there before is the user's.
@@ -10957,8 +11387,8 @@ function Get-LocalAIVerb {
         start     = @{ Function = 'Start-LocalAI'; Switches = @('NoBrowser'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Fail'; Redirected = 'Refuse'; Linux = $true }
         stop      = @{ Function = 'Stop-LocalAI'; Switches = @(); SettingsOptional = $true; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
         status    = @{ Function = 'Get-LocalAIStatus'; Switches = @('Json'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Probe'; Redirected = 'Warn'; Linux = $true }
-        update    = @{ Function = 'Update-LocalAI'; Switches = @('Tools', 'Rollback'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
-        uninstall = @{ Function = 'Uninstall-LocalAI'; Switches = @('RemoveData'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
+        update    = @{ Function = 'Update-LocalAI'; Switches = @('Tools', 'Rollback'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
+        uninstall = @{ Function = 'Uninstall-LocalAI'; Switches = @('RemoveData'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
         shortcuts = @{ Function = 'Set-LocalAIShortcut'; Switches = @('Remove'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
     }
 }
@@ -11009,6 +11439,9 @@ function Invoke-LocalAI {
             Rollback = [bool]$Rollback }
         foreach ($name in $given.Keys) {
             if ($given[$name] -and $spec.Switches -notcontains $name) { throw "-$name does not apply to '$Verb'." }
+        }
+        if ($Tools -and -not $onWindows) {
+            throw '-Tools upgrades winget packages, which Linux does not use; update brings uv and Ollama to their pins without it. Nothing was changed.'
         }
         # The hidden part of update's contract between launcher versions, which the one that hands over passes.
         if ($ActivateLauncher) {

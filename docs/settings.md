@@ -67,7 +67,7 @@ It makes later starts use the local copy of the model only:
 | `Launcher.KeepVersions` | 2 | How many launcher versions `update` keeps, from 2 to 5; see [The launcher](updates.md#the-launcher). |
 | `Launcher.RequireImmutable` | `$true` | Install only immutable releases, whose files and tag cannot change; see [The launcher](updates.md#the-launcher). |
 | `Launcher.Repo` | `'Ochsyp/local-ai-launcher'` | The GitHub repository whose releases `update` installs. Another one runs whatever its owner publishes; see [Launcher updates](../SECURITY.md#launcher-updates). |
-| `Tools.Uv`, `Tools.Ollama` | pinned | On Linux, the uv and Ollama that `install` downloads: `Version`, `Url` and `Sha256` of each archive. See [On Linux](../README.md#on-linux). |
+| `Tools.Uv`, `Tools.Ollama` | pinned | On Linux, the uv and Ollama that `install` downloads and `update` brings to these pins: `Version`, `Url` and `Sha256` of each archive. See [On Linux](updates.md#on-linux). |
 
 ### Ollama.Url
 
