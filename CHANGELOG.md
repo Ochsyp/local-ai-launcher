@@ -97,6 +97,8 @@ All notable changes to this project are listed here. The format follows
 
 - `tests\run-checks.ps1` fails when Pester runs no test: no test file found, a `-Filter` that
   matches none, or every test skipped. It used to end with 0 then.
+- On Linux, `start` gave a service each variable its settings set to `''` as an empty variable,
+  where Windows leaves it out. Open WebUI then read `DATABASE_URL` as empty and did not start.
 
 ### Security
 

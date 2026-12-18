@@ -6,8 +6,8 @@
 # Get-NetTCPConnection, services started with setsid and stopped by process group, the uv and Ollama
 # downloads, and install, start, status and stop through the verbs. The real processes are python3
 # and the stand-ins in tests\fakes, which answer as Ollama and Open WebUI do and download nothing;
-# every file goes to TestDrive:. The parsers run on Windows too. tests\LocalAI.TestSetup.ps1 imports
-# the module and holds the shared helpers.
+# every file goes to TestDrive:. The parsers, the texts, Invoke-Native and a service's environment
+# run on Windows too. tests\LocalAI.TestSetup.ps1 imports the module and holds the shared helpers.
 
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '',
     Justification = 'Pester shares BeforeAll and BeforeEach variables with the It blocks.')]
@@ -249,6 +249,29 @@ Describe 'The texts and addresses that Linux adds' {
         $paths = Get-LocalAIPaths -Root (Join-Path $TestDrive 'bind')
         $null = Invoke-ModuleFunction 'Start-OllamaServe' @{ Url = $Url; Paths = $paths }
         Should -Invoke Start-LocalAIService -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Service.Environment.OLLAMA_HOST -eq $Bind }
+    }
+}
+
+Describe "A service's environment on every system" {
+    It 'leaves out a variable the service table sets to an empty value, also when this process has it' {
+        # A real child reports what it got. $IsLinux does not exist in Windows PowerShell 5.1, where 'python' is the interpreter.
+        $python = (Get-Command -Name $(if ($IsLinux) { 'python3' } else { 'python' }) -CommandType Application)[0].Source
+        $folder = Join-Path $TestDrive 'environment'
+        $saved = [Environment]::GetEnvironmentVariable('LOCAL_AI_UNSET', 'Process')
+        [Environment]::SetEnvironmentVariable('LOCAL_AI_UNSET', 'from this process', 'Process')
+        try {
+            $service = @{
+                Name = 'Probe'; FilePath = $python; Port = 0; WorkingDirectory = Join-Path $folder 'work'
+                ArgumentList = @('-c', "import os; print(repr(os.environ.get('LOCAL_AI_UNSET', 'absent'))); print(os.environ.get('LOCAL_AI_SET'))")
+                Environment = @{ LOCAL_AI_UNSET = ''; LOCAL_AI_SET = 'set' }
+                OutLog = Join-Path $folder 'out.log'; ErrLog = Join-Path $folder 'err.log'
+            }
+            $started = Invoke-ModuleFunction 'Start-LocalAIService' @{ Service = $service }
+            $started.Process.WaitForExit(20000) | Should -BeTrue
+        } finally {
+            [Environment]::SetEnvironmentVariable('LOCAL_AI_UNSET', $saved, 'Process')
+        }
+        @(Get-Content -LiteralPath $service.OutLog) | Should -Be @("'absent'", 'set')
     }
 }
 

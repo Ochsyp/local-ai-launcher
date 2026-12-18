@@ -4493,7 +4493,8 @@ function Get-LocalAIService {
 # Start-LocalAIService on Linux: start $Service.FilePath with its ArgumentList through /bin/sh, which points its input at /dev/null and its output at
 # OutLog and ErrLog, then hands it to setsid. setsid gives it a session and process group of its own, so neither Ctrl+C in this terminal nor
 # closing the terminal reaches it, and stop ends the group it leads with the programs it starts. A process this one starts leads no group, so
-# setsid runs the program in place and it keeps the PID returned. The program gets this process's variables less $Remove, plus $Set.
+# setsid runs the program in place and it keeps the PID returned. The program gets this process's variables less $Remove, plus $Set, where an
+# empty value removes the variable, as Windows does.
 # Returns Pid, StartTicks (UTC), LinuxStart (Get-LinuxProcessInfo's Start), Path (FilePath), Port, OutLog, ErrLog, Process; throws when setsid is
 # missing or the start fails.
 function Start-LinuxService {
@@ -4517,7 +4518,12 @@ function Start-LinuxService {
         $startInfo.ArgumentList.Add([string]$argument)
     }
     foreach ($name in $Remove) { $null = $startInfo.Environment.Remove($name) }
-    foreach ($name in @($Set.Keys)) { $startInfo.Environment[[string]$name] = [string]$Set[$name] }
+    foreach ($name in @($Set.Keys)) {
+        # An empty value unsets, as on Windows: Linux would pass the variable set but empty, which a program reading it with a default
+        # (Open WebUI's DATABASE_URL) takes as the value.
+        $value = [string]$Set[$name]
+        if ($value) { $startInfo.Environment[[string]$name] = $value } else { $null = $startInfo.Environment.Remove([string]$name) }
+    }
     try {
         $process = [Diagnostics.Process]::Start($startInfo)
     } catch {

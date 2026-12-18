@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # A stand-in for Open WebUI in tests\LocalAI.Linux.Tests.ps1: 'serve --host <h> --port <p>' answers
-# /health and /api/version as Open WebUI 0.12.4 does, and nothing else.
+# /health and /api/version as Open WebUI 0.12.4 does, and nothing else. Like Open WebUI, it fails
+# to start when DATABASE_URL is set but empty.
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -25,6 +27,11 @@ class Handler(BaseHTTPRequestHandler):
 
 arguments = sys.argv[1:]
 if arguments[:1] != ["serve"]:
+    sys.exit(1)
+# Open WebUI reads DATABASE_URL with os.getenv, so a variable set but empty replaces its default
+# and its start fails; the launcher must leave out a variable it means to unset.
+if os.environ.get("DATABASE_URL", None) == "":
+    print("ArgumentError: Could not parse SQLAlchemy URL from given URL string", file=sys.stderr)
     sys.exit(1)
 host = arguments[arguments.index("--host") + 1]
 port = int(arguments[arguments.index("--port") + 1])
