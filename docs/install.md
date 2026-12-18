@@ -69,13 +69,13 @@ check it. It trusts GitHub and the HTTPS connection alone. The steps of
 The line:
 
 ```powershell
-irm https://github.com/Ochsyp/local-ai-launcher/releases/download/v1.2.1/install.ps1 | iex
+irm https://github.com/Ochsyp/local-ai-launcher/releases/download/v1.3.0/install.ps1 | iex
 ```
 
 To pass options, make a script block of it:
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/Ochsyp/local-ai-launcher/releases/download/v1.2.1/install.ps1))) -AddToPath -Shortcuts
+& ([scriptblock]::Create((irm https://github.com/Ochsyp/local-ai-launcher/releases/download/v1.3.0/install.ps1))) -AddToPath -Shortcuts
 ```
 
 The address names one release, so it always gets the same `install.ps1`. The script still

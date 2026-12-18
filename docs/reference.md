@@ -159,12 +159,14 @@ Shortcuts that point at a git clone or another folder stay as they are.
 
 ## Logs
 
-The service logs are in `%LOCALAPPDATA%\local-ai\logs`: `open-webui.log`, `comfyui.log`,
-`imagegate.log` and `files.log`, each with an `.err.log`. The launcher keeps 5 rotated copies
-of each (`Logs.Keep`).
+The service logs are in `%LOCALAPPDATA%\local-ai\logs`, on Linux in
+`~/.local/share/local-ai/logs` (below `XDG_DATA_HOME` when it is set): `open-webui.log`,
+`comfyui.log`, `imagegate.log` and `files.log`, each with an `.err.log`. The launcher keeps 5
+rotated copies of each (`Logs.Keep`).
 
-Each run also writes a transcript there; those of `status` and `uninstall` go to `%TEMP%`. The
-newest 20 transcripts of each verb are kept, for at most 14 days. When a verb stops on an error,
+Each run also writes a transcript there; those of `status` and `uninstall` go to `%TEMP%`, on
+Linux to the temp folder (`TMPDIR`, else `/tmp`). The newest 20 transcripts of each verb are
+kept, for at most 14 days. When a verb stops on an error,
 it prints the path of its transcript.
 
 ## Where data lives
