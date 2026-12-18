@@ -976,6 +976,37 @@ function Get-LinuxProcessInfo {
     return $info
 }
 
+# Return @{ Id; Name } of a Linux process of this user that works in the folder $Folder, runs a program from it or names a path in it as an argument, as
+# pwsh does for the script it runs; $null when none does. Linux lets a folder in use be renamed and deleted, which Windows refuses. Reads /proc only.
+function Get-LinuxFolderUser {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][string]$Folder
+    )
+    $full = [IO.Path]::GetFullPath($Folder).TrimEnd('/')
+    $below = $full + '/'
+    $inside = { param([string]$Path) $Path -and ($Path -ceq $full -or $Path.StartsWith($below, [StringComparison]::Ordinal)) }
+    foreach ($process in [IO.Directory]::GetDirectories('/proc')) {
+        $id = [IO.Path]::GetFileName($process)
+        if ($id -notmatch '^\d+\z' -or [int]$id -eq $PID) { continue }
+        $paths = New-Object System.Collections.Generic.List[string]
+        foreach ($link in 'cwd', 'exe') {
+            try { $paths.Add([string][IO.FileInfo]::new("$process/$link").LinkTarget) } catch { Write-Verbose "Cannot read $process/$link`: $($_.Exception.Message)" }
+        }
+        try {
+            foreach ($argument in [IO.File]::ReadAllText("$process/cmdline").Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)) { $paths.Add($argument) }
+        } catch {
+            Write-Verbose "Cannot read $process/cmdline: $($_.Exception.Message)"
+        }
+        if (@($paths | Where-Object { & $inside $_ }).Count -eq 0) { continue }
+        $name = $id
+        try { $name = [IO.File]::ReadAllText("$process/comm").Trim() } catch { Write-Verbose "Cannot read $process/comm: $($_.Exception.Message)" }
+        return @{ Id = [int]$id; Name = $name }
+    }
+    return $null
+}
+
 # Return @{ Address; Port } for an address as /proc/net/tcp and tcp6 write it, such as '0100007F:1F90' for 127.0.0.1:8080: the address in
 # 32-bit words of this computer's byte order, the port in hexadecimal. Pure.
 function ConvertFrom-LinuxSocketAddress {
@@ -11151,7 +11182,8 @@ function Save-LauncherCheck {
 
 # Delete the release folders in $InstallRoot\versions beyond the $Keep newest, never one $Protect names (the active, the previous and the running version and
 # the one update stages), which count first. Only a folder named vX.Y.Z that holds local-ai-release.json and is no link counts. Each goes through
-# Remove-LocalAIFolder, and one that cannot be deleted, as while a window works in it, gives a warning. Returns the folders it deleted.
+# Remove-LocalAIFolder, and one that cannot be deleted, as while a window works in it, gives a warning; so does one that a process uses on Linux
+# (Get-LinuxFolderUser), which stays. Returns the folders it deleted.
 function Remove-OldLauncherVersion {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Called by the update verb, which offers no -WhatIf.')]
@@ -11177,6 +11209,14 @@ function Remove-OldLauncherVersion {
         if ($count -lt $Keep) {
             $count++
             continue
+        }
+        # Windows refuses to rename a folder in use, which keeps it whole; Linux does not, so a version that a process still uses stays.
+        if (-not (Test-LocalAIWindows)) {
+            $user = Get-LinuxFolderUser -Folder $item.Path
+            if ($user) {
+                Write-Warning "Kept the old launcher version $($item.Path), since $($user.Name) (PID $($user.Id)) still runs from it."
+                continue
+            }
         }
         try {
             Remove-LocalAIFolder -Path $item.Path

@@ -2910,6 +2910,29 @@ Describe 'The release install on Linux' -Tag 'Linux' {
         }
     }
 
+    It 'update keeps an old version that a process still works in, which Linux would let it delete, and deletes the others' {
+        $install = Write-TestLauncherInstall -Tags @('v0.8.0', 'v0.9.0', 'v0.10.0', 'v1.0.0') -Current 'v1.0.0'
+        $busy = Join-Path $install.Versions 'v0.9.0'
+        $info = New-Object Diagnostics.ProcessStartInfo -ArgumentList 'sleep'
+        $info.ArgumentList.Add('60')
+        $info.WorkingDirectory = $busy
+        $info.UseShellExecute = $false
+        $sleeper = [Diagnostics.Process]::Start($info)
+        try {
+            (Invoke-ModuleFunction 'Get-LinuxFolderUser' @{ Folder = $busy }).Id | Should -Be $sleeper.Id
+            Invoke-ModuleFunction 'Get-LinuxFolderUser' @{ Folder = (Join-Path $install.Versions 'v0.8.0') } | Should -BeNullOrEmpty
+            $output = @(Invoke-ModuleFunction 'Remove-OldLauncherVersion' @{ InstallRoot = $install.Root; Keep = 1; Protect = @('v1.0.0') } 3>&1)
+            @($output | Where-Object { $_ -is [Management.Automation.WarningRecord] } | ForEach-Object { $_.Message }) |
+                Should -Be @("Kept the old launcher version $busy, since sleep (PID $($sleeper.Id)) still runs from it.")
+            @($output | Where-Object { $_ -is [string] } | Sort-Object) | Should -Be @((Join-Path $install.Versions 'v0.10.0'), (Join-Path $install.Versions 'v0.8.0'))
+            Test-Path -LiteralPath (Join-Path $busy 'local-ai-release.json') | Should -BeTrue
+        } finally {
+            $sleeper.Kill()
+            $sleeper.WaitForExit()
+            $sleeper.Dispose()
+        }
+    }
+
     It "Invoke-LauncherChild runs another version's local-ai.ps1 in pwsh with each argument as it is, and returns its exit code" {
         $script = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/src/local-ai.ps1"
         $null = New-Item -ItemType Directory -Path (Split-Path $script -Parent)
@@ -2968,9 +2991,9 @@ Describe 'The release install on Linux' -Tag 'Linux' {
             $destShim = Join-Path $dest 'local-ai'
             $link = Join-Path $homeFolder '.local/bin/local-ai'
             # A release that the setup can import, with a local-ai that says which version runs.
-            $releaseFiles = @{ 'src/LocalAI.psm1' = [IO.File]::ReadAllText($modulePath); 'local-ai' = "echo VERSION v1.1.0`nexit 0`n" }
+            $releaseFiles = @{ 'src/LocalAI.psm1' = [IO.File]::ReadAllText($modulePath); 'local-ai' = "echo VERSION v1.3.0`nexit 0`n" }
             Mock Get-LauncherRelease {
-                @{ Tag = 'v1.1.0'; Version = '1.1.0'; Asset = 'local-ai-launcher-1.1.0.zip'; Url = 'https://example.invalid/local-ai-launcher-1.1.0.zip'
+                @{ Tag = 'v1.3.0'; Version = '1.3.0'; Asset = 'local-ai-launcher-1.3.0.zip'; Url = 'https://example.invalid/local-ai-launcher-1.3.0.zip'
                     Digest = 'sha256:' + ('a' * 64); Size = 4096 }
             }
             Mock Get-LauncherTagCommit { 'c' * 40 }
@@ -2991,11 +3014,11 @@ Describe 'The release install on Linux' -Tag 'Linux' {
             $printed = & $install
             Should -Invoke Get-AppDataRedirection -Times 0 -Exactly
             Should -Invoke Save-LauncherRelease -Times 1 -Exactly -ParameterFilter { $InstallRoot -ceq $dest -and $Release.Commit -ceq ('c' * 40) }
-            [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0`n"
-            (Invoke-TestProgram $destShim @('status')).Lines | Should -Be @('VERSION v1.1.0')
+            [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.3.0`n"
+            (Invoke-TestProgram $destShim @('status')).Lines | Should -Be @('VERSION v1.3.0')
             Test-Path -LiteralPath $link | Should -BeFalse
-            $printed | Should -Contain "Setting up $dest with v1.1.0: the shim local-ai and the file current."
-            $printed | Should -Contain "The launcher v1.1.0 is installed in $dest."
+            $printed | Should -Contain "Setting up $dest with v1.3.0: the shim local-ai and the file current."
+            $printed | Should -Contain "The launcher v1.3.0 is installed in $dest."
             $printed | Should -Contain "Next, run: `"$destShim`" install"
             $printed | Should -Contain 'With -AddToPath, install.ps1 also links local-ai in ~/.local/bin.'
         }
@@ -3023,7 +3046,7 @@ Describe 'The release install on Linux' -Tag 'Linux' {
             Mock Invoke-LauncherSetup { $null = Install-LocalAILauncher -Root $Root -Tag $Tag; 0 }
             $null = New-Item -ItemType Directory -Force -Path (Split-Path $link -Parent)
             $null = [IO.File]::CreateSymbolicLink($link, (Join-Path $base 'checkout/local-ai'))
-            { & $install @{ AddToPath = $true } } | Should -Throw -ExpectedMessage "The launcher v1.1.0 is installed in $dest, but no link to it was made: $link exists already*"
+            { & $install @{ AddToPath = $true } } | Should -Throw -ExpectedMessage "The launcher v1.3.0 is installed in $dest, but no link to it was made: $link exists already*"
             (Get-Item -LiteralPath $link -Force).LinkTarget | Should -BeExactly (Join-Path $base 'checkout/local-ai')
             Test-Path -LiteralPath $destShim | Should -BeTrue
         }
@@ -3044,7 +3067,17 @@ Describe 'The release install on Linux' -Tag 'Linux' {
 
         It 'fails, naming the exit code, when the setup fails' {
             Mock Invoke-LauncherSetup { 5 }
-            { & $install } | Should -Throw -ExpectedMessage "PowerShell could not set up $dest with the LocalAI.psm1 of v1.1.0 (exit code 5).*"
+            { & $install } | Should -Throw -ExpectedMessage "PowerShell could not set up $dest with the LocalAI.psm1 of v1.3.0 (exit code 5).*"
+        }
+
+        It 'refuses a release before 1.3.0, which holds no local-ai, before it downloads anything' {
+            Mock Get-LauncherRelease {
+                @{ Tag = 'v1.2.1'; Version = '1.2.1'; Asset = 'local-ai-launcher-1.2.1.zip'; Url = 'https://example.invalid/local-ai-launcher-1.2.1.zip'
+                    Digest = 'sha256:' + ('a' * 64); Size = 4096 }
+            }
+            { & $install @{ Tag = 'v1.2.1' } } | Should -Throw -ExpectedMessage 'v1.2.1 predates 1.3.0, the first launcher release that installs on Linux. Nothing was changed.'
+            Should -Invoke Save-LauncherRelease -Times 0 -Exactly
+            Test-Path -LiteralPath $dest | Should -BeFalse
         }
 
         It 'says where it would install when neither XDG_DATA_HOME nor HOME is a full path' {

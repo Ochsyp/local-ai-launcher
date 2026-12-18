@@ -971,6 +971,10 @@ function Remove-LauncherBinLink {
             $which = if ($Tag) { "the release $Tag" } else { 'the latest release' }
             Write-Host "Asking GitHub for $which of $Repo."
             $release = Get-LauncherRelease -Repo $Repo -Tag $Tag -TimeoutSeconds 15
+            # A release before 1.3.0 holds no local-ai, and its own setup writes the Windows shim, so it would leave an install that nothing runs.
+            if ($onLinux -and (ConvertTo-LauncherVersion -Tag $release.Tag) -lt [version]'1.3.0') {
+                throw "$($release.Tag) predates 1.3.0, the first launcher release that installs on Linux."
+            }
             $release.Commit = Get-LauncherTagCommit -Repo $Repo -Tag $release.Tag -TimeoutSeconds 15
             $active = Get-LauncherCurrent -InstallRoot $root
             if ($active -and $active -cne $release.Tag) {

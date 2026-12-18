@@ -162,8 +162,8 @@ ComfyUI, its environment and the image checkpoint go in `~/ComfyUI`. On Linux, P
 NVIDIA's CUDA libraries into that environment as packages of their own, at the versions PyTorch
 pins; see [Images](docs/services.md#images).
 
-To install the latest release, download `install.ps1` and `SHA256SUMS` from it, check the
-script, and run it:
+Release 1.3.0 and newer install on Linux too. To install the latest release, download
+`install.ps1` and `SHA256SUMS` from it, check the script, and run it:
 
 ```sh
 curl -fsSLO https://github.com/Ochsyp/local-ai-launcher/releases/latest/download/install.ps1

@@ -83,8 +83,8 @@ installs the latest release unless you pass `-Tag`.
 
 ### On Linux
 
-`install.ps1` runs in PowerShell 7 on Linux too, with `-Tag` and `-AddToPath`. The README's
-[On Linux](../README.md#on-linux) has the steps.
+`install.ps1` runs in PowerShell 7 on Linux too, with `-Tag` and `-AddToPath`, from release
+1.3.0 on. The README's [On Linux](../README.md#on-linux) has the steps.
 
 - It checks and stages the release as on Windows, in `~/.local/share/local-ai-launcher`, or
   below `XDG_DATA_HOME` when that is set.
@@ -94,9 +94,11 @@ installs the latest release unless you pass `-Tag`.
   `PATH`, and `install.ps1` warns when the `PATH` of its window lacks it.
 - A `local-ai` that is in `~/.local/bin` already, such as a link to a git clone, stays.
   `-AddToPath` then fails, saying that the launcher is installed but not linked.
-- It refuses `-Shortcuts`, since the launcher makes no menu entries on Linux yet.
+- It refuses `-Shortcuts`, since the launcher makes no menu entries on Linux yet, and any
+  release before 1.3.0.
 
-The one-line install works in `pwsh` as well.
+The one-line install works in `pwsh` as well, with an address of release 1.3.0 or newer and
+without `-Shortcuts`.
 
 ## Install from a git clone
 
