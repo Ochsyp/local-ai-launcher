@@ -9,6 +9,8 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- On Linux, `install` removes the uv and Ollama versions it downloaded before, once the pinned
+  ones are in place. It keeps a folder that a program still runs from.
 - The groundwork for Linux: the module asks one function which platform it runs on. A verb that
   does not run on Linux yet says so there and changes nothing.
 - Chat on Linux, from a git clone: `./local-ai install`, `start`, `stop` and `status` run Ollama,
@@ -28,6 +30,8 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- On Linux, a port check that needs only the listening addresses no longer looks for the owner in
+  every process's open files, and the owner search skips other users' processes at less cost.
 - Repository standard 2.2.1: the copies and blocks of this release.
 - The README is short and keeps the steps a user takes. The details moved to pages under `docs/`,
   which the release zip holds: install, services, file tools, settings, updates and reference.
@@ -99,6 +103,14 @@ All notable changes to this project are listed here. The format follows
   matches none, or every test skipped. It used to end with 0 then.
 - On Linux, `start` gave a service each variable its settings set to `''` as an empty variable,
   where Windows leaves it out. Open WebUI then read `DATABASE_URL` as empty and did not start.
+- On Linux, a name in a service's environment, `OpenWebUI.Env` included, matches the variable in
+  any case, as on Windows: `database_url` replaces or removes `DATABASE_URL`.
+- On Linux, `install` asks an Ollama that already answers, such as a system service, whether it
+  holds the chat model before it checks the free space for downloading it.
+- On Linux, the free-space check follows symlinks, so a folder linked to another disk is checked
+  on that disk.
+- On Linux, a test of `stop` sent SIGTERM and SIGKILL to PID 4242 of the computer the tests ran on.
+  The stop tests now mock every signal to a process they did not start.
 
 ### Security
 
