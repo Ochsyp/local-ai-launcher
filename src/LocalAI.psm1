@@ -2736,13 +2736,19 @@ function Install-LocalAI {
                 $stamp['Files'] = Install-FilesServer -Settings $settings -Paths $paths -RepoRoot $Context.RepoRoot -Stamp $stamp -Recorded $recordedFiles `
                     -WarningVariable +warned
                 Write-LocalAIState -Path $paths.InstallStamp -State $stamp
-                # Linux: a Node.js of another version that an earlier install unpacked, now that the files server runs on the pinned one.
-                if (-not $onWindows) { $null = Remove-LocalAIOldTool -Settings $settings -Paths $paths -Name 'Node' -WarningVariable +warned }
                 # start serves no folder Test-FilesRoot refuses, so install names the problem too; it warns with the reason.
                 $filesReady = Test-FilesRoot -Settings $settings -Paths $paths -RepoRoot $Context.RepoRoot -ToolDir ([string]$stamp['Files'].ToolDir) -WarningVariable +warned
             } catch {
                 Write-Warning ("The file tools are not set up: $($_.Exception.Message) Chat works without them; fix that, then run " +
                     "'local-ai install' again, or set Files.Root = '' in settings.psd1.") -WarningVariable +warned
+            }
+            # Linux: a Node.js of another version that an earlier install unpacked, now that the files server runs on the pinned one.
+            if (-not $onWindows -and $stamp['Files'] -is [hashtable]) {
+                try {
+                    $null = Remove-LocalAIOldTool -Settings $settings -Paths $paths -Name 'Node' -WarningVariable +warned
+                } catch {
+                    Write-Warning "Cannot look for an older Node.js in $($paths.Tools): $($_.Exception.Message)" -WarningVariable +warned
+                }
             }
         }
 
@@ -3951,10 +3957,13 @@ function Resolve-OnDiskPath {
         $full = Resolve-FolderPath -Path $Path
         $current = ''
         $link = $null
+        $known = $true
         foreach ($name in @($full.Split('/') | Where-Object { $_ })) {
             $current = "$current/$name"
-            # A folder this user may not search ends what can be checked, as the folder test that follows then fails.
-            if (-not $link) { try { if ($null -ne (New-Object IO.DirectoryInfo -ArgumentList $current).LinkTarget) { $link = $current } } catch { break } }
+            # Below a folder this user may not search nothing more can be checked; the rest of the path stays as given.
+            if ($known -and -not $link) {
+                try { if ($null -ne (New-Object IO.DirectoryInfo -ArgumentList $current).LinkTarget) { $link = $current } } catch { $known = $false }
+            }
         }
         return @{ Path = $(if ($current) { $current } else { '/' }); Link = $link }
     }
@@ -3997,8 +4006,25 @@ function Get-OutsideLinkCount {
         $counts = New-Object int[] $Path.Count
         if ($Path.Count -eq 0) { return , $counts }
         $stats = New-Object 'System.Collections.Generic.Dictionary[string,object]' -ArgumentList ([StringComparer]::Ordinal)
-        foreach ($item in @(Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue)) {
-            if ($item.PSObject.Properties['UnixStat'] -and $item.UnixStat) { $stats[$item.FullName] = $item.UnixStat }
+        # PowerShell reads '\' in a path as a separator on Linux too, so stat reads the files whose names hold one.
+        $plain = @($Path | Where-Object { -not $_.Contains('\') })
+        if ($plain.Count -gt 0) {
+            foreach ($item in @(Get-Item -LiteralPath $plain -Force -ErrorAction SilentlyContinue)) {
+                if ($item.PSObject.Properties['UnixStat'] -and $item.UnixStat) { $stats[$item.FullName] = $item.UnixStat }
+            }
+        }
+        foreach ($file in @($Path | Where-Object { $_.Contains('\') })) {
+            $said = New-Object System.Collections.Generic.List[string]
+            try {
+                $null = Invoke-Native -FilePath 'stat' -ArgumentList '-c', '%h %d %i', '--', $file -Capture $said
+                $fields = @($said | Where-Object { $_ -match '^\d+ \d+ \d+$' })
+                if ($fields.Count -eq 1) {
+                    $count, $device, $inode = $fields[0].Split(' ')
+                    $stats[$file] = @{ HardlinkCount = [int]$count; DeviceId = $device; Inode = $inode }
+                }
+            } catch {
+                Write-Verbose "stat cannot read $file`: $($_.Exception.Message)"
+            }
         }
         $ids = New-Object string[] $Path.Count
         $listed = New-Object 'System.Collections.Generic.Dictionary[string,int]' -ArgumentList ([StringComparer]::Ordinal)
@@ -8096,6 +8122,10 @@ function Get-FilesUpdatePlan {
         $pin = $Settings.Tools.Node
         if (-not $node) {
             $plan.Changes.Add("Node.js: none in $($Paths.Tools) -> $($pin.Version)")
+        } elseif ($node.Version -ceq [string]$pin.Version -and -not $node.Pinned) {
+            # The new download would replace the folder mcpo runs from, which leaves no way back.
+            $plan.Problem = ("Node.js $($node.Version) runs from another download than Tools.Node.Sha256 pins, in the folder the new one would take. Run " +
+                "'local-ai stop', then 'local-ai install', which downloads it again.")
         } elseif (-not $node.Pinned) {
             $plan.Changes.Add("Node.js $($node.Version) -> $($pin.Version)")
         }

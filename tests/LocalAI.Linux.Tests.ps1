@@ -456,7 +456,11 @@ Describe 'The file tools folder check on Linux' -Tag 'Linux' {
         (& $check $files).Text | Should -BeLike '*it holds 1 hard link(s) to files that also have a name outside it, which the file tools would read: sub/copy.txt.*'
         Remove-Item -LiteralPath $outside
         & ln (Join-Path $files 'sub/copy.txt') (Join-Path $files 'second.txt')
+        # A name with a backslash, which PowerShell would read as a separator.
+        [IO.File]::WriteAllText([IO.Path]::Combine($files, 'old\notes.txt'), "old`n")
         (& $check $files).Served | Should -BeTrue
+        & ln ([IO.Path]::Combine($files, 'old\notes.txt')) (Join-Path $base 'other/old.txt')
+        (& $check $files).Text | Should -BeLike '*hard link(s) to files that also have a name outside it*old\notes.txt*'
         $counts = Invoke-ModuleFunction 'Get-OutsideLinkCount' @{ Path = @((Join-Path $files 'sub/copy.txt'), (Join-Path $files 'missing.txt')) }
         @($counts) | Should -Be @(1, -1)
     }
