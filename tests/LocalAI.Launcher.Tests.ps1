@@ -2921,6 +2921,10 @@ Describe 'The release install on Linux' -Tag 'Linux' {
         try {
             (Invoke-ModuleFunction 'Get-LinuxFolderUser' @{ Folder = $busy }).Id | Should -Be $sleeper.Id
             Invoke-ModuleFunction 'Get-LinuxFolderUser' @{ Folder = (Join-Path $install.Versions 'v0.8.0') } | Should -BeNullOrEmpty
+            # Also through a link on the folder's path, which /proc resolves.
+            $alias = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $null = [IO.Directory]::CreateSymbolicLink($alias, $install.Root)
+            (Invoke-ModuleFunction 'Get-LinuxFolderUser' @{ Folder = (Join-Path $alias 'versions/v0.9.0') }).Id | Should -Be $sleeper.Id
             $output = @(Invoke-ModuleFunction 'Remove-OldLauncherVersion' @{ InstallRoot = $install.Root; Keep = 1; Protect = @('v1.0.0') } 3>&1)
             @($output | Where-Object { $_ -is [Management.Automation.WarningRecord] } | ForEach-Object { $_.Message }) |
                 Should -Be @("Kept the old launcher version $busy, since sleep (PID $($sleeper.Id)) still runs from it.")

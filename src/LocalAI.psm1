@@ -984,9 +984,13 @@ function Get-LinuxFolderUser {
     param(
         [Parameter(Mandatory)][string]$Folder
     )
+    # /proc gives cwd and exe with every link followed, and an argument as it was written, so both forms of the folder count.
     $full = [IO.Path]::GetFullPath($Folder).TrimEnd('/')
-    $below = $full + '/'
-    $inside = { param([string]$Path) $Path -and ($Path -ceq $full -or $Path.StartsWith($below, [StringComparison]::Ordinal)) }
+    $forms = @(@($full, (Resolve-LinuxRealPath -Path $full).TrimEnd('/')) | Select-Object -Unique)
+    $inside = {
+        param([string]$Path)
+        $Path -and @($forms | Where-Object { $Path -ceq $_ -or $Path.StartsWith($_ + '/', [StringComparison]::Ordinal) }).Count -gt 0
+    }
     foreach ($process in [IO.Directory]::GetDirectories('/proc')) {
         $id = [IO.Path]::GetFileName($process)
         if ($id -notmatch '^\d+\z' -or [int]$id -eq $PID) { continue }
