@@ -345,6 +345,8 @@ Describe 'Get-OpenWebUIEnvironment' {
         $dataDir = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $settings.OpenWebUI.DataDir = $dataDir
         $settings.OpenWebUI.Env = @{ WEBUI_AUTH = 'True'; ENABLE_PERSISTENT_CONFIG = 'False'; CONTENT_SECURITY_POLICY = "img-src 'self'" }
+        # The Linux defaults turn images off, which this table does not depend on.
+        $settings.Images.Enabled = $true
     }
 
     It 'passes every OpenWebUI.Env entry, sorted, then the computed keys' {
@@ -436,7 +438,7 @@ Describe 'Get-OpenWebUIEnvironment' {
             Should -Throw -ExpectedMessage "*'OpenWebUI.Env.LISTED' must be text, a number or*"
     }
 
-    It 'points Open WebUI at ComfyUI with the tracked workflow and the image settings when Images.Enabled is on' -Tag 'Windows' {
+    It 'points Open WebUI at ComfyUI with the tracked workflow and the image settings when Images.Enabled is on' {
         $settings.Ports.ComfyUI = 18188
         $settings.Images.Steps = 4
         $settings.Images.Resolution = '832x1216'
@@ -455,7 +457,7 @@ Describe 'Get-OpenWebUIEnvironment' {
         ($environment['COMFYUI_WORKFLOW'] | ConvertFrom-Json).'3'.inputs.steps | Should -Be 4
     }
 
-    It 'sends images to the -ImageUrl it is given, the image gate, instead of ComfyUI' -Tag 'Windows' {
+    It 'sends images to the -ImageUrl it is given, the image gate, instead of ComfyUI' {
         $settings.Ports.ComfyUI = 18188
         $workflow = Get-ImageWorkflow -Settings $settings -RepoRoot $repoRoot
         $environment = Get-OpenWebUIEnvironment -Settings $settings -OllamaUrl $url -ImageWorkflow $workflow -ImageUrl 'http://127.0.0.1:18190'
@@ -487,14 +489,14 @@ Describe 'Get-OpenWebUIEnvironment' {
         }
     }
 
-    It 'reads no workflow file itself' -Tag 'Windows' {
+    It 'reads no workflow file itself' {
         # A missing file does not matter, since the caller passes the loaded workflow.
         $settings.Images.Workflow = Join-Path $TestDrive 'absent.json'
         $environment = Get-OpenWebUIEnvironment -Settings $settings -OllamaUrl $url -ImageWorkflow @{ Workflow = '{"9": {}}'; Nodes = '[]' }
         $environment['COMFYUI_WORKFLOW'] | Should -BeExactly '{"9": {}}'
     }
 
-    It 'stays far below the Windows limit of 32767 characters per variable, quotes included' -Tag 'Windows' {
+    It 'stays far below the Windows limit of 32767 characters per variable, quotes included' {
         $environment = Get-OpenWebUIEnvironment -Settings $settings -OllamaUrl $url -ImageWorkflow (Get-ImageWorkflow -Settings $settings -RepoRoot $repoRoot)
         $environment['COMFYUI_WORKFLOW'] | Should -BeLike '*"class_type":"PreviewImage"*'
         $environment['COMFYUI_WORKFLOW'].Length | Should -BeLessThan 4096
@@ -651,6 +653,10 @@ Describe 'Get-LocalAIService' {
             'USERNAME', 'USERDOMAIN', 'COMPUTERNAME', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC', 'ProgramFiles',
             'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'OS', 'NUMBER_OF_PROCESSORS',
             'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'PROCESSOR_LEVEL', 'PROCESSOR_REVISION', 'DriverData')
+        # What Linux and Python need, in the launcher's order. $IsLinux does not exist in Windows PowerShell 5.1.
+        $linuxNames = @('PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES', 'LC_NUMERIC', 'LC_TIME',
+            'LC_COLLATE', 'TZ', 'TMPDIR', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR')
+        $systemNames = if ($IsLinux) { $linuxNames } else { $windowsNames }
 
         # Fail when the list $Names names a variable that could hold a secret or a proxy's sign-in, or names one twice in any case.
         function Assert-NoSecretName([string[]]$Names) {
@@ -703,9 +709,10 @@ Describe 'Get-LocalAIService' {
         $service.Pin.Stamped | Should -Be '0.12.3'
     }
 
-    It 'lets Open WebUI inherit only what Windows and Python need and where its embedding model is kept' -Tag 'Windows' {
-        @($service.InheritEnvironment) | Should -Be (@($windowsNames) + @('HF_HOME', 'HF_HUB_CACHE', 'HUGGINGFACE_HUB_CACHE', 'XDG_CACHE_HOME',
-                'SENTENCE_TRANSFORMERS_HOME', 'HF_HUB_OFFLINE'))
+    It 'lets Open WebUI inherit only what the system and Python need and where its embedding model is kept' {
+        # A name the system list already holds is not added twice.
+        $extra = @('HF_HOME', 'HF_HUB_CACHE', 'HUGGINGFACE_HUB_CACHE', 'XDG_CACHE_HOME', 'SENTENCE_TRANSFORMERS_HOME', 'HF_HUB_OFFLINE')
+        @($service.InheritEnvironment) | Should -Be (@($systemNames) + @($extra | Where-Object { $systemNames -notcontains $_ }))
         Assert-NoSecretName $service.InheritEnvironment
     }
 

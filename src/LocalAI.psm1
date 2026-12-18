@@ -3070,10 +3070,11 @@ function Get-BusyProcess {
         [string[]]$Folder = @(),
         [string[]]$File = @()
     )
-    $separator = [string][IO.Path]::DirectorySeparatorChar
+    $onWindows = Test-LocalAIWindows
+    $separator = if ($onWindows) { '\' } else { '/' }
     $below = @(foreach ($item in $Folder) { if ($item) { $item.TrimEnd($separator) + $separator } })
     $programs = @($File | Where-Object { $_ })
-    $comparison = if (Test-LocalAIWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $comparison = if ($onWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     Get-Process -ErrorAction SilentlyContinue | Where-Object {
         $path = [string]$_.Path
         $path -and (@($programs | Where-Object { $path.Equals($_, $comparison) }).Count -gt 0 -or
