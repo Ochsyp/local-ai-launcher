@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+# A stand-in for uv in tests\LocalAI.Linux.Tests.ps1: 'cache dir', 'python dir' and 'tool dir' print a folder,
+# 'tool uninstall <name>' succeeds, and 'tool list' lists no tool. It downloads and installs nothing.
+import os
+import sys
+
+arguments = sys.argv[1:]
+if arguments == ["cache", "dir"]:
+    print("/test-home/.cache/uv")
+elif arguments == ["python", "dir"]:
+    print("/test-home/.local/share/uv/python")
+elif arguments == ["tool", "dir"]:
+    print(os.environ.get("UV_TOOL_DIR") or "/test-home/.local/share/uv/tools")
+elif arguments[:2] == ["tool", "uninstall"]:
+    print("Uninstalled 1 executable: " + arguments[2], file=sys.stderr)
+elif arguments[:2] == ["tool", "list"]:
+    print("No tools installed", file=sys.stderr)
+else:
+    sys.exit(2)

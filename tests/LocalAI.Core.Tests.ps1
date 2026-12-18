@@ -130,9 +130,9 @@ Describe 'The platform layer' {
 
         It 'refuses a verb that does not run on Linux before it touches anything' {
             $root = Join-Path $TestDrive 'refused'
-            $output = Invoke-LocalAI -Verb update -Root $root -LockName "Local\LocalAITest-$([guid]::NewGuid().ToString('N'))" 6>&1
+            $output = Invoke-LocalAI -Verb shortcuts -Root $root -LockName "Local\LocalAITest-$([guid]::NewGuid().ToString('N'))" 6>&1
             $output[-1] | Should -Be 1
-            ($output -join "`n") | Should -BeLike "*'local-ai update' does not run on Linux yet*Nothing was changed*"
+            ($output -join "`n") | Should -BeLike "*'local-ai shortcuts' does not run on Linux yet*Nothing was changed*"
             Test-Path -LiteralPath $root | Should -BeFalse
         }
     }
@@ -162,9 +162,9 @@ Describe 'The platform layer' {
             Invoke-ModuleFunction 'Test-LocalAIFullPath' @{ Path = $Path } | Should -Be $Expected
         }
 
-        It 'runs install, start, stop and status on Linux too, and the other verbs on Windows only for now' {
+        It 'runs every verb but shortcuts on Linux too, and shortcuts on Windows only for now' {
             $verbs = Invoke-ModuleFunction 'Get-LocalAIVerb'
-            @($verbs.Keys | Where-Object { $verbs[$_].Linux } | Sort-Object) | Should -Be @('install', 'start', 'status', 'stop')
+            @($verbs.Keys | Where-Object { $verbs[$_].Linux } | Sort-Object) | Should -Be @('install', 'start', 'status', 'stop', 'uninstall', 'update')
         }
     }
 }

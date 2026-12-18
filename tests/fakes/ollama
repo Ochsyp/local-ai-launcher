@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # A stand-in for the ollama program in tests\LocalAI.Linux.Tests.ps1: 'serve' answers the REST calls the
 # launcher makes on OLLAMA_HOST, and 'show --modelfile <name>' prints FROM lines with the digests in
-# FAKE_OLLAMA_BASE and FAKE_OLLAMA_PROJECTOR. It downloads and runs no model.
+# FAKE_OLLAMA_BASE and FAKE_OLLAMA_PROJECTOR; 'list' lists the alias, and 'rm <name>' succeeds.
+# It downloads and runs no model.
 import json
 import os
 import sys
@@ -53,6 +54,11 @@ def main():
     elif sys.argv[1:3] == ["show", "--modelfile"]:
         for name in ("FAKE_OLLAMA_BASE", "FAKE_OLLAMA_PROJECTOR"):
             print("FROM /test-home/.ollama/models/blobs/sha256-" + os.environ[name])
+    elif sys.argv[1:2] == ["list"]:
+        print("NAME                 ID              SIZE      MODIFIED")
+        print(ALIAS + "    0123456789ab    9.0 GB    now")
+    elif sys.argv[1:2] == ["rm"]:
+        print("deleted '" + sys.argv[2] + "'")
     else:
         sys.exit(1)
 

@@ -5,7 +5,8 @@ This page says:
 - how [the launcher](#the-launcher) updates, how to [roll it back](#rollback), and how `start`
   [checks for a newer release](#the-check-at-start);
 - how [the parts](#the-parts) update, and which [backups](#backups) `update` keeps;
-- what [`uninstall`](#uninstall) removes and keeps.
+- what [`uninstall`](#uninstall) removes and keeps;
+- what differs [on Linux](#on-linux).
 
 ## The launcher
 
@@ -195,3 +196,37 @@ It never deletes:
 - your profile or other system folders;
 - the launcher's own folder, unless it is a release install in
   `%LOCALAPPDATA%\Programs\local-ai-launcher`.
+
+## On Linux
+
+On Linux the launcher runs from a git clone, so `update` leaves its own code alone: update it
+with `git pull`. `update -Rollback` and `-Tools` do not apply there.
+
+**uv and Ollama.** `install` downloads them into `~/.local/share/local-ai/tools` and records the
+version it set up in `install-stamp.json`. `start` runs that version, also after a pull that
+changes the pin. `status` shows the difference, and `update` brings each to its pin:
+
+1. it downloads the pinned version beside the one that runs and checks its SHA-256;
+2. for Ollama, it stops the `ollama serve` the launcher started and starts the new one;
+3. when the new Ollama does not answer, it records the old one again and starts it;
+4. it deletes the old folders only after the check of the stack has passed.
+
+uv and Ollama come first in the plan, so the parts after them use the new ones. An Ollama
+that the launcher did not start, such as a system service, keeps running; the new version
+runs from the next start that needs it. When a pin changes only the SHA-256 of the version
+that runs, the new download would take that version's folder. So `update` changes nothing and
+says to run `local-ai stop`, then `local-ai install`.
+
+**Uninstall.** After the uv tools, the alias and the `ollama serve` the launcher started,
+`uninstall` deletes the uv and Ollama folders that `install` downloaded. It keeps them when an
+earlier step failed, since the next run needs them. A tool folder whose `local-ai-tool.json`
+does not read stays, and `uninstall` names it. Ollama's models in `~/.ollama` and uv's cache
+and Pythons stay, and `uninstall` says where. There are no shortcuts to remove yet.
+
+`uninstall -RemoveData` also deletes `~/.config/local-ai`, which holds `settings.psd1`. It
+deletes no folder that:
+
+- has a symbolic link on its path;
+- is `/`, lies directly in it, or is or holds your home folder;
+- is or holds `~/.local`, `~/.config`, `~/.cache`, `~/.ollama`, an XDG base folder or `/tmp`;
+- is or lies in the launcher's clone.

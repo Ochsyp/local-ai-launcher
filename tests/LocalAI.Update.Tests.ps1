@@ -1736,6 +1736,8 @@ Describe 'Test-LocalAIUpdateSmoke' {
 
 Describe 'Get-LocalAIUpdatePlan' {
     BeforeEach {
+        # These tests hold for Get-LocalAIUpdatePlan's Windows plan; tests/LocalAI.Linux.Tests.ps1 covers Linux.
+        Mock Test-LocalAIWindows -ModuleName LocalAI -MockWith { $true }
         $order = New-Object System.Collections.Generic.List[string]
         $notes = @{}
         # Return a plan part called $Name, noting the call.
@@ -2268,9 +2270,11 @@ Describe 'Update-LocalAI' {
             'blocked' { $world.Plan.Components[1].Problem = 'The tag v0.42.5 has moved.' }
             'busy' { $world.Busy = @([pscustomobject]@{ Id = 7950; Name = 'python'; Path = 'C:\uv\tools\open-webui\Scripts\python.exe' }) }
         }
+        # On Linux the launcher starts 'ollama serve' in place of the app; $IsLinux reads as $false in Windows PowerShell 5.1.
+        $appName = if ($IsLinux) { "'ollama serve'" } else { 'Ollama app' }
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @($Code)
-        $run.Printed | Should -BeLike '*Quitting the Ollama app update started, since Ollama did not run before the update...*'
+        $run.Printed | Should -BeLike "*Quitting the $appName update started, since Ollama did not run before the update...*"
         @($calls | Where-Object { $_ -like 'stop*' })[-1] | Should -Be 'stop KeepOllama=False'
         @($calls)[-1] | Should -Be 'awake False'
     }
@@ -2304,10 +2308,12 @@ Describe 'Update-LocalAI' {
             'declined' { $world.Yes = $false }
             'blocked' { $world.Plan.Components[1].Problem = 'The tag v0.42.5 has moved.' }
         }
+        # On Linux the launcher starts 'ollama serve' in place of the app; $IsLinux reads as $false in Windows PowerShell 5.1.
+        $appName = if ($IsLinux) { "'ollama serve'" } else { 'Ollama app' }
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @($Code)
-        $run.Printed | Should -BeLike '*Quitting the Ollama app update started, since Ollama did not run before the update...*'
-        $run.Warnings | Should -BeExactly $Warning
+        $run.Printed | Should -BeLike "*Quitting the $appName update started, since Ollama did not run before the update...*"
+        $run.Warnings | Should -BeExactly $Warning.Replace('Ollama app', $appName)
         Should -Invoke Stop-LocalAI -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { -not $KeepOllama }
         @($calls)[-1] | Should -Be 'awake False'
     }
@@ -2335,9 +2341,11 @@ Describe 'Update-LocalAI' {
         } catch {
             $failure = $_.Exception.Message
         }
+        # On Linux the launcher starts 'ollama serve' in place of the app; $IsLinux reads as $false in Windows PowerShell 5.1.
+        $appName = if ($IsLinux) { "'ollama serve'" } else { 'Ollama app' }
         $failure | Should -Be 'git is not on PATH'
         Should -Invoke Stop-LocalAI -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { -not $KeepOllama }
-        @($warnings | Where-Object { "$_" -like "*The Ollama app update started could not be quit: state.json is not valid JSON. Run 'local-ai stop'.*" }).Count | Should -Be 1
+        @($warnings | Where-Object { "$_" -like "*The $appName update started could not be quit: state.json is not valid JSON. Run 'local-ai stop'.*" }).Count | Should -Be 1
         @($calls)[-1] | Should -Be 'awake False'
     }
 
@@ -2799,7 +2807,7 @@ Describe 'Uninstall-LocalAI' {
         $env:UV_TOOL_DIR | Should -Not -Be $toolDir
     }
 
-    It 'prints the winget command for Node.js only when a launcher install put it in' {
+    It 'prints the winget command for Node.js only when a launcher install put it in' -Tag 'Windows' {
         Write-TestInstall -Settings $settings -Paths $paths -ToolDir $toolDir -Cloned $false -CreatedVenv $true -NodeByLauncher $true
         $world.Answers.Enqueue($true)
         $run = Invoke-UninstallVerb -Context $context
@@ -3060,7 +3068,10 @@ Describe 'Uninstall-LocalAI' {
             $world.Answers.Enqueue($true)
             $run = Invoke-UninstallVerb -Context $context
             $run.Code | Should -Be @(0)
-            $run.Printed | Should -BeLike '*Last it quits the Ollama app local-ai started (PID 100), unless another program has a model loaded in it or its window is open.*'
+            # On Linux it stops 'ollama serve' before it removes uv and Ollama; $IsLinux reads as $false in Windows PowerShell 5.1.
+            $last = if ($IsLinux) { "Before uv and Ollama go, it stops the 'ollama serve' local-ai started (PID 100), unless another program has a model loaded in it." }
+            else { 'Last it quits the Ollama app local-ai started (PID 100), unless another program has a model loaded in it or its window is open.' }
+            $run.Printed | Should -BeLike "*$last*"
             @($calls | Where-Object { $_ -like 'stop*' -or $_ -like 'ollama*' -or $_ -like 'quit*' }) |
                 Should -Be @('stop KeepOllama=True', 'ollama up', 'ollama list', 'ollama rm local-chat', 'quit 100 http://127.0.0.1:11434 local-chat')
             (Read-LocalAIState -Path $paths.State).Ollama.App | Should -BeNullOrEmpty
@@ -3080,7 +3091,7 @@ Describe 'Uninstall-LocalAI' {
             $run = Invoke-UninstallVerb -Context $context
             $run.Code | Should -Be @(0)
             @($questions) | Should -Be @('Uninstall these now?')
-            $run.Printed | Should -BeLike '*Last it quits the Ollama app local-ai started (PID 100)*'
+            $run.Printed | Should -BeLike $(if ($IsLinux) { "*it stops the 'ollama serve' local-ai started (PID 100)*" } else { '*Last it quits the Ollama app local-ai started (PID 100)*' })
             $calls | Should -Contain 'quit 100 http://127.0.0.1:11434 local-chat'
         }
 

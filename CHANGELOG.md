@@ -9,6 +9,13 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- `update` and `uninstall` on Linux. `update` brings uv and Ollama to their pins, and goes back
+  to the old Ollama when the new one does not answer. `uninstall` removes the uv and Ollama that
+  `install` downloaded.
+- On Linux, `install-stamp.json` records the uv and Ollama that run, so a pull that changes a pin
+  leaves them running until `update`. `status` shows the difference.
+- On Linux, `uninstall -RemoveData` checks each folder with Linux rules before it deletes it, and
+  deletes the settings folder too.
 - On Linux, `install` removes the uv and Ollama versions it downloaded before, once the pinned
   ones are in place. It keeps a folder that a program still runs from.
 - The groundwork for Linux: the module asks one function which platform it runs on. A verb that
@@ -111,6 +118,12 @@ All notable changes to this project are listed here. The format follows
   on that disk.
 - On Linux, a test of `stop` sent SIGTERM and SIGKILL to PID 4242 of the computer the tests ran on.
   The stop tests now mock every signal to a process they did not start.
+- On Linux, a `local-ai-tool.json` that does not read no longer stops `install`. The pinned tool
+  is downloaded again, and an earlier folder stays with a warning.
+- On Linux, `install` finds the current tool folder by its name, also when the tools path has a
+  trailing or doubled slash.
+- On Linux, the long-path form of a path no longer puts `\\?\` in front of it, and `update`
+  reads Open WebUI's packages from `bin/python`.
 
 ### Security
 

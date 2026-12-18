@@ -138,7 +138,7 @@ To change a setting, put it in `%LOCALAPPDATA%\local-ai\settings.psd1`; see
 ## On Linux
 
 On Linux the launcher runs chat: Ollama, `local-chat` and Open WebUI, from a git clone, with
-`install`, `start`, `stop` and `status`. Images, the file tools, `update`, `uninstall` and
+`install`, `start`, `stop`, `status`, `update` and `uninstall`. Images, the file tools and
 `shortcuts` come in later versions; with images or the file tools turned on, `install` and
 `start` leave them out with a warning.
 
@@ -166,6 +166,9 @@ cd local-ai-launcher
 already answers on its port, such as a system service, is used as it is and never stopped.
 Settings go in `~/.config/local-ai/settings.psd1`; the data, logs and state go in
 `~/.local/share/local-ai`. Both follow `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
+
+`update` brings uv and Ollama to their pins too, and `uninstall` removes the ones `install`
+downloaded; see [On Linux](docs/updates.md#on-linux). Update the launcher itself with `git pull`.
 
 ## What can go wrong
 
