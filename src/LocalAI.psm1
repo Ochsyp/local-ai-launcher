@@ -1023,14 +1023,16 @@ function ConvertFrom-LinuxTcpTable {
 
 # Return this Linux computer's TCP sockets in $State, on local port $LocalPort and remote port $RemotePort when given, as Get-NetTCPConnection does:
 # LocalAddress, LocalPort, RemoteAddress, RemotePort, State and OwningProcess, the lowest PID holding the socket, or 0 when no process this user may
-# inspect holds it, as for a server another user runs. Reads /proc only.
+# inspect holds it, as for a server another user runs. -NoOwner skips the scan of every process's open files and leaves OwningProcess $null.
+# Reads /proc only.
 function Get-LinuxTcpConnection {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
         [ValidateSet('Listen', 'Established')][string]$State,
         [ValidateRange(0, 65535)][int]$LocalPort = 0,
-        [ValidateRange(0, 65535)][int]$RemotePort = 0
+        [ValidateRange(0, 65535)][int]$RemotePort = 0,
+        [switch]$NoOwner
     )
     $sockets = @(foreach ($table in '/proc/net/tcp', '/proc/net/tcp6') {
             if (Test-Path -LiteralPath $table -PathType Leaf) { ConvertFrom-LinuxTcpTable -Lines ([IO.File]::ReadAllLines($table)) }
@@ -1039,16 +1041,22 @@ function Get-LinuxTcpConnection {
             (-not $State -or $_.State -eq $State) -and ($LocalPort -eq 0 -or $_.LocalPort -eq $LocalPort) -and ($RemotePort -eq 0 -or $_.RemotePort -eq $RemotePort)
         })
     if ($sockets.Count -eq 0) { return }
-    # Each open socket is a link named socket:[<inode>] in the fd folder of every process holding it; only this user's are readable.
+    # Each open socket is a link named socket:[<inode>] in the fd folder of every process holding it; only this user's are readable, and the
+    # enumeration skips the others without the cost of an exception each.
     $owners = @{}
-    foreach ($socket in $sockets) { $owners["socket:[$($socket.Inode)]"] = 0 }
-    foreach ($folder in [IO.Directory]::GetDirectories('/proc')) {
-        $name = [IO.Path]::GetFileName($folder)
-        if ($name -notmatch '^\d+\z') { continue }
-        try { $links = [IO.Directory]::GetFiles("$folder/fd") } catch { continue }
-        foreach ($link in $links) {
-            try { $target = [IO.FileInfo]::new($link).LinkTarget } catch { continue }
-            if ($target -and $owners.ContainsKey($target) -and ($owners[$target] -eq 0 -or [int]$name -lt $owners[$target])) { $owners[$target] = [int]$name }
+    foreach ($socket in $sockets) { $owners["socket:[$($socket.Inode)]"] = if ($NoOwner) { $null } else { 0 } }
+    if (-not $NoOwner) {
+        $readable = New-Object IO.EnumerationOptions
+        $readable.IgnoreInaccessible = $true
+        $readable.AttributesToSkip = 0
+        foreach ($folder in [IO.Directory]::GetDirectories('/proc')) {
+            $name = [IO.Path]::GetFileName($folder)
+            if ($name -notmatch '^\d+\z') { continue }
+            try { $links = [IO.Directory]::GetFiles("$folder/fd", '*', $readable) } catch { continue }
+            foreach ($link in $links) {
+                try { $target = [IO.FileInfo]::new($link).LinkTarget } catch { continue }
+                if ($target -and $owners.ContainsKey($target) -and ($owners[$target] -eq 0 -or [int]$name -lt $owners[$target])) { $owners[$target] = [int]$name }
+            }
         }
     }
     foreach ($socket in $sockets) {
@@ -1097,14 +1105,15 @@ function Get-TcpListener {
 }
 
 # Return the local addresses listening on TCP $Port, sorted and without repeats, or nothing when
-# no program listens there. Any other Get-NetTCPConnection error is thrown.
+# no program listens there. Any other Get-NetTCPConnection error is thrown. On Linux it does not look for the owner.
 function Get-ListenerAddress {
     [CmdletBinding()]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)][ValidateRange(1, 65535)][int]$Port
     )
-    Get-TcpListener -Port $Port | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique
+    $listeners = if (Test-LocalAIWindows) { Get-TcpListener -Port $Port } else { Get-LinuxTcpConnection -State Listen -LocalPort $Port -NoOwner }
+    $listeners | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique
 }
 
 # Return the process listening on TCP $Port as Id, Name, Path, StartTicks (UTC) and, on Linux, LinuxStart, or $null when

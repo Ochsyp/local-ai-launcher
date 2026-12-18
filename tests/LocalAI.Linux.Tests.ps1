@@ -127,6 +127,12 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
             # A listener record keeps the kernel's start time, as a service record does.
             $owner.LinuxStart | Should -BeExactly (Invoke-ModuleFunction 'Get-LinuxProcessInfo' @{ Id = $PID }).Start
             Invoke-ModuleFunction 'Test-LoopbackListener' @{ Port = $port; Name = 'Test' } 6>$null | Should -BeTrue
+            # Without the owner scan the socket is the same, with no owner named.
+            $bare = @(Invoke-ModuleFunction 'Get-LinuxTcpConnection' @{ State = 'Listen'; LocalPort = $port; NoOwner = $true })
+            $bare.Count | Should -Be 1
+            $bare[0].LocalAddress | Should -BeExactly '127.0.0.1'
+            $bare[0].OwningProcess | Should -BeNullOrEmpty
+            Invoke-ModuleFunction 'Get-ListenerAddress' @{ Port = $port } | Should -BeExactly '127.0.0.1'
         } finally {
             $listener.Stop()
         }
