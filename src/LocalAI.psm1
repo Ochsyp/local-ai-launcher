@@ -1023,14 +1023,16 @@ function ConvertFrom-LinuxTcpTable {
 
 # Return this Linux computer's TCP sockets in $State, on local port $LocalPort and remote port $RemotePort when given, as Get-NetTCPConnection does:
 # LocalAddress, LocalPort, RemoteAddress, RemotePort, State and OwningProcess, the lowest PID holding the socket, or 0 when no process this user may
-# inspect holds it, as for a server another user runs. Reads /proc only.
+# inspect holds it, as for a server another user runs. -NoOwner skips the scan of every process's open files and leaves OwningProcess $null.
+# Reads /proc only.
 function Get-LinuxTcpConnection {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
         [ValidateSet('Listen', 'Established')][string]$State,
         [ValidateRange(0, 65535)][int]$LocalPort = 0,
-        [ValidateRange(0, 65535)][int]$RemotePort = 0
+        [ValidateRange(0, 65535)][int]$RemotePort = 0,
+        [switch]$NoOwner
     )
     $sockets = @(foreach ($table in '/proc/net/tcp', '/proc/net/tcp6') {
             if (Test-Path -LiteralPath $table -PathType Leaf) { ConvertFrom-LinuxTcpTable -Lines ([IO.File]::ReadAllLines($table)) }
@@ -1041,14 +1043,16 @@ function Get-LinuxTcpConnection {
     if ($sockets.Count -eq 0) { return }
     # Each open socket is a link named socket:[<inode>] in the fd folder of every process holding it; only this user's are readable.
     $owners = @{}
-    foreach ($socket in $sockets) { $owners["socket:[$($socket.Inode)]"] = 0 }
-    foreach ($folder in [IO.Directory]::GetDirectories('/proc')) {
-        $name = [IO.Path]::GetFileName($folder)
-        if ($name -notmatch '^\d+\z') { continue }
-        try { $links = [IO.Directory]::GetFiles("$folder/fd") } catch { continue }
-        foreach ($link in $links) {
-            try { $target = [IO.FileInfo]::new($link).LinkTarget } catch { continue }
-            if ($target -and $owners.ContainsKey($target) -and ($owners[$target] -eq 0 -or [int]$name -lt $owners[$target])) { $owners[$target] = [int]$name }
+    foreach ($socket in $sockets) { $owners["socket:[$($socket.Inode)]"] = if ($NoOwner) { $null } else { 0 } }
+    if (-not $NoOwner) {
+        foreach ($folder in [IO.Directory]::GetDirectories('/proc')) {
+            $name = [IO.Path]::GetFileName($folder)
+            if ($name -notmatch '^\d+\z') { continue }
+            try { $links = [IO.Directory]::GetFiles("$folder/fd") } catch { continue }
+            foreach ($link in $links) {
+                try { $target = [IO.FileInfo]::new($link).LinkTarget } catch { continue }
+                if ($target -and $owners.ContainsKey($target) -and ($owners[$target] -eq 0 -or [int]$name -lt $owners[$target])) { $owners[$target] = [int]$name }
+            }
         }
     }
     foreach ($socket in $sockets) {
@@ -1097,13 +1101,19 @@ function Get-TcpListener {
 }
 
 # Return the local addresses listening on TCP $Port, sorted and without repeats, or nothing when
-# no program listens there. Any other Get-NetTCPConnection error is thrown.
+# no program listens there. Any other Get-NetTCPConnection error is thrown. On Linux it does not look for the owner.
 function Get-ListenerAddress {
     [CmdletBinding()]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)][ValidateRange(1, 65535)][int]$Port
     )
+    if (-not (Test-LocalAIWindows)) {
+        Get-LinuxTcpConnection -State Listen -LocalPort $Port -NoOwner | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_.LocalAddress } |
+            Sort-Object -Unique
+        return
+    }
+    # A plain pipeline statement, as in Windows PowerShell 5.1 a captured one lets the miss Get-TcpListener collects reach this function's error variable.
     Get-TcpListener -Port $Port | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique
 }
 
@@ -1945,8 +1955,20 @@ function Get-OllamaModelBlob {
         if ($text -match "model '[^']*' not found") { return }
         throw "'ollama show --modelfile $Name' failed with exit code ${code}: $text"
     }
-    $blobs = @(foreach ($line in $lines) {
-            if ($line -match '^FROM\s+(.+?)\s*\z') {
+    ConvertFrom-OllamaModelfile -Name $Name -Line $lines
+}
+
+# Return Get-OllamaModelBlob's objects for the FROM lines among $Line, the Modelfile of the model $Name. Throws when a FROM names no Ollama blob or
+# there is no FROM line. Pure.
+function ConvertFrom-OllamaModelfile {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Line
+    )
+    $blobs = @(foreach ($entry in $Line) {
+            if ($entry -match '^FROM\s+(.+?)\s*\z') {
                 $from = $Matches[1]
                 if ($from -notmatch '[\\/]sha256-([0-9a-fA-F]{64})\z') {
                     throw "The weights of '$Name' are not an Ollama blob: 'ollama show --modelfile' prints FROM $from."
@@ -1955,6 +1977,27 @@ function Get-OllamaModelBlob {
             }
         })
     if ($blobs.Count -eq 0) { throw "'ollama show --modelfile $Name' printed no FROM line." }
+    foreach ($blob in $blobs) { $blob }
+}
+
+# Return Get-OllamaModelBlob's objects for the model $Name as the Ollama server at $Url reports them in POST /api/show, which needs no ollama
+# program: on Linux a server that local-ai did not install, such as a system service, may already hold the model. Returns nothing when nothing
+# answers within 5 s, the server knows no such model or its Modelfile names no blob. Never throws.
+function Get-OllamaServerModelBlob {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][string]$Name
+    )
+    try {
+        $body = ConvertTo-Json -InputObject @{ model = $Name } -Depth 2 -Compress
+        $show = Invoke-RestMethod -Method Post -Uri "$Url/api/show" -Body $body -ContentType 'application/json' -UseBasicParsing -TimeoutSec 5
+        $blobs = @(ConvertFrom-OllamaModelfile -Name $Name -Line @(([string]$show.modelfile) -split '\r?\n'))
+    } catch {
+        Write-Verbose "Ollama at $Url does not report the blobs of ${Name}: $($_.Exception.Message)"
+        return
+    }
     foreach ($blob in $blobs) { $blob }
 }
 
@@ -2022,9 +2065,11 @@ function Test-FreeSpace {
     $neededGB = ($needed / 1GB).ToString('0.0', $culture)
     $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     if (-not (Test-LocalAIWindows)) {
+        # A symlinked folder, such as ~/.local/share on a data disk, lies on the file system its target is on.
+        $realPath = Resolve-LinuxRealPath -Path $fullPath
         $mounts = @([IO.DriveInfo]::GetDrives() | Where-Object {
                 $mount = $_.RootDirectory.FullName.TrimEnd('/')
-                $fullPath -ceq $mount -or $fullPath.StartsWith("$mount/", [StringComparison]::Ordinal)
+                $realPath -ceq $mount -or $realPath.StartsWith("$mount/", [StringComparison]::Ordinal)
             } | Sort-Object { $_.RootDirectory.FullName.Length } -Descending)
         $free = $null
         if ($mounts.Count -gt 0) { try { $free = [long]$mounts[0].AvailableFreeSpace } catch { $free = $null } }
@@ -2049,6 +2094,48 @@ function Test-FreeSpace {
         throw ("Drive {0}: has {1} GB free, but '{2}' needs {3} GB ({4} GB plus 10 percent headroom). Free up space on {0}:, then try again." -f
             $letter, ($free / 1GB).ToString('0.0', $culture), $fullPath, $neededGB, ($RequiredBytes / 1GB).ToString('0.0', $culture))
     }
+}
+
+# Return the full Linux path $Path with each symlink in the part that exists followed, as realpath does, and the part that does not exist yet
+# appended as it is; a path that does not start with / comes back unchanged. Stops following after 40 links, as Linux does. Reads only.
+function Resolve-LinuxRealPath {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Path
+    )
+    if (-not $Path.StartsWith('/')) { return $Path }
+    $pending = New-Object System.Collections.Generic.List[string]
+    $pending.AddRange([string[]]@($Path.Split('/') | Where-Object { $_ -and $_ -ne '.' }))
+    $resolved = ''
+    $links = 0
+    while ($pending.Count -gt 0) {
+        $part = $pending[0]
+        $pending.RemoveAt(0)
+        if ($part -eq '..') {
+            $resolved = $resolved.Substring(0, [math]::Max(0, $resolved.LastIndexOf('/')))
+            continue
+        }
+        $candidate = "$resolved/$part"
+        $info = New-Object IO.FileInfo -ArgumentList $candidate
+        # A folder this user may not search ends what can be resolved.
+        try { $target = if ($links -lt 40) { $info.LinkTarget } else { $null } } catch { $pending.Insert(0, $part); break }
+        if ($target) {
+            $links++
+            if ($target.StartsWith('/')) { $resolved = '' }
+            $pending.InsertRange(0, [string[]]@($target.Split('/') | Where-Object { $_ -and $_ -ne '.' }))
+            continue
+        }
+        if (-not [IO.Directory]::Exists($candidate) -and -not $info.Exists) {
+            $pending.Insert(0, $part)
+            break
+        }
+        $resolved = $candidate
+    }
+    $rest = @($pending) -join '/'
+    if ($rest) { return "$resolved/$rest" }
+    if ($resolved) { return $resolved }
+    return '/'
 }
 
 # Return $true when $Blobs (from Get-OllamaModelBlob) are the weights and the vision projector that
@@ -2331,6 +2418,46 @@ function Install-LocalAITool {
     return $where
 }
 
+# Linux: delete the folders of other versions of the tool $Name in Paths.Tools that Install-LocalAITool made: <name>-<version> with a
+# local-ai-tool.json naming $Name, or one it left as <name>-<version>.partial. A folder a running program comes from stays, with a note, for the
+# next install. Links in a folder are removed, never followed. Returns nothing; a folder that cannot be deleted warns.
+function Remove-LocalAIOldTool {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the install verb, which offers no -WhatIf.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name
+    )
+    if (-not [IO.Directory]::Exists($Paths.Tools)) { return }
+    $current = (Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name).Folder
+    $label = if ($Name -eq 'Uv') { 'uv' } else { 'Ollama' }
+    $prefix = "$($Name.ToLowerInvariant())-"
+    $folders = @(Get-ChildItem -LiteralPath $Paths.Tools -Directory -Force -ErrorAction Stop | Where-Object {
+            $_.Name.StartsWith($prefix, [StringComparison]::Ordinal) -and $_.FullName -cne $current -and -not $_.LinkTarget
+        })
+    foreach ($folder in $folders) {
+        $marker = Join-Path $folder.FullName 'local-ai-tool.json'
+        $recorded = if ([IO.File]::Exists($marker)) { Read-LocalAIState -Path $marker } else { @{} }
+        if (-not ($folder.Name.EndsWith('.partial', [StringComparison]::Ordinal) -or [string]$recorded.Name -ceq $Name)) { continue }
+        # /proc names a program by its path with links followed.
+        $busy = @(Get-BusyProcess -Folder $folder.FullName, (Resolve-LinuxRealPath -Path $folder.FullName))
+        if ($busy.Count -gt 0) {
+            Write-Host ("Kept $($folder.FullName): $(@($busy | ForEach-Object { "$($_.ProcessName) (PID $($_.Id))" }) -join ', ') runs from it. " +
+                'Run local-ai stop, and the next install removes it.')
+            continue
+        }
+        try {
+            # .NET deletes a link inside the folder, not what it points to.
+            [IO.Directory]::Delete($folder.FullName, $true)
+            Write-Host "Removed $label $(if ($recorded.Version) { "$($recorded.Version) " })from $($folder.FullName)."
+        } catch {
+            Write-Warning "Cannot remove $($folder.FullName): $($_.Exception.GetBaseException().Message)"
+        }
+    }
+}
+
 # Check, unless $Blobs (Get-OllamaModelBlob for Model.Source) already pass Test-ChatModelPin, that Ollama's store (OLLAMA_MODELS from
 # this process, then the User environment, else %USERPROFILE%\.ollama\models, on Linux ~/.ollama/models) has room for the pull of Model.Source: Model.Size less
 # the pinned blobs it already holds, such as the weights of an older alias. Returns nothing; throws or warns as Test-FreeSpace does.
@@ -2390,7 +2517,8 @@ function Install-LocalAI {
         $url = Resolve-OllamaUrl -Setting $settings.Ollama.Url
         Assert-OllamaCliUrl -Url $url
 
-        # An installed Ollama tells whether the model still has to be downloaded. On Linux only the launcher's own counts.
+        # An installed Ollama tells whether the model still has to be downloaded. On Linux the launcher's own program asks; without it, an Ollama
+        # that already answers, such as a system service, is asked over REST.
         $blobs = @()
         $ollamaThere = if ($onWindows) {
             [bool](Get-Command -Name 'ollama' -CommandType Application -ErrorAction SilentlyContinue)
@@ -2402,6 +2530,8 @@ function Install-LocalAI {
             # Saved at once, so stop quits the app this wait started also when a later step throws.
             if ($wait.App) { $null = Save-OllamaRecord -Path $paths.State -Url $url -Alias $settings.Model.Alias -App $wait.App }
             $blobs = @(Get-OllamaModelBlob -Name $settings.Model.Source)
+        } elseif (-not $onWindows) {
+            $blobs = @(Get-OllamaServerModelBlob -Url $url -Name $settings.Model.Source)
         }
         Test-ChatModelSpace -Settings $settings -Blobs $blobs -WarningVariable +warned
 
@@ -2420,7 +2550,10 @@ function Install-LocalAI {
                 $null = Install-WingetPackage -Package $package -LogDir $paths.Logs -WarningVariable +warned
             }
         } else {
-            foreach ($name in 'Ollama', 'Uv') { $null = Install-LocalAITool -Settings $settings -Paths $paths -Name $name }
+            foreach ($name in 'Ollama', 'Uv') {
+                $null = Install-LocalAITool -Settings $settings -Paths $paths -Name $name
+                Remove-LocalAIOldTool -Settings $settings -Paths $paths -Name $name -WarningVariable +warned
+            }
         }
         $wait = Wait-OllamaServer -Url $url -PassThru -How 'install' -Paths $paths -Keep $settings.Logs.Keep
         $version = $wait.Version
@@ -2933,7 +3066,7 @@ function Get-GitHead {
 }
 
 # Return the running processes, as Get-Process lists them, whose program is one of the files $File or lies below one of the folders $Folder,
-# compared without case. Processes whose path this window cannot read are left out. Changes nothing.
+# compared without case on Windows and exactly on Linux. Processes whose path this window cannot read are left out. Changes nothing.
 function Get-BusyProcess {
     [CmdletBinding()]
     [OutputType([System.Diagnostics.Process])]
@@ -2941,13 +3074,15 @@ function Get-BusyProcess {
         [string[]]$Folder = @(),
         [string[]]$File = @()
     )
-    $below = @(foreach ($item in $Folder) { if ($item) { $item.TrimEnd('\') + '\' } })
+    $onWindows = Test-LocalAIWindows
+    $separator = if ($onWindows) { '\' } else { '/' }
+    $below = @(foreach ($item in $Folder) { if ($item) { $item.TrimEnd($separator) + $separator } })
     $programs = @($File | Where-Object { $_ })
-    $ignoreCase = [StringComparison]::OrdinalIgnoreCase
+    $comparison = if ($onWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     Get-Process -ErrorAction SilentlyContinue | Where-Object {
         $path = [string]$_.Path
-        $path -and (@($programs | Where-Object { $path.Equals($_, $ignoreCase) }).Count -gt 0 -or
-            @($below | Where-Object { $path.StartsWith($_, $ignoreCase) }).Count -gt 0)
+        $path -and (@($programs | Where-Object { $path.Equals($_, $comparison) }).Count -gt 0 -or
+            @($below | Where-Object { $path.StartsWith($_, $comparison) }).Count -gt 0)
     }
 }
 
@@ -4493,8 +4628,8 @@ function Get-LocalAIService {
 # Start-LocalAIService on Linux: start $Service.FilePath with its ArgumentList through /bin/sh, which points its input at /dev/null and its output at
 # OutLog and ErrLog, then hands it to setsid. setsid gives it a session and process group of its own, so neither Ctrl+C in this terminal nor
 # closing the terminal reaches it, and stop ends the group it leads with the programs it starts. A process this one starts leads no group, so
-# setsid runs the program in place and it keeps the PID returned. The program gets this process's variables less $Remove, plus $Set, where an
-# empty value removes the variable, as Windows does.
+# setsid runs the program in place and it keeps the PID returned. The program gets this process's variables less $Remove, plus $Set, whose names
+# compare without case and where an empty value removes the variable, as Windows does.
 # Returns Pid, StartTicks (UTC), LinuxStart (Get-LinuxProcessInfo's Start), Path (FilePath), Port, OutLog, ErrLog, Process; throws when setsid is
 # missing or the start fails.
 function Start-LinuxService {
@@ -4519,10 +4654,14 @@ function Start-LinuxService {
     }
     foreach ($name in $Remove) { $null = $startInfo.Environment.Remove($name) }
     foreach ($name in @($Set.Keys)) {
-        # An empty value unsets, as on Windows: Linux would pass the variable set but empty, which a program reading it with a default
-        # (Open WebUI's DATABASE_URL) takes as the value.
+        # As on Windows, a name stands for each spelling of it this process passes on, so database_url replaces or removes DATABASE_URL. The value goes
+        # under $name and under those spellings, so the program finds it whichever it reads. An empty value unsets: Linux would pass the variable set
+        # but empty, which a program reading it with a default (Open WebUI's DATABASE_URL) takes as the value.
         $value = [string]$Set[$name]
-        if ($value) { $startInfo.Environment[[string]$name] = $value } else { $null = $startInfo.Environment.Remove([string]$name) }
+        $spellings = @($startInfo.Environment.Keys | Where-Object { $_ -eq [string]$name })
+        foreach ($spelling in $spellings) { $null = $startInfo.Environment.Remove($spelling) }
+        if (-not $value) { continue }
+        foreach ($spelling in @($spellings) + @([string]$name)) { $startInfo.Environment[$spelling] = $value }
     }
     try {
         $process = [Diagnostics.Process]::Start($startInfo)

@@ -1921,8 +1921,9 @@ Describe 'Get-ListenerAddress and Test-LoopbackListener' {
             Write-Error -ErrorRecord $record -ErrorAction $PesterBoundParameters['ErrorAction']
         }
         $seen = @(Get-ListenerAddress -Port 11434 -ErrorVariable failures 2>&1)
-        $seen.Count | Should -Be 0
-        @($failures).Count | Should -Be 0
+        @($seen | ForEach-Object { "$_" }) | Should -BeNullOrEmpty -Because 'nothing listens, so no address and no error comes out'
+        # Each record by its id and message, so a failure names it.
+        @($failures | ForEach-Object { "$($_.FullyQualifiedErrorId): $_" }) | Should -BeNullOrEmpty -Because 'the miss is collected, not reported'
         # Stop would make Start-Transcript log the caught miss.
         Should -Invoke Get-NetTCPConnection -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters['ErrorAction'] -eq 'SilentlyContinue' }
     }

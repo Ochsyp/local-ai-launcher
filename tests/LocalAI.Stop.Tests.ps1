@@ -39,6 +39,9 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         }
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'taskkill' } -MockWith { $world.Alive = $false; 0 }
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'ollama' } -MockWith { 0 }
+        # On Linux the stop signals the recorded PID; these PIDs are made up, so no signal may reach a real process.
+        Mock Send-LinuxSignal -ModuleName LocalAI -MockWith { $world.Alive = $false }
+        Mock Get-LinuxProcessInfo -ModuleName LocalAI -MockWith { $null }
         Mock Invoke-RestMethod -ModuleName LocalAI -MockWith {
             $models = @()
             if ($world.Loaded) { $models = @([pscustomobject]@{ name = 'local-chat:latest'; model = 'local-chat:latest' }) }
@@ -210,10 +213,11 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
 
     It 'reports failed when the process outlives the wait after taskkill' {
         Mock Invoke-Native -ModuleName LocalAI -ParameterFilter { $FilePath -eq 'taskkill' } -MockWith { 0 }
+        Mock Send-LinuxSignal -ModuleName LocalAI -MockWith { }
         Stop-LocalAIService -Name 'OpenWebUI' -Record $record -TimeoutSeconds 1 6>$null | Should -Be 'failed'
     }
 
-    It 'unloads the chat model from the recorded server over REST and confirms it through /api/ps, leaving Ollama running' -Tag 'Windows' {
+    It 'unloads the chat model from the recorded server over REST and confirms it through /api/ps, leaving Ollama running' {
         $world.Loaded = $true
         $run = Invoke-StopVerb -Context $context
         $run.Code | Should -Be @(0)
@@ -224,11 +228,12 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         Should -Invoke Invoke-RestMethod -ModuleName LocalAI -Times 2 -Exactly -ParameterFilter { $Uri -eq 'http://127.0.0.1:11434/api/ps' }
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $FilePath -eq 'ollama' }
         # state.json records no Ollama app, so local-ai did not start the one that runs.
-        $run.Printed | Should -BeLike ('*Unloaded local-chat.*Ollama keeps running, since state.json records no Ollama app that local-ai started.*' +
+        # Windows names the Ollama app, Linux the server.
+        $run.Printed | Should -BeLike ('*Unloaded local-chat.*Ollama keeps running, since state.json records no Ollama * that local-ai started.*' +
             'Stop finished: stopped OpenWebUI, local-chat; Ollama keeps running.')
     }
 
-    It 'sends no unload request when <Case>' -Tag 'Windows' -ForEach @(
+    It 'sends no unload request when <Case>' -ForEach @(
         @{ Case = 'the model is not loaded'; Answers = $true }
         @{ Case = 'Ollama does not answer'; Answers = $false }
     ) {
@@ -797,6 +802,8 @@ Describe 'Get-OutsideLinkCount' {
 
 Describe 'Get-BusyProcess' {
     BeforeEach {
+        # Windows rules on every system; the last test checks Linux's.
+        Mock Test-LocalAIWindows -ModuleName LocalAI -MockWith { $true }
         Mock Get-Process -ModuleName LocalAI -MockWith {
             [pscustomobject]@{ Id = 10; Path = 'C:\Users\User\.local\bin\MCPO.exe' }
             [pscustomobject]@{ Id = 11; Path = 'C:\Users\User\AppData\Roaming\uv\tools\mcpo\Scripts\python.exe' }
@@ -818,6 +825,17 @@ Describe 'Get-BusyProcess' {
 
     It 'finds nothing for no folder and no file' {
         & $busy @() @() | Should -BeNullOrEmpty
+    }
+
+    It 'compares exactly and below a / on Linux' {
+        Mock Test-LocalAIWindows -ModuleName LocalAI -MockWith { $false }
+        Mock Get-Process -ModuleName LocalAI -MockWith {
+            [pscustomobject]@{ Id = 20; Path = '/test-home/.local/share/local-ai/tools/ollama-0.40.11/bin/ollama' }
+            [pscustomobject]@{ Id = 21; Path = '/test-home/.local/share/local-ai/tools/ollama-0.40.11-old/bin/ollama' }
+        }
+        & $busy @('/test-home/.local/share/local-ai/tools/ollama-0.40.11/') @() | Should -Be @(20)
+        & $busy @('/test-home/.local/share/local-ai/tools/OLLAMA-0.40.11') @() | Should -BeNullOrEmpty
+        & $busy @() @('/test-home/.local/share/local-ai/tools/ollama-0.40.11-old/bin/ollama') | Should -Be @(21)
     }
 }
 

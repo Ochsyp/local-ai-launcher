@@ -16,6 +16,12 @@ param()
 BeforeAll {
     . (Join-Path $PSScriptRoot 'LocalAI.TestSetup.ps1')
 
+    # Remove the symlink $Path itself, never what it leads to, when it is there: Pester's cleanup of TestDrive would follow it.
+    function Invoke-TestLinkRemoval([string]$Path) {
+        $link = New-Object IO.FileInfo -ArgumentList $Path
+        if ($link.LinkTarget) { $link.Delete() }
+    }
+
     # Return a TCP port on 127.0.0.1 that nothing listens on right now.
     function Get-FreeTestPort {
         $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -121,10 +127,27 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
             # A listener record keeps the kernel's start time, as a service record does.
             $owner.LinuxStart | Should -BeExactly (Invoke-ModuleFunction 'Get-LinuxProcessInfo' @{ Id = $PID }).Start
             Invoke-ModuleFunction 'Test-LoopbackListener' @{ Port = $port; Name = 'Test' } 6>$null | Should -BeTrue
+            # Without the owner scan the socket is the same, with no owner named.
+            $bare = @(Invoke-ModuleFunction 'Get-LinuxTcpConnection' @{ State = 'Listen'; LocalPort = $port; NoOwner = $true })
+            $bare.Count | Should -Be 1
+            $bare[0].LocalAddress | Should -BeExactly '127.0.0.1'
+            $bare[0].OwningProcess | Should -BeNullOrEmpty
+            Invoke-ModuleFunction 'Get-ListenerAddress' @{ Port = $port } | Should -BeExactly '127.0.0.1'
         } finally {
             $listener.Stop()
         }
         @(Invoke-ModuleFunction 'Get-TcpListener' @{ Port = $port }).Count | Should -Be 0
+    }
+
+    It 'returns no address when nothing listens, also when the socket reader hands back $null' {
+        # Windows PowerShell 5.1 makes an empty result $null; a $null must not come out as an empty address.
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $port = ([Net.IPEndPoint]$listener.LocalEndpoint).Port
+        $listener.Stop()
+        @(Invoke-ModuleFunction 'Get-ListenerAddress' @{ Port = $port }).Count | Should -Be 0
+        Mock Get-LinuxTcpConnection -ModuleName LocalAI -MockWith { $null }
+        @(Invoke-ModuleFunction 'Get-ListenerAddress' @{ Port = $port }).Count | Should -Be 0
     }
 
     It 'starts a service in a session of its own with its variables, recognises it, sees its clients and stops it' {
@@ -216,6 +239,45 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
         { Invoke-ModuleFunction 'Test-FreeSpace' @{ Path = $path; RequiredBytes = 1KB } } | Should -Not -Throw
     }
 
+    It 'checks the file system a symlinked folder leads to' {
+        # /proc is a file system of its own with no free space, so the check fails there and passes on TestDrive.
+        # Pester's cleanup of TestDrive follows links, so the test removes its link itself.
+        $link = Join-Path $TestDrive 'linked'
+        $null = New-Item -ItemType SymbolicLink -Path $link -Target '/proc'
+        try {
+            $path = "$link/local-ai/tools"
+            { Invoke-ModuleFunction 'Test-FreeSpace' @{ Path = $path; RequiredBytes = 1KB } } |
+                Should -Throw -ExpectedMessage "The file system at /proc has 0.0 GB free, but '$path' needs *"
+        } finally {
+            Invoke-TestLinkRemoval -Path $link
+        }
+    }
+
+    It 'follows each symlink in a path, relative, absolute and chained, and keeps the part that does not exist yet' {
+        $real = Join-Path $TestDrive 'real'
+        $null = New-Item -ItemType Directory -Path (Join-Path $real 'x'), (Join-Path $TestDrive 'a')
+        $links = [ordered]@{
+            (Join-Path $TestDrive 'a/relative') = '../real'
+            (Join-Path $TestDrive 'absolute')   = Join-Path $TestDrive 'a/relative'
+            (Join-Path $TestDrive 'loop1')      = Join-Path $TestDrive 'loop2'
+            (Join-Path $TestDrive 'loop2')      = Join-Path $TestDrive 'loop1'
+        }
+        try {
+            foreach ($link in $links.Keys) { $null = New-Item -ItemType SymbolicLink -Path $link -Target $links[$link] }
+            $drive = Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = "$TestDrive" }
+            Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = "$TestDrive/a/relative/x/new/deeper" } | Should -BeExactly "$drive/real/x/new/deeper"
+            Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = "$TestDrive/absolute/x" } | Should -BeExactly "$drive/real/x"
+            Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = "$TestDrive/a/relative/../a" } | Should -BeExactly "$drive/a"
+            Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = '/' } | Should -BeExactly '/'
+            Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = '/no/such/folder' } | Should -BeExactly '/no/such/folder'
+            Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = '\\server\share' } | Should -BeExactly '\\server\share'
+            # A loop ends after 40 links and keeps the rest unresolved.
+            Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = "$TestDrive/loop1/x" } | Should -BeLike '*/loop?/x'
+        } finally {
+            foreach ($link in $links.Keys) { Invoke-TestLinkRemoval -Path $link }
+        }
+    }
+
     It 'counts loopback names and its own addresses as this computer, and a documentation address as another' {
         foreach ($name in 'localhost', '127.0.0.1', '::1', '[::1]') { Invoke-ModuleFunction 'Test-LocalHostName' @{ HostName = $name } | Should -BeTrue }
         Invoke-ModuleFunction 'Test-LocalHostName' @{ HostName = '192.0.2.1' } | Should -BeFalse
@@ -273,6 +335,54 @@ Describe "A service's environment on every system" {
         }
         @(Get-Content -LiteralPath $service.OutLog) | Should -Be @("'absent'", 'set')
     }
+
+    It 'takes a name in the table in any case for the variable this process has, as Windows does' {
+        # Linux tells DATABASE_URL from database_url; the launcher's tables do not. The child lists every spelling it got.
+        $python = (Get-Command -Name $(if ($IsLinux) { 'python3' } else { 'python' }) -CommandType Application)[0].Source
+        $folder = Join-Path $TestDrive 'case'
+        $names = @('LOCAL_AI_CASE_UNSET', 'LOCAL_AI_CASE_SET')
+        $saved = @{}
+        foreach ($name in $names) {
+            $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            [Environment]::SetEnvironmentVariable($name, 'from this process', 'Process')
+        }
+        try {
+            $list = "import os; print(sorted(set(k.upper() + '=' + v for k, v in os.environ.items() if k.upper().startswith('LOCAL_AI_CASE_'))))"
+            $service = @{
+                Name = 'Probe'; FilePath = $python; Port = 0; WorkingDirectory = Join-Path $folder 'work'
+                ArgumentList = @('-c', $list)
+                Environment = @{ local_ai_case_unset = ''; local_ai_case_set = 'from the table' }
+                OutLog = Join-Path $folder 'out.log'; ErrLog = Join-Path $folder 'err.log'
+            }
+            $started = Invoke-ModuleFunction 'Start-LocalAIService' @{ Service = $service }
+            $started.Process.WaitForExit(20000) | Should -BeTrue
+        } finally {
+            foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+        }
+        # Every spelling has the table's value, and none of the unset one is left; the next test names the spellings.
+        Get-Content -LiteralPath $service.OutLog | Should -Be "['LOCAL_AI_CASE_SET=from the table']"
+    }
+
+    It 'gives the variable under the spelling the table names when this process has another' -Tag 'Linux' {
+        # The program reads the launcher's spelling; the inherited one gets the same value, as on Windows they are one variable.
+        $python = (Get-Command -Name 'python3' -CommandType Application)[0].Source
+        $folder = Join-Path $TestDrive 'spelling'
+        $saved = [Environment]::GetEnvironmentVariable('local_ai_spelling', 'Process')
+        [Environment]::SetEnvironmentVariable('local_ai_spelling', 'from this process', 'Process')
+        try {
+            $service = @{
+                Name = 'Probe'; FilePath = $python; Port = 0; WorkingDirectory = Join-Path $folder 'work'
+                ArgumentList = @('-c', "import os; print(sorted(k + '=' + v for k, v in os.environ.items() if k.upper() == 'LOCAL_AI_SPELLING'))")
+                Environment = @{ LOCAL_AI_SPELLING = 'from the table' }
+                OutLog = Join-Path $folder 'out.log'; ErrLog = Join-Path $folder 'err.log'
+            }
+            $started = Invoke-ModuleFunction 'Start-LocalAIService' @{ Service = $service }
+            $started.Process.WaitForExit(20000) | Should -BeTrue
+        } finally {
+            [Environment]::SetEnvironmentVariable('local_ai_spelling', $saved, 'Process')
+        }
+        Get-Content -LiteralPath $service.OutLog | Should -Be "['LOCAL_AI_SPELLING=from the table', 'local_ai_spelling=from the table']"
+    }
 }
 
 Describe 'Invoke-Native with a single argument' {
@@ -315,6 +425,57 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
         $output = Invoke-ModuleFunction 'Install-LocalAITool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>&1
         ($output -join "`n") | Should -BeLike '*Ollama 0.40.23 is installed in*'
         Should -Invoke Invoke-WebRequest -ModuleName LocalAI -Times 1 -Exactly
+    }
+
+    It 'removes the earlier versions it installed, but no folder of its own name it did not make, nothing a link leads to, and no folder in use' {
+        $old = Join-Path $paths.Tools 'ollama-0.40.11'
+        $busy = Join-Path $paths.Tools 'ollama-0.40.12'
+        $outside = Join-Path $TestDrive 'outside'
+        foreach ($folder in "$old/lib", "$busy/bin", (Join-Path $paths.Tools 'ollama-0.40.22.partial'), (Join-Path $paths.Tools 'ollama-mine'), (Join-Path $paths.Tools 'uv-0.13.1'), $outside) {
+            $null = New-Item -ItemType Directory -Force -Path $folder
+        }
+        foreach ($folder in $old, $busy) { Write-LocalAIState -Path (Join-Path $folder 'local-ai-tool.json') -State @{ Name = 'Ollama'; Version = (Split-Path -Leaf $folder).Substring(7) } }
+        Write-LocalAIState -Path (Join-Path $paths.Tools 'uv-0.13.1/local-ai-tool.json') -State @{ Name = 'Uv'; Version = '0.13.1' }
+        [IO.File]::WriteAllText((Join-Path $outside 'keep.txt'), 'not the launcher''s')
+        $null = New-Item -ItemType SymbolicLink -Path "$old/lib/outside" -Target $outside
+        # A program that runs from a folder keeps it.
+        $program = Join-Path $busy 'bin/sleep'
+        Copy-Item -LiteralPath (Get-Command -Name 'sleep' -CommandType Application)[0].Source -Destination $program
+        $running = [Diagnostics.Process]::Start($program, '60')
+        try {
+            $null = Invoke-ModuleFunction 'Install-LocalAITool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>$null
+            $output = Invoke-ModuleFunction 'Remove-LocalAIOldTool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>&1
+        } finally {
+            $running.Kill()
+            $null = $running.WaitForExit(5000)
+        }
+        @(Get-ChildItem -LiteralPath $paths.Tools -Force | ForEach-Object { $_.Name } | Sort-Object) |
+            Should -Be @('ollama-0.40.12', 'ollama-0.40.23', 'ollama-mine', 'uv-0.13.1')
+        Get-Content -LiteralPath (Join-Path $outside 'keep.txt') | Should -Be 'not the launcher''s'
+        ($output -join "`n") | Should -BeLike "*Removed Ollama 0.40.11 from $old.*"
+        ($output -join "`n") | Should -BeLike "*Kept $($busy): sleep (PID $($running.Id)) runs from it. Run local-ai stop, and the next install removes it.*"
+    }
+
+    It 'keeps a folder in use when the tools folder is reached through a symlink' {
+        # /proc names the program by its real path, which the folder as the launcher spells it does not start with.
+        $real = Join-Path $TestDrive 'real-tools'
+        $busy = Join-Path $real 'ollama-0.40.12'
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $busy 'bin')
+        Write-LocalAIState -Path (Join-Path $busy 'local-ai-tool.json') -State @{ Name = 'Ollama'; Version = '0.40.12' }
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $paths.Tools)
+        $null = New-Item -ItemType SymbolicLink -Path $paths.Tools -Target $real
+        $program = Join-Path $busy 'bin/sleep'
+        Copy-Item -LiteralPath (Get-Command -Name 'sleep' -CommandType Application)[0].Source -Destination $program
+        $running = [Diagnostics.Process]::Start($program, '60')
+        try {
+            $output = Invoke-ModuleFunction 'Remove-LocalAIOldTool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>&1
+        } finally {
+            $running.Kill()
+            $null = $running.WaitForExit(5000)
+            Invoke-TestLinkRemoval -Path $paths.Tools
+        }
+        Test-Path -LiteralPath $program -PathType Leaf | Should -BeTrue
+        ($output -join "`n") | Should -BeLike "*Kept *ollama-0.40.12: sleep (PID $($running.Id)) runs from it.*"
     }
 
     It 'deletes a download whose SHA-256 differs from the pin, and leaves no tool folder' {
@@ -492,5 +653,20 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
         Should -Invoke Install-WingetPackage -ModuleName LocalAI -Times 0 -Exactly
         $output = Invoke-LocalAI -Verb stop -Root $root -LockName $lockName 6>&1
         $output[-1] | Should -Be 0
+    }
+
+    It 'asks an Ollama it did not install for the model before it checks the space for the pull' {
+        # A system service may already serve the model; without the launcher's own ollama program, install asks the server.
+        $held = @([pscustomobject]@{ Digest = 'weights'; Path = '/srv/ollama/blobs/sha256-weights' })
+        Mock Get-OllamaServerModelBlob -ModuleName LocalAI -MockWith { $held }
+        Mock Get-OllamaModelBlob -ModuleName LocalAI -MockWith { throw 'the ollama program is not installed yet' }
+        Mock Test-ChatModelSpace -ModuleName LocalAI -MockWith { throw 'checked' }
+        Remove-Item -LiteralPath $ollama
+        $output = Invoke-LocalAI -Verb install -Root $root -LockName $lockName 6>&1 2>&1
+        $output[-1] | Should -Be 1
+        Should -Invoke Get-OllamaServerModelBlob -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter {
+            $Url -eq "http://127.0.0.1:$ollamaPort" -and $Name -eq 'hf.co/HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive:Q6_K'
+        }
+        Should -Invoke Test-ChatModelSpace -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { @($Blobs).Count -eq 1 -and $Blobs[0].Digest -eq 'weights' }
     }
 }
