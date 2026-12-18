@@ -1107,7 +1107,7 @@ function Get-ListenerAddress {
     Get-TcpListener -Port $Port | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique
 }
 
-# Return the process listening on TCP $Port as Id, Name, Path and StartTicks (UTC), or $null when
+# Return the process listening on TCP $Port as Id, Name, Path, StartTicks (UTC) and, on Linux, LinuxStart, or $null when
 # nothing listens there; with several owners the lowest PID wins. Name, Path and StartTicks are
 # $null for a process that has exited or cannot be read.
 function Get-PortOwner {
@@ -1125,7 +1125,28 @@ function Get-PortOwner {
         $owner.Path = [string]$process.Path
         try { $owner.StartTicks = $process.StartTime.ToUniversalTime().Ticks } catch { $owner.StartTicks = $null }
     }
+    if (-not (Test-LocalAIWindows)) {
+        # A listener record keeps the kernel's start time too, which a change of the wall clock does not move.
+        $info = if ($owner.Id -gt 0) { Get-LinuxProcessInfo -Id $owner.Id } else { $null }
+        $owner | Add-Member -NotePropertyName LinuxStart -NotePropertyValue $(if ($info) { $info.Start } else { $null })
+    }
     return $owner
+}
+
+# Return how a message names $Owner, a Get-PortOwner result: 'name (PID id, path)', without the path when it is unknown; 'a program (PID id)'
+# when its name cannot be read; "another user's program" for PID 0, which on Linux stands for a process this user may not inspect. Pure.
+function Format-PortOwner {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]$Owner
+    )
+    if ($Owner.Name) {
+        $where = if ($Owner.Path) { ", $($Owner.Path)" } else { '' }
+        return "$($Owner.Name) (PID $($Owner.Id)$where)"
+    }
+    if ([int]$Owner.Id -eq 0) { return "another user's program" }
+    return "a program (PID $($Owner.Id))"
 }
 
 # Return each process that holds an open TCP connection to port $Port on a loopback address, once, as Id and Name ($null when its name cannot be
@@ -1720,9 +1741,9 @@ function Wait-OllamaServer {
                     throw "Ollama does not answer at $Url ($reason), and the ollama program is not on PATH. Install Ollama, then try again."
                 }
                 if (-not $onWindows) {
-                    # The server listens on 127.0.0.1 only, so it could never answer at another address of this computer.
+                    # The server listens on a loopback address only, so it could never answer at another address of this computer.
                     if (-not (Test-LoopbackHostName -HostName $uri.Host)) {
-                        throw ("Ollama does not answer at $Url ($reason). local-ai starts Ollama on 127.0.0.1 only, so it does not start it for " +
+                        throw ("Ollama does not answer at $Url ($reason). local-ai starts Ollama on a loopback address only, so it does not start it for " +
                             "$($uri.Host); point Ollama.Url or OLLAMA_HOST at http://127.0.0.1:$($uri.Port), or start Ollama there yourself.")
                     }
                     if (-not $Paths) { throw 'Wait-OllamaServer needs -Paths on Linux, for the logs of ollama serve.' }
@@ -1845,7 +1866,7 @@ function Test-LoopbackHostName {
 }
 
 # Linux: start 'ollama serve', the ollama program on PATH, for the server at the loopback $Url with Start-LocalAIService: OLLAMA_HOST names $Url's port
-# on 127.0.0.1 whatever this terminal sets, and its output goes to ollama.log and ollama.err.log in $Paths.Logs, rotated keeping $Keep. Returns
+# on $Url's loopback address (127.0.0.1 for localhost) whatever this terminal sets, and its output goes to ollama.log and ollama.err.log in $Paths.Logs, rotated keeping $Keep. Returns
 # @{ Record; Process; ErrLog }: Record, for state.json's Ollama.App, holds Pid, StartTicks, LinuxStart, Path, Port, StartedTicks and How. Throws when
 # it cannot start.
 function Start-OllamaServe {
@@ -1859,7 +1880,13 @@ function Start-OllamaServe {
         [ValidateSet('start', 'install', 'update', 'uninstall')][string]$How = 'start',
         [ValidateRange(1, 20)][int]$Keep = 5
     )
-    $port = ([uri]$Url).Port
+    $uri = [uri]$Url
+    $port = $uri.Port
+    # A loopback address such as ::1 is bound as it is, so the server answers where $Url points; localhost binds 127.0.0.1.
+    $ip = $null
+    $bind = if ([Net.IPAddress]::TryParse($uri.Host.Trim('[', ']'), [ref]$ip) -and [Net.IPAddress]::IsLoopback($ip)) {
+        if ($ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6) { "[$ip]" } else { [string]$ip }
+    } else { '127.0.0.1' }
     $program = @(Get-Command -Name 'ollama' -CommandType Application -ErrorAction SilentlyContinue)
     if ($program.Count -eq 0) { throw "The ollama program is not on PATH. Run 'local-ai install'." }
     $service = @{
@@ -1868,7 +1895,7 @@ function Start-OllamaServe {
         ArgumentList     = @('serve')
         # Empty and the launcher's own; Ollama keeps its models in ~/.ollama unless OLLAMA_MODELS says otherwise.
         WorkingDirectory = Join-Path $Paths.Root 'ollama'
-        Environment      = @{ OLLAMA_HOST = "127.0.0.1:$port" }
+        Environment      = @{ OLLAMA_HOST = "${bind}:$port" }
         OutLog           = Join-Path $Paths.Logs 'ollama.log'
         ErrLog           = Join-Path $Paths.Logs 'ollama.err.log'
         Port             = $port
@@ -4497,9 +4524,15 @@ function Start-LinuxService {
         throw "Cannot start $($Service.Name) ('$($Service.FilePath)'): $($_.Exception.GetBaseException().Message)"
     }
     $info = Get-LinuxProcessInfo -Id $process.Id
+    try {
+        $ticks = $process.StartTime.ToUniversalTime().Ticks
+    } catch {
+        # The process has ended and been collected already, so there is nothing to record.
+        throw "Cannot start $($Service.Name) ('$($Service.FilePath)'): it ended as soon as it started; $($Service.ErrLog) holds what it said."
+    }
     return @{
         Pid        = $process.Id
-        StartTicks = $process.StartTime.ToUniversalTime().Ticks
+        StartTicks = $ticks
         LinuxStart = if ($info) { $info.Start } else { $null }
         Path       = [string]$Service.FilePath
         Port       = $Service.Port
@@ -4622,7 +4655,7 @@ function Wait-LocalAIService {
                 $listener = $owner
             } elseif ($owner) {
                 $reason = 'another program answered'
-                $foreign = " Port $($Service.Port) is held by $($owner.Name) (PID $($owner.Id), $($owner.Path)), which this start did not launch."
+                $foreign = " Port $($Service.Port) is held by $(Format-PortOwner -Owner $owner), which this start did not launch."
             }
         }
         if ($Process.HasExited) {
@@ -4662,15 +4695,20 @@ function Stop-LocalAIService {
     $found = Get-LiveRecord -Record $Record
     $live = @($found.Match)
     if ($live.Count -eq 0 -and $found.Unreadable.Count -gt 0) {
-        Write-Host ("$Name (PID $($found.Unreadable[0].Pid)) still runs, but this window may not inspect it, as when it was " +
-            "started from an elevated window, so nothing was stopped. Run 'local-ai stop' from an elevated window.") -ForegroundColor Red
+        if (Test-LocalAIWindows) {
+            Write-Host ("$Name (PID $($found.Unreadable[0].Pid)) still runs, but this window may not inspect it, as when it was " +
+                "started from an elevated window, so nothing was stopped. Run 'local-ai stop' from an elevated window.") -ForegroundColor Red
+        } else {
+            Write-Host ("$Name (PID $($found.Unreadable[0].Pid)) still runs, but /proc does not show which program it is, as for another user's " +
+                "process, so nothing was stopped. Run 'local-ai stop' as the user who started it.") -ForegroundColor Red
+        }
         return 'failed'
     }
     if ($live.Count -eq 0) {
         $now = ''
         if ($port -gt 0) {
             $owner = Get-PortOwner -Port $port
-            $now = if ($owner) { " Port $port is now held by $($owner.Name) (PID $($owner.Id), $($owner.Path))." } else { " Port $port is free." }
+            $now = if ($owner) { " Port $port is now held by $(Format-PortOwner -Owner $owner)." } else { " Port $port is free." }
         }
         Write-Host "$Name (PID $($Record.Pid)) is no longer running, or its PID belongs to another program now, so nothing was stopped.$now"
         return 'stale'
@@ -4707,7 +4745,7 @@ function Stop-LocalAIService {
         # The service is gone and another program took its port. One that started earlier, or whose start time cannot be read, may be a
         # surviving part of the tree, so it is waited for.
         if (-not $running -and $owner.StartTicks -and [long]$owner.StartTicks -gt $killedTicks) {
-            $taken = " Port $port is now held by another program, $($owner.Name) (PID $($owner.Id), $($owner.Path))."
+            $taken = " Port $port is now held by another program, $(Format-PortOwner -Owner $owner)."
             break
         }
         if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
@@ -4818,7 +4856,7 @@ function Use-LocalAIService {
     if ($owner) {
         if (@($ours | Where-Object { [int]$_.Pid -eq $owner.Id }).Count -eq 0) {
             $hint = if ($ours.Count -gt 0) { " If it is the $display an earlier start left running, run 'local-ai stop' first." } else { '' }
-            throw ("Port $port, which $display needs, is held by $($owner.Name) (PID $($owner.Id), $($owner.Path)), not by a process " +
+            throw ("Port $port, which $display needs, is held by $(Format-PortOwner -Owner $owner), not by a process " +
                 "this launcher started. Close that program or set Ports.$name in settings.psd1.$hint")
         }
         try {
@@ -4873,6 +4911,7 @@ function Complete-LocalAIService {
     $record = $State.Services[$Service.Name]
     if ($record -is [hashtable] -and $listener.Id -ne $record.Pid) {
         $record['Listener'] = @{ Pid = $listener.Id; StartTicks = $listener.StartTicks; Path = $listener.Path }
+        if ($listener.PSObject.Properties['LinuxStart'] -and $listener.LinuxStart) { $record.Listener['LinuxStart'] = $listener.LinuxStart }
         Write-LocalAIState -Path $StatePath -State $State
     }
     Write-Host "$display $($ready.Version) is up at $($Service.Url)."

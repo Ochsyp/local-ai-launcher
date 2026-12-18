@@ -178,7 +178,10 @@ Describe 'Stop-LocalAI and Stop-LocalAIService' {
         Mock Get-RecordedProcessState -ModuleName LocalAI -MockWith { 'unreadable' }
         $run = Invoke-StopVerb -Context $context
         $run.Code | Should -Be @(1)
-        $run.Printed | Should -BeLike "*OpenWebUI (PID 4242) still runs, but this window may not inspect it*Run 'local-ai stop' from an elevated window*"
+        # Linux says it in its own terms; $IsLinux does not exist in Windows PowerShell 5.1.
+        $expected = if ($IsLinux) { "*OpenWebUI (PID 4242) still runs, but /proc does not show which program it is*as the user who started it.*" } else {
+            "*OpenWebUI (PID 4242) still runs, but this window may not inspect it*Run 'local-ai stop' from an elevated window*" }
+        $run.Printed | Should -BeLike $expected
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $FilePath -eq 'taskkill' }
         (Read-LocalAIState -Path $paths.State).Services.OpenWebUI.Pid | Should -Be 4242
     }

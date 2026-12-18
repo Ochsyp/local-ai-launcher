@@ -33,6 +33,25 @@ BeforeAll {
         }
     }
 
+    # End every process, other than this one, that runs in a folder below $Under or names a path below it in its command line, as a
+    # stand-in a test started does, and return each one's PID and command line. A test that leaves one running fails on what this returns.
+    function Invoke-TestProcessSweep([string]$Under) {
+        $prefix = $Under.TrimEnd('/') + '/'
+        foreach ($folder in [IO.Directory]::GetDirectories('/proc')) {
+            $name = [IO.Path]::GetFileName($folder)
+            if ($name -notmatch '^\d+\z' -or [int]$name -eq $PID) { continue }
+            $cwd = $null
+            try { $cwd = [IO.FileInfo]::new("$folder/cwd").LinkTarget } catch { $cwd = $null }
+            $arguments = @()
+            try { $arguments = @([IO.File]::ReadAllText("$folder/cmdline").Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)) } catch { continue }
+            $inside = ($cwd -and ("$cwd/".StartsWith($prefix, [StringComparison]::Ordinal))) -or
+                @($arguments | Where-Object { $_.StartsWith($prefix, [StringComparison]::Ordinal) }).Count -gt 0
+            if (-not $inside) { continue }
+            try { [Diagnostics.Process]::GetProcessById([int]$name).Kill($true) } catch { $null = $_ }
+            "PID $name`: $($arguments -join ' ')"
+        }
+    }
+
     # Wait up to 10 s for $Port on 127.0.0.1 to take connections; throws when it does not.
     function Wait-TestPort([int]$Port) {
         $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -83,6 +102,11 @@ Describe 'The /proc/net/tcp readers' {
 }
 
 Describe 'Linux processes, sockets and services' -Tag 'Linux' {
+    AfterAll {
+        # Every service these tests start runs below TestDrive:, and each test stops its own.
+        @(Invoke-TestProcessSweep -Under $TestDrive) | Should -BeNullOrEmpty -Because 'no test may leave a process running'
+    }
+
     It 'finds the socket this process listens on, with this process as its owner' {
         $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
         $listener.Start()
@@ -92,7 +116,10 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
             $found.Count | Should -Be 1
             $found[0].LocalAddress | Should -BeExactly '127.0.0.1'
             $found[0].OwningProcess | Should -Be $PID
-            (Invoke-ModuleFunction 'Get-PortOwner' @{ Port = $port }).Id | Should -Be $PID
+            $owner = Invoke-ModuleFunction 'Get-PortOwner' @{ Port = $port }
+            $owner.Id | Should -Be $PID
+            # A listener record keeps the kernel's start time, as a service record does.
+            $owner.LinuxStart | Should -BeExactly (Invoke-ModuleFunction 'Get-LinuxProcessInfo' @{ Id = $PID }).Start
             Invoke-ModuleFunction 'Test-LoopbackListener' @{ Port = $port; Name = 'Test' } 6>$null | Should -BeTrue
         } finally {
             $listener.Stop()
@@ -165,6 +192,13 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
         foreach ($id in $members) { Test-Path -LiteralPath "/proc/$id" | Should -BeFalse }
     }
 
+    It 'says in Linux terms that it cannot inspect a recorded process' {
+        Mock Get-LiveRecord -ModuleName LocalAI -MockWith { @{ Match = @(); Unreadable = @(@{ Pid = 42 }) } }
+        $output = Invoke-ModuleFunction 'Stop-LocalAIService' @{ Name = 'Probe'; Record = @{ Pid = 42; StartTicks = 1; Path = '/test-home/bin/probe'; Port = 0 } } 6>&1
+        $output[-1] | Should -Be 'failed'
+        ($output -join "`n") | Should -BeLike "*Probe (PID 42) still runs, but /proc does not show which program it is*as the user who started it.*"
+    }
+
     It 'tells a child of a process from a process that started on its own' {
         $record = Invoke-ModuleFunction 'Start-LocalAIService' @{ Service = (Get-PythonServiceTable -Name 'Child' -Arguments @('-c', 'import time; time.sleep(300)')) }
         try {
@@ -191,6 +225,30 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
         $lines = New-Object System.Collections.Generic.List[string]
         $null = Invoke-ModuleFunction 'Invoke-Native' @{ FilePath = 'python3'; ArgumentList = @('-c', 'import sys; print(sys.argv[1:])', 'a "b" c', ''); Capture = $lines }
         $lines[0] | Should -BeExactly "['a `"b`" c', '']"
+    }
+}
+
+Describe 'The texts and addresses that Linux adds' {
+    It 'names a port holder as <Expected>' -ForEach @(
+        @{ Owner = [pscustomobject]@{ Id = 42; Name = 'python3'; Path = '/usr/bin/python3' }; Expected = 'python3 (PID 42, /usr/bin/python3)' }
+        @{ Owner = [pscustomobject]@{ Id = 42; Name = 'python3'; Path = $null }; Expected = 'python3 (PID 42)' }
+        @{ Owner = [pscustomobject]@{ Id = 42; Name = $null; Path = $null }; Expected = 'a program (PID 42)' }
+        @{ Owner = [pscustomobject]@{ Id = 0; Name = $null; Path = $null }; Expected = "another user's program" }
+    ) {
+        Invoke-ModuleFunction 'Format-PortOwner' @{ Owner = $Owner } | Should -BeExactly $Expected
+    }
+
+    It 'binds ollama serve to the loopback address of <Url>' -ForEach @(
+        @{ Url = 'http://127.0.0.1:11434'; Bind = '127.0.0.1:11434' }
+        @{ Url = 'http://localhost:11500'; Bind = '127.0.0.1:11500' }
+        @{ Url = 'http://[::1]:11434'; Bind = '[::1]:11434' }
+        @{ Url = 'http://127.0.0.2:11434'; Bind = '127.0.0.2:11434' }
+    ) {
+        Mock Get-Command -ModuleName LocalAI -ParameterFilter { $Name -eq 'ollama' } -MockWith { [pscustomobject]@{ Source = '/test-home/bin/ollama' } }
+        Mock Start-LocalAIService -ModuleName LocalAI -MockWith { @{ Pid = 7; StartTicks = 1; Path = $Service.FilePath; Process = $null; Service = $Service } }
+        $paths = Get-LocalAIPaths -Root (Join-Path $TestDrive 'bind')
+        $null = Invoke-ModuleFunction 'Start-OllamaServe' @{ Url = $Url; Paths = $paths }
+        Should -Invoke Start-LocalAIService -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Service.Environment.OLLAMA_HOST -eq $Bind }
     }
 }
 
@@ -339,6 +397,12 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
         $state = Read-LocalAIState -Path $paths.State
         $records = @(@($state.Services.Values) + @($state.Ollama.App) | Where-Object { $_ -is [hashtable] })
         foreach ($record in $records) { $null = Invoke-ModuleFunction 'Stop-LocalAIService' @{ Name = 'Left'; Record = $record; TimeoutSeconds = 2 } 6>$null }
+        # A process that state.json does not record, which stop would leave running, fails the test.
+        @(Invoke-TestProcessSweep -Under $root) | Should -BeNullOrEmpty -Because 'stop must end every process the verbs started'
+    }
+
+    AfterAll {
+        @(Invoke-TestProcessSweep -Under $TestDrive) | Should -BeNullOrEmpty -Because 'no test may leave a process running'
     }
 
     It 'starts ollama serve and Open WebUI, reports them, and stops both' {

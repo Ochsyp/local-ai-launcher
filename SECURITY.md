@@ -19,6 +19,8 @@ Never paste tokens, keys or logs that contain them into issues, pull requests, r
   which would open ComfyUI beyond this PC.
 - Ollama is the exception; [What it runs](docs/services.md#what-it-runs) says how it is checked
   and what to do when it listens beyond loopback.
+- On Linux, `start` runs `ollama serve` on the loopback address of `Ollama.Url` only. `install`
+  unpacks uv and Ollama only when the SHA-256 pinned in `config/defaults.psd1` matches.
 - Any program on this PC can reach these ports. Ollama and ComfyUI have no sign-in, so never
   expose the ports beyond the machine. The image gate refuses requests from web pages; see
   [The image gate](docs/services.md#the-image-gate).
@@ -30,8 +32,7 @@ Never paste tokens, keys or logs that contain them into issues, pull requests, r
 - `ENV` is `prod`, so Open WebUI does not serve `/docs` and `/openapi.json` at all.
 - `CONTENT_SECURITY_POLICY` lets the page, and the HTML artifacts it renders from answers, load
   nothing from other hosts: `default-src`, `connect-src` and `form-action` are `'self'`, and
-  `object-src` is `'none'`. Scripts keep `'unsafe-inline'` and `'unsafe-eval'`, which the UI
-  needs.
+  `object-src` is `'none'`. Scripts keep `'unsafe-inline'` and `'unsafe-eval'`, which the UI needs.
 - `DEFAULT_INTERFACE_SETTINGS` is `{"detectArtifacts":false,"iframeSandboxAllowScripts":false}`.
   So HTML in an answer opens as an artifact only on request and runs no scripts. Each account can
   change this under *Settings > Interface*.
@@ -102,9 +103,8 @@ before they install a release. That trust rests on these points:
   controls it controls the code the launcher runs.
 - A `Launcher.Repo` that names another repository trusts whoever publishes its releases in the
   same way, and `status` points it out. So treat `settings.psd1` like the launcher's code.
-- An installed version never changes; `status` checks its files against its manifest.
-  `local-ai.cmd` runs it with the execution policy `RemoteSigned`, after the check unblocked its
-  files.
+- An installed version never changes; `status` checks its files against its manifest. `local-ai.cmd`
+  runs it with the execution policy `RemoteSigned`, after the check unblocked its files.
 - `install.ps1` checks a release with a copy of those functions. Its one-liner runs it unchecked:
   [The one-line install](docs/install.md#the-one-line-install) says what that trusts, and how to check first.
 
