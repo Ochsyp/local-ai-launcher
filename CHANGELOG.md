@@ -31,7 +31,7 @@ All notable changes to this project are listed here. The format follows
 ### Changed
 
 - On Linux, a port check that needs only the listening addresses no longer looks for the owner in
-  every process's open files, and the owner search skips other users' processes at less cost.
+  every process's open files.
 - Repository standard 2.2.1: the copies and blocks of this release.
 - The README is short and keeps the steps a user takes. The details moved to pages under `docs/`,
   which the release zip holds: install, services, file tools, settings, updates and reference.

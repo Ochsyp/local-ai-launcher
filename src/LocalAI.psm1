@@ -1041,18 +1041,14 @@ function Get-LinuxTcpConnection {
             (-not $State -or $_.State -eq $State) -and ($LocalPort -eq 0 -or $_.LocalPort -eq $LocalPort) -and ($RemotePort -eq 0 -or $_.RemotePort -eq $RemotePort)
         })
     if ($sockets.Count -eq 0) { return }
-    # Each open socket is a link named socket:[<inode>] in the fd folder of every process holding it; only this user's are readable, and the
-    # enumeration skips the others without the cost of an exception each.
+    # Each open socket is a link named socket:[<inode>] in the fd folder of every process holding it; only this user's are readable.
     $owners = @{}
     foreach ($socket in $sockets) { $owners["socket:[$($socket.Inode)]"] = if ($NoOwner) { $null } else { 0 } }
     if (-not $NoOwner) {
-        $readable = New-Object IO.EnumerationOptions
-        $readable.IgnoreInaccessible = $true
-        $readable.AttributesToSkip = 0
         foreach ($folder in [IO.Directory]::GetDirectories('/proc')) {
             $name = [IO.Path]::GetFileName($folder)
             if ($name -notmatch '^\d+\z') { continue }
-            try { $links = [IO.Directory]::GetFiles("$folder/fd", '*', $readable) } catch { continue }
+            try { $links = [IO.Directory]::GetFiles("$folder/fd") } catch { continue }
             foreach ($link in $links) {
                 try { $target = [IO.FileInfo]::new($link).LinkTarget } catch { continue }
                 if ($target -and $owners.ContainsKey($target) -and ($owners[$target] -eq 0 -or [int]$name -lt $owners[$target])) { $owners[$target] = [int]$name }
@@ -2096,13 +2092,14 @@ function Test-FreeSpace {
 }
 
 # Return the full Linux path $Path with each symlink in the part that exists followed, as realpath does, and the part that does not exist yet
-# appended as it is. Stops following after 40 links, as Linux does. Reads only.
+# appended as it is; a path that does not start with / comes back unchanged. Stops following after 40 links, as Linux does. Reads only.
 function Resolve-LinuxRealPath {
     [CmdletBinding()]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)][string]$Path
     )
+    if (-not $Path.StartsWith('/')) { return $Path }
     $pending = New-Object System.Collections.Generic.List[string]
     $pending.AddRange([string[]]@($Path.Split('/') | Where-Object { $_ -and $_ -ne '.' }))
     $resolved = ''

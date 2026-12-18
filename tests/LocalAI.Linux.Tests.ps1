@@ -17,7 +17,7 @@ BeforeAll {
     . (Join-Path $PSScriptRoot 'LocalAI.TestSetup.ps1')
 
     # Remove the symlink $Path itself, never what it leads to, when it is there: Pester's cleanup of TestDrive would follow it.
-    function Remove-TestLink([string]$Path) {
+    function Invoke-TestLinkRemoval([string]$Path) {
         $link = New-Object IO.FileInfo -ArgumentList $Path
         if ($link.LinkTarget) { $link.Delete() }
     }
@@ -238,7 +238,7 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
             { Invoke-ModuleFunction 'Test-FreeSpace' @{ Path = $path; RequiredBytes = 1KB } } |
                 Should -Throw -ExpectedMessage "The file system at /proc has 0.0 GB free, but '$path' needs *"
         } finally {
-            Remove-TestLink -Path $link
+            Invoke-TestLinkRemoval -Path $link
         }
     }
 
@@ -259,10 +259,11 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
             Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = "$TestDrive/a/relative/../a" } | Should -BeExactly "$drive/a"
             Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = '/' } | Should -BeExactly '/'
             Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = '/no/such/folder' } | Should -BeExactly '/no/such/folder'
+            Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = '\\server\share' } | Should -BeExactly '\\server\share'
             # A loop ends after 40 links and keeps the rest unresolved.
             Invoke-ModuleFunction 'Resolve-LinuxRealPath' @{ Path = "$TestDrive/loop1/x" } | Should -BeLike '*/loop?/x'
         } finally {
-            foreach ($link in $links.Keys) { Remove-TestLink -Path $link }
+            foreach ($link in $links.Keys) { Invoke-TestLinkRemoval -Path $link }
         }
     }
 
