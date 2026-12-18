@@ -273,6 +273,33 @@ Describe "A service's environment on every system" {
         }
         @(Get-Content -LiteralPath $service.OutLog) | Should -Be @("'absent'", 'set')
     }
+
+    It 'takes a name in the table in any case for the variable this process has, as Windows does' {
+        # Linux tells DATABASE_URL from database_url; the launcher's tables do not. The child lists every spelling it got.
+        $python = (Get-Command -Name $(if ($IsLinux) { 'python3' } else { 'python' }) -CommandType Application)[0].Source
+        $folder = Join-Path $TestDrive 'case'
+        $names = @('LOCAL_AI_CASE_UNSET', 'LOCAL_AI_CASE_SET')
+        $saved = @{}
+        foreach ($name in $names) {
+            $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            [Environment]::SetEnvironmentVariable($name, 'from this process', 'Process')
+        }
+        try {
+            $list = "import os; print(sorted(k.upper() + '=' + v for k, v in os.environ.items() if k.upper().startswith('LOCAL_AI_CASE_')))"
+            $service = @{
+                Name = 'Probe'; FilePath = $python; Port = 0; WorkingDirectory = Join-Path $folder 'work'
+                ArgumentList = @('-c', $list)
+                Environment = @{ local_ai_case_unset = ''; local_ai_case_set = 'from the table' }
+                OutLog = Join-Path $folder 'out.log'; ErrLog = Join-Path $folder 'err.log'
+            }
+            $started = Invoke-ModuleFunction 'Start-LocalAIService' @{ Service = $service }
+            $started.Process.WaitForExit(20000) | Should -BeTrue
+        } finally {
+            foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+        }
+        # k.upper() names a spelling twice if it came twice, so one entry proves one variable.
+        Get-Content -LiteralPath $service.OutLog | Should -Be "['LOCAL_AI_CASE_SET=from the table']"
+    }
 }
 
 Describe 'Invoke-Native with a single argument' {
