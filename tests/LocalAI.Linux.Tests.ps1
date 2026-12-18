@@ -252,6 +252,29 @@ Describe 'The texts and addresses that Linux adds' {
     }
 }
 
+Describe "A service's environment on every system" {
+    It 'leaves out a variable the service table sets to an empty value, also when this process has it' {
+        # A real child reports what it got. $IsLinux does not exist in Windows PowerShell 5.1, where 'python' is the interpreter.
+        $python = (Get-Command -Name $(if ($IsLinux) { 'python3' } else { 'python' }) -CommandType Application)[0].Source
+        $folder = Join-Path $TestDrive 'environment'
+        $saved = [Environment]::GetEnvironmentVariable('LOCAL_AI_UNSET', 'Process')
+        [Environment]::SetEnvironmentVariable('LOCAL_AI_UNSET', 'from this process', 'Process')
+        try {
+            $service = @{
+                Name = 'Probe'; FilePath = $python; Port = 0; WorkingDirectory = Join-Path $folder 'work'
+                ArgumentList = @('-c', "import os; print(repr(os.environ.get('LOCAL_AI_UNSET', 'absent'))); print(os.environ.get('LOCAL_AI_SET'))")
+                Environment = @{ LOCAL_AI_UNSET = ''; LOCAL_AI_SET = 'set' }
+                OutLog = Join-Path $folder 'out.log'; ErrLog = Join-Path $folder 'err.log'
+            }
+            $started = Invoke-ModuleFunction 'Start-LocalAIService' @{ Service = $service }
+            $started.Process.WaitForExit(20000) | Should -BeTrue
+        } finally {
+            [Environment]::SetEnvironmentVariable('LOCAL_AI_UNSET', $saved, 'Process')
+        }
+        @(Get-Content -LiteralPath $service.OutLog) | Should -Be @("'absent'", 'set')
+    }
+}
+
 Describe 'Invoke-Native with a single argument' {
     It 'passes it whole, on Windows and on Linux' {
         # $IsLinux does not exist in Windows PowerShell 5.1, so there it reads as $false.
