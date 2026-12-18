@@ -67,6 +67,7 @@ It makes later starts use the local copy of the model only:
 | `Launcher.KeepVersions` | 2 | How many launcher versions `update` keeps, from 2 to 5; see [The launcher](updates.md#the-launcher). |
 | `Launcher.RequireImmutable` | `$true` | Install only immutable releases, whose files and tag cannot change; see [The launcher](updates.md#the-launcher). |
 | `Launcher.Repo` | `'Ochsyp/local-ai-launcher'` | The GitHub repository whose releases `update` installs. Another one runs whatever its owner publishes; see [Launcher updates](../SECURITY.md#launcher-updates). |
+| `Tools.Uv`, `Tools.Ollama` | pinned | On Linux, the uv and Ollama that `install` downloads: `Version`, `Url` and `Sha256` of each archive. See [On Linux](../README.md#on-linux). |
 
 ### Ollama.Url
 
@@ -139,6 +140,14 @@ CommonProgramFiles(x86)  CommonProgramW6432  OS  NUMBER_OF_PROCESSORS  PROCESSOR
 PROCESSOR_IDENTIFIER  PROCESSOR_LEVEL  PROCESSOR_REVISION  DriverData
 ```
 
+On Linux, what the system and Python need is this list instead:
+
+```text
+PATH  HOME  USER  LOGNAME  SHELL  LANG  LANGUAGE  LC_ALL  LC_CTYPE  LC_MESSAGES  LC_NUMERIC
+LC_TIME  LC_COLLATE  TZ  TMPDIR  XDG_DATA_HOME  XDG_CONFIG_HOME  XDG_CACHE_HOME  XDG_STATE_HOME
+XDG_RUNTIME_DIR
+```
+
 **Proxies and CA bundles.** Proxy variables, such as `HTTPS_PROXY`, are not on the lists, since a
 proxy address can hold a user name and password. Neither are CA-bundle variables such as
 `SSL_CERT_FILE`. Add them to one of the two `InheritEnvironment` settings when a service needs
@@ -159,7 +168,7 @@ Such a name reaches a service only with a value the launcher sets, for example f
 other inherited variables, such as one by an older launcher. Such a service keeps its
 environment until `local-ai stop`.
 
-**The Ollama app** gets no allow-list; see
+**The Ollama app**, and on Linux the `ollama serve` that `start` runs, gets no allow-list; see
 [Environment of the other services](../SECURITY.md#environment-of-the-other-services) in
 SECURITY.md.
 

@@ -436,7 +436,7 @@ Describe 'Get-OpenWebUIEnvironment' {
             Should -Throw -ExpectedMessage "*'OpenWebUI.Env.LISTED' must be text, a number or*"
     }
 
-    It 'points Open WebUI at ComfyUI with the tracked workflow and the image settings when Images.Enabled is on' {
+    It 'points Open WebUI at ComfyUI with the tracked workflow and the image settings when Images.Enabled is on' -Tag 'Windows' {
         $settings.Ports.ComfyUI = 18188
         $settings.Images.Steps = 4
         $settings.Images.Resolution = '832x1216'
@@ -455,7 +455,7 @@ Describe 'Get-OpenWebUIEnvironment' {
         ($environment['COMFYUI_WORKFLOW'] | ConvertFrom-Json).'3'.inputs.steps | Should -Be 4
     }
 
-    It 'sends images to the -ImageUrl it is given, the image gate, instead of ComfyUI' {
+    It 'sends images to the -ImageUrl it is given, the image gate, instead of ComfyUI' -Tag 'Windows' {
         $settings.Ports.ComfyUI = 18188
         $workflow = Get-ImageWorkflow -Settings $settings -RepoRoot $repoRoot
         $environment = Get-OpenWebUIEnvironment -Settings $settings -OllamaUrl $url -ImageWorkflow $workflow -ImageUrl 'http://127.0.0.1:18190'
@@ -487,14 +487,14 @@ Describe 'Get-OpenWebUIEnvironment' {
         }
     }
 
-    It 'reads no workflow file itself' {
+    It 'reads no workflow file itself' -Tag 'Windows' {
         # A missing file does not matter, since the caller passes the loaded workflow.
         $settings.Images.Workflow = Join-Path $TestDrive 'absent.json'
         $environment = Get-OpenWebUIEnvironment -Settings $settings -OllamaUrl $url -ImageWorkflow @{ Workflow = '{"9": {}}'; Nodes = '[]' }
         $environment['COMFYUI_WORKFLOW'] | Should -BeExactly '{"9": {}}'
     }
 
-    It 'stays far below the Windows limit of 32767 characters per variable, quotes included' {
+    It 'stays far below the Windows limit of 32767 characters per variable, quotes included' -Tag 'Windows' {
         $environment = Get-OpenWebUIEnvironment -Settings $settings -OllamaUrl $url -ImageWorkflow (Get-ImageWorkflow -Settings $settings -RepoRoot $repoRoot)
         $environment['COMFYUI_WORKFLOW'] | Should -BeLike '*"class_type":"PreviewImage"*'
         $environment['COMFYUI_WORKFLOW'].Length | Should -BeLessThan 4096
@@ -703,7 +703,7 @@ Describe 'Get-LocalAIService' {
         $service.Pin.Stamped | Should -Be '0.12.3'
     }
 
-    It 'lets Open WebUI inherit only what Windows and Python need and where its embedding model is kept' {
+    It 'lets Open WebUI inherit only what Windows and Python need and where its embedding model is kept' -Tag 'Windows' {
         @($service.InheritEnvironment) | Should -Be (@($windowsNames) + @('HF_HOME', 'HF_HUB_CACHE', 'HUGGINGFACE_HUB_CACHE', 'XDG_CACHE_HOME',
                 'SENTENCE_TRANSFORMERS_HOME', 'HF_HUB_OFFLINE'))
         Assert-NoSecretName $service.InheritEnvironment
@@ -1003,7 +1003,7 @@ Describe 'Get-LocalAIService' {
             $mcpo.Environment.Count | Should -Be 0
         }
 
-        It 'lets mcpo, and the node server it hands its environment, inherit only what Windows, Python and Node.js need' {
+        It 'lets mcpo, and the node server it hands its environment, inherit only what Windows, Python and Node.js need' -Tag 'Windows' {
             @($mcpo.InheritEnvironment | Sort-Object) | Should -Be @('APPDATA', 'ComSpec', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA', 'NUMBER_OF_PROCESSORS', 'Path',
                 'PATHEXT', 'PROCESSOR_ARCHITECTURE', 'SystemDrive', 'SystemRoot', 'TEMP', 'TMP', 'USERNAME', 'USERPROFILE', 'windir')
             foreach ($name in $mcpo.InheritEnvironment) { $name | Should -Not -BeLike '*KEY*'; $name | Should -Not -BeLike '*TOKEN*'; $name | Should -Not -BeLike '*SECRET*' }
@@ -2785,7 +2785,7 @@ Describe 'Start-LocalAI' {
             Mock Test-ComfyUICheckpoint -ModuleName LocalAI -MockWith { $true }
         }
 
-        It 'starts ComfyUI before Open WebUI, checks the checkpoint and the device, prints the image endpoint and returns 0' {
+        It 'starts ComfyUI before Open WebUI, checks the checkpoint and the device, prints the image endpoint and returns 0' -Tag 'Windows' {
             $run = Invoke-StartVerb -Context $context
             $run.Code | Should -Be @(0)
             $run.Warnings | Should -BeNullOrEmpty
@@ -2811,7 +2811,7 @@ Describe 'Start-LocalAI' {
             Should -Invoke Start-Process -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $FilePath -eq 'http://127.0.0.1:18431' }
         }
 
-        It 'warns, stops only the ComfyUI it started, keeps Open WebUI and returns 2 when ComfyUI <Case>' -ForEach @(
+        It 'warns, stops only the ComfyUI it started, keeps Open WebUI and returns 2 when ComfyUI <Case>' -Tag 'Windows' -ForEach @(
             @{ Case = 'exits before it answers'; Message = 'ComfyUI exited with code 1 before it answered at http://127.0.0.1:18188.' }
             @{ Case = 'does not answer in time'; Message = 'ComfyUI did not answer at http://127.0.0.1:18188/system_stats within 300 s (it has not answered yet).' }
             @{ Case = 'answers as something else'; Message = 'GET http://127.0.0.1:18188/system_stats did not answer with system.comfyui_version, so it is not ComfyUI.' }
@@ -2830,7 +2830,7 @@ Describe 'Start-LocalAI' {
             $run.Printed | Should -Not -BeLike '*Images:*'
         }
 
-        It 'keeps the ComfyUI record when it cannot be stopped, still starting Open WebUI' {
+        It 'keeps the ComfyUI record when it cannot be stopped, still starting Open WebUI' -Tag 'Windows' {
             Mock Wait-LocalAIService -ModuleName LocalAI -ParameterFilter { $Service.Name -eq 'ComfyUI' } -MockWith { throw 'ComfyUI did not answer within 300 s.' }
             Mock Stop-LocalAIService -ModuleName LocalAI -MockWith { 'failed' }
             $run = Invoke-StartVerb -Context $context
@@ -2839,7 +2839,7 @@ Describe 'Start-LocalAI' {
             $order | Should -Be @('ComfyUI', 'OpenWebUI')
         }
 
-        It 'warns and starts only Open WebUI when another program holds the ComfyUI port' {
+        It 'warns and starts only Open WebUI when another program holds the ComfyUI port' -Tag 'Windows' {
             $owners[18188] = [pscustomobject]@{ Id = 9100; Name = 'python'; Path = 'C:\Users\User\ComfyUI\.venv\Scripts\python.exe'; StartTicks = 5 }
             $run = Invoke-StartVerb -Context $context
             $run.Code | Should -Be @(2)
@@ -2848,7 +2848,7 @@ Describe 'Start-LocalAI' {
             Should -Invoke Stop-LocalAIService -ModuleName LocalAI -Times 0 -Exactly
         }
 
-        It 'stops ComfyUI as well and returns 1 when Open WebUI fails after it' {
+        It 'stops ComfyUI as well and returns 1 when Open WebUI fails after it' -Tag 'Windows' {
             Mock Wait-LocalAIService -ModuleName LocalAI -ParameterFilter { $Service.Name -eq 'OpenWebUI' } -MockWith { throw 'Open WebUI exited with code 1 before it answered.' }
             $run = Invoke-StartVerb -Context $context
             $run.Code | Should -Be @(1)
@@ -2857,7 +2857,7 @@ Describe 'Start-LocalAI' {
             Should -Invoke Start-Process -ModuleName LocalAI -Times 0 -Exactly
         }
 
-        It 'warns once and returns 2 when the stamped ComfyUI commit differs from ComfyUI.Commit' {
+        It 'warns once and returns 2 when the stamped ComfyUI commit differs from ComfyUI.Commit' -Tag 'Windows' {
             $complete.ComfyUI.Commit = 'abcdef0123456789abcdef0123456789abcdef01'
             $complete.ComfyUI.Pinned = $false
             Write-LocalAIState -Path $paths.InstallStamp -State $complete
@@ -2868,7 +2868,7 @@ Describe 'Start-LocalAI' {
             $drift[0] | Should -BeLike "ComfyUI abcdef0123456789abcdef0123456789abcdef01 runs, but ComfyUI.Commit pins 483dae4326356b81de05d27aca3f433dd323cc25. Run 'local-ai update' to move to the pin.*"
         }
 
-        It 'returns 2 when ComfyUI does not list the checkpoint' {
+        It 'returns 2 when ComfyUI does not list the checkpoint' -Tag 'Windows' {
             # The module's own check, against ComfyUI's answer.
             $realCheck = & (Get-Module LocalAI) { Get-Command -Name 'Test-ComfyUICheckpoint' -CommandType Function }
             Mock Test-ComfyUICheckpoint -ModuleName LocalAI -MockWith { & $realCheck -Url $Url -File $File }
@@ -2881,7 +2881,7 @@ Describe 'Start-LocalAI' {
             $run.Printed | Should -BeLike '*Images:*http://127.0.0.1:18188*'
         }
 
-        It 'warns and starts only Open WebUI, with images off, when the stamp names no ComfyUI python.exe that exists' {
+        It 'warns and starts only Open WebUI, with images off, when the stamp names no ComfyUI python.exe that exists' -Tag 'Windows' {
             $complete.Remove('ComfyUI')
             Write-LocalAIState -Path $paths.InstallStamp -State $complete
             $run = Invoke-StartVerb -Context $context
@@ -2894,7 +2894,7 @@ Describe 'Start-LocalAI' {
             Should -Invoke Install-LocalAI -ModuleName LocalAI -Times 0 -Exactly
         }
 
-        It 'starts Open WebUI with images off and no ComfyUI, returning 2, when the image workflow does not load' {
+        It 'starts Open WebUI with images off and no ComfyUI, returning 2, when the image workflow does not load' -Tag 'Windows' {
             $settings.Images.Workflow = Write-TestFile "$leaf\broken.workflow.json" '{ "3": '
             $run = Invoke-StartVerb -Context $context
             $run.Code | Should -Be @(2)
@@ -2906,7 +2906,7 @@ Describe 'Start-LocalAI' {
             Should -Invoke Start-Process -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $FilePath -eq 'http://127.0.0.1:18431' }
         }
 
-        It 'starts no ComfyUI when <Case>' -ForEach @(
+        It 'starts no ComfyUI when <Case>' -Tag 'Windows' -ForEach @(
             @{ Case = 'install has not checked the checkpoint'; Change = 'stamp'; Expected = '*install has not checked DreamShaperXL_Lightning.safetensors*' }
             @{ Case = 'the checkpoint changed since install checked it'; Change = 'file'; Expected = '*DreamShaperXL_Lightning.safetensors is missing or changed since install checked it*' }
             @{ Case = 'ComfyUI.Dir changed since install'; Change = 'dir'; Expected = "*install set up ComfyUI in '*', but ComfyUI.Dir is '*Elsewhere'*" }
@@ -2922,7 +2922,7 @@ Describe 'Start-LocalAI' {
             $order | Should -Be @('OpenWebUI')
         }
 
-        It 'opens the browser once Open WebUI answers, before it waits for ComfyUI' {
+        It 'opens the browser once Open WebUI answers, before it waits for ComfyUI' -Tag 'Windows' {
             $events = New-Object System.Collections.Generic.List[string]
             Mock Start-Process -ModuleName LocalAI -MockWith { $events.Add('browser') }
             Mock Wait-LocalAIService -ModuleName LocalAI -MockWith {
@@ -2936,7 +2936,7 @@ Describe 'Start-LocalAI' {
             $events | Should -Be @('wait OpenWebUI', 'browser', 'wait ComfyUI')
         }
 
-        It 'stops the ComfyUI it started and keeps Open WebUI when ComfyUI listens beyond loopback' {
+        It 'stops the ComfyUI it started and keeps Open WebUI when ComfyUI listens beyond loopback' -Tag 'Windows' {
             Mock Test-LoopbackListener -ModuleName LocalAI -ParameterFilter { $Name -eq 'ComfyUI' } -MockWith { Write-Warning 'ComfyUI IS OPEN TO THE NETWORK'; $false }
             $run = Invoke-StartVerb -Context $context
             $run.Code | Should -Be @(2)
@@ -2948,14 +2948,14 @@ Describe 'Start-LocalAI' {
             $run.Printed | Should -Not -BeLike '*Images:*'
         }
 
-        It 'returns 2 when ComfyUI renders on no CUDA device' {
+        It 'returns 2 when ComfyUI renders on no CUDA device' -Tag 'Windows' {
             Mock Test-ComfyUIDevice -ModuleName LocalAI -MockWith { Write-Warning 'ComfyUI reports cpu (type cpu), not a CUDA GPU.'; $false }
             $run = Invoke-StartVerb -Context $context
             $run.Code | Should -Be @(2)
             $run.Warnings | Should -BeLike '*not a CUDA GPU*'
         }
 
-        It 'warns, still starting ComfyUI, when requirements.txt changed since the venv was set up' {
+        It 'warns, still starting ComfyUI, when requirements.txt changed since the venv was set up' -Tag 'Windows' {
             [IO.File]::AppendAllText($requirements, "blake3`n")
             $run = Invoke-StartVerb -Context $context
             $run.Code | Should -Be @(2)
@@ -2963,7 +2963,7 @@ Describe 'Start-LocalAI' {
             $order | Should -Be @('ComfyUI', 'OpenWebUI')
         }
 
-        It 'reuses a ComfyUI an earlier start left running' {
+        It 'reuses a ComfyUI an earlier start left running' -Tag 'Windows' {
             $record = @{ Pid = 4300; StartTicks = 111; Path = 'C:\WINDOWS\system32\cmd.exe'; Port = 18188; Listener = @{ Pid = 7804; StartTicks = 333; Path = $comfyListener.Path }
                 EnvironmentSha256 = (Get-TestComfyUIHash -Settings $settings -Paths $paths -Stamp $complete) }
             Write-LocalAIState -Path $paths.State -State @{ Services = @{ ComfyUI = $record }; Images = (Read-LocalAIState -Path $paths.State).Images }
@@ -2978,7 +2978,7 @@ Describe 'Start-LocalAI' {
             Should -Invoke Test-ComfyUICheckpoint -ModuleName LocalAI -Times 1 -Exactly
         }
 
-        It 'warns once and returns 2, still reusing it, when the ComfyUI it reuses was started <Case>' -ForEach @(
+        It 'warns once and returns 2, still reusing it, when the ComfyUI it reuses was started <Case>' -Tag 'Windows' -ForEach @(
             @{ Case = 'by a launcher that recorded no inherited names'; Hash = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' }
             @{ Case = 'before ComfyUI.InheritEnvironment named CUDA_CACHE_PATH'; Hash = 'before the list' }
         ) {
@@ -3022,7 +3022,7 @@ Describe 'Start-LocalAI' {
                 }
             }
 
-            It 'starts ComfyUI and the gate, waits for the gate, then starts Open WebUI with images through it, and returns 0' {
+            It 'starts ComfyUI and the gate, waits for the gate, then starts Open WebUI with images through it, and returns 0' -Tag 'Windows' {
                 $run = Invoke-StartVerb -Context $context
                 $run.Code | Should -Be @(0)
                 $run.Warnings | Should -BeNullOrEmpty
@@ -3043,7 +3043,7 @@ Describe 'Start-LocalAI' {
                 $run.Printed | Should -BeLike '*Images:*http://127.0.0.1:18188 (ComfyUI, *through http://127.0.0.1:18190, which unloads local-chat from Ollama before each image*'
             }
 
-            It 'sends images to ComfyUI directly with one warning, stops the gate it started and returns 2 when the gate <Case>' -ForEach @(
+            It 'sends images to ComfyUI directly with one warning, stops the gate it started and returns 2 when the gate <Case>' -Tag 'Windows' -ForEach @(
                 @{ Case = 'exits before it answers'; Message = 'Image gate exited with code 1 before it answered at http://127.0.0.1:18190.' }
                 @{ Case = 'does not answer in time'; Message = 'Image gate did not answer at http://127.0.0.1:18190/local-ai/image-gate within 15 s (it has not answered yet).' }
             ) {
@@ -3064,7 +3064,7 @@ Describe 'Start-LocalAI' {
                 $run.Printed | Should -Not -BeLike '*through http://127.0.0.1:18190*'
             }
 
-            It 'sends images to ComfyUI directly with one warning, stopping nothing, when another program holds the gate port' {
+            It 'sends images to ComfyUI directly with one warning, stopping nothing, when another program holds the gate port' -Tag 'Windows' {
                 $owners[18190] = [pscustomobject]@{ Id = 9200; Name = 'node'; Path = 'C:\tools\node.exe'; StartTicks = 5 }
                 $run = Invoke-StartVerb -Context $context
                 $run.Code | Should -Be @(2)
@@ -3078,7 +3078,7 @@ Describe 'Start-LocalAI' {
                 }
             }
 
-            It 'stops the gate it started and sends images to ComfyUI directly when the gate listens beyond loopback' {
+            It 'stops the gate it started and sends images to ComfyUI directly when the gate listens beyond loopback' -Tag 'Windows' {
                 Mock Test-LoopbackListener -ModuleName LocalAI -ParameterFilter { $Name -eq 'Image gate' } -MockWith { Write-Warning 'Image gate IS OPEN TO THE NETWORK'; $false }
                 $run = Invoke-StartVerb -Context $context
                 $run.Code | Should -Be @(2)
@@ -3090,7 +3090,7 @@ Describe 'Start-LocalAI' {
                 }
             }
 
-            It 'reuses a gate an earlier start left running when it fronts this ComfyUI and unloads this model from this Ollama' {
+            It 'reuses a gate an earlier start left running when it fronts this ComfyUI and unloads this model from this Ollama' -Tag 'Windows' {
                 Write-LocalAIState -Path $paths.State -State @{ Services = @{ ImageGate = $gateRecord }; Images = (Read-LocalAIState -Path $paths.State).Images }
                 $owners[18190] = $gateListener
                 Mock Get-RecordedProcessState -ModuleName LocalAI -MockWith { if ($Record.Pid -eq 7900) { 'match' } else { 'other' } }
@@ -3108,7 +3108,7 @@ Describe 'Start-LocalAI' {
                 (Read-LocalAIState -Path $paths.State).Services.ImageGate.Pid | Should -Be 4400
             }
 
-            It 'leaves a gate that unloads another model running, warns once and sends images to ComfyUI directly' {
+            It 'leaves a gate that unloads another model running, warns once and sends images to ComfyUI directly' -Tag 'Windows' {
                 Write-LocalAIState -Path $paths.State -State @{ Services = @{ ImageGate = $gateRecord }; Images = (Read-LocalAIState -Path $paths.State).Images }
                 $owners[18190] = $gateListener
                 Mock Get-RecordedProcessState -ModuleName LocalAI -MockWith { if ($Record.Pid -eq 7900) { 'match' } else { 'other' } }
@@ -3125,7 +3125,7 @@ Describe 'Start-LocalAI' {
                 }
             }
 
-            It 'stops the gate and ComfyUI as well and returns 1 when Open WebUI fails' {
+            It 'stops the gate and ComfyUI as well and returns 1 when Open WebUI fails' -Tag 'Windows' {
                 Mock Wait-LocalAIService -ModuleName LocalAI -ParameterFilter { $Service.Name -eq 'OpenWebUI' } -MockWith { throw 'Open WebUI exited with code 1 before it answered.' }
                 $run = Invoke-StartVerb -Context $context
                 $run.Code | Should -Be @(1)
@@ -3159,7 +3159,7 @@ Describe 'Start-LocalAI' {
                 $run.Printed | Should -BeLike '*Images:*http://127.0.0.1:18188*File tools:*'
             }
 
-            It 'starts no gate in front of a program this start did not launch on the ComfyUI port, says so and sends images to that port directly' {
+            It 'starts no gate in front of a program this start did not launch on the ComfyUI port, says so and sends images to that port directly' -Tag 'Windows' {
                 $owners[18188] = [pscustomobject]@{ Id = 9100; Name = 'python'; Path = 'C:\Users\User\ComfyUI\.venv\Scripts\python.exe'; StartTicks = 5 }
                 $run = Invoke-StartVerb -Context $context
                 $run.Code | Should -Be @(2)
@@ -3175,7 +3175,7 @@ Describe 'Start-LocalAI' {
                 Should -Invoke Stop-LocalAIService -ModuleName LocalAI -Times 0 -Exactly
             }
 
-            It 'stops the gate it started as well when ComfyUI does not answer' {
+            It 'stops the gate it started as well when ComfyUI does not answer' -Tag 'Windows' {
                 Mock Wait-LocalAIService -ModuleName LocalAI -ParameterFilter { $Service.Name -eq 'ComfyUI' } -MockWith {
                     $events.Add('wait ComfyUI')
                     throw 'ComfyUI did not answer at http://127.0.0.1:18188/system_stats within 300 s (it has not answered yet).'
@@ -3201,7 +3201,7 @@ Describe 'Start-LocalAI' {
                 $events | Should -Be @('start OpenWebUI', 'wait OpenWebUI')
             }
 
-            It 'starts no gate and warns once when Ollama is not on a loopback address' {
+            It 'starts no gate and warns once when Ollama is not on a loopback address' -Tag 'Windows' {
                 Mock Resolve-OllamaUrl -ModuleName LocalAI -MockWith { 'http://192.0.2.20:11434' }
                 $run = Invoke-StartVerb -Context $context
                 $run.Code | Should -Be @(2)

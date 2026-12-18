@@ -346,6 +346,32 @@
         }
     }
 
+    # On Linux, where winget does not exist: uv and Ollama, which install downloads from Url into
+    # the tools folder of the data folder, checks against Sha256 and unpacks with tar, without root.
+    # Bin is the folder inside the archive that holds the program; install wants Bytes (the archive)
+    # plus UnpackedBytes, plus 10 percent, free. A tool of another Version is unpacked beside it.
+    Tools     = @{
+        Uv     = @{
+            Version       = '0.13.17'
+            Url           = 'https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-unknown-linux-gnu.tar.gz'
+            # As uv-x86_64-unknown-linux-gnu.tar.gz.sha256 of the release lists it.
+            Sha256        = 'aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c'
+            Bytes         = 17621584
+            UnpackedBytes = 40091912
+            Bin           = 'uv-x86_64-unknown-linux-gnu'
+        }
+        # The build for NVIDIA graphics cards and the CPU, with its CUDA libraries in lib/ollama.
+        Ollama = @{
+            Version       = '0.40.23'
+            Url           = 'https://github.com/ollama/ollama/releases/download/v0.40.23/ollama-linux-amd64.tar.zst'
+            # As sha256sum.txt of the release lists it.
+            Sha256        = 'fbf188459b018a528cfac8b6b0c084bf090999a4d68e7508d74cc714b30b5963'
+            Bytes         = 1761554062
+            UnpackedBytes = 2773199172
+            Bin           = 'bin'
+        }
+    }
+
     Logs      = @{
         # Rotated generations kept per service log (.1 to .5). Launcher transcripts are pruned
         # to the newest 20 of each verb and to 14 days; those of status and uninstall go to %TEMP%.
@@ -398,6 +424,8 @@
     # unset, and %XDG_CONFIG_HOME% likewise for ~/.config.
     Linux     = @{
         OpenWebUI = @{ DataDir = '%XDG_DATA_HOME%/open-webui' }
+        # Images do not run on Linux yet; chat does.
+        Images    = @{ Enabled = $false }
         ComfyUI   = @{ Dir = '%HOME%/ComfyUI' }
         Shortcuts = @{ Folder = '%XDG_DATA_HOME%/applications/local-ai' }
     }

@@ -101,8 +101,8 @@ function Test-LocalAIFullPath {
 
 # Return the launcher's runtime paths under $Root: Root, Logs, State (state.json), Settings (settings.psd1), InstallStamp
 # (install-stamp.json), Backups, Modelfile (local-chat.Modelfile, which replaces the tracked one when it exists), FilesKey
-# (files.key, mcpo's API key), McpoConfig (mcpo.json) and FilesServer (the files server's npm folder). Settings and Modelfile lie in
-# $ConfigRoot, which is $Root unless given. Pure: touches no files.
+# (files.key, mcpo's API key), McpoConfig (mcpo.json), FilesServer (the files server's npm folder) and Tools (on Linux, the programs install
+# downloads). Settings and Modelfile lie in $ConfigRoot, which is $Root unless given. Pure: touches no files.
 function Get-LocalAIPaths {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '',
         Justification = 'The launcher design names this function.')]
@@ -123,6 +123,7 @@ function Get-LocalAIPaths {
         FilesKey     = Join-Path $Root 'files.key'
         McpoConfig   = Join-Path $Root 'mcpo.json'
         FilesServer  = Join-Path $Root 'files-server'
+        Tools        = Join-Path $Root 'tools'
     }
 }
 
@@ -265,7 +266,7 @@ function Import-LocalAIDefault {
 function Test-LocalAISetting {
     param([hashtable]$Settings)
     # Ports 1024 to 65535, *Sha256, ComfyUI.Commit and the ExcludeNewer times, Images.Revision, Model.Alias and SupersededAliases, Logs.Keep, Update.KeepBackups,
-    # *TimeoutSeconds, the folders (OpenWebUI.DataDir, ComfyUI.Dir, Shortcuts.Folder, Files.Root), Images.Resolution and Steps, winget Scopes, Files,
+    # *TimeoutSeconds, the folders (OpenWebUI.DataDir, ComfyUI.Dir, Shortcuts.Folder, Files.Root), Images.Resolution and Steps, winget Scopes, Tools, Files,
     # the InheritEnvironment lists, and Launcher.Repo, CheckIntervalHours and KeepVersions. The folders are full paths as Test-LocalAIFullPath
     # has them; the texts name this platform's form.
     $onWindows = Test-LocalAIWindows
@@ -316,6 +317,17 @@ function Test-LocalAISetting {
             Test = { param($v) $v -is [int] -and $v -ge 1 -and $v -le 3600 } }
         @{ Like = 'Winget.Packages.*.Scope'; Text = "must be 'user' or 'machine'"
             Test = { param($v) $v -is [string] -and @('user', 'machine') -contains $v } }
+        # install on Linux downloads each tool from Url and unpacks it only when its SHA-256 matches.
+        @{ Like = 'Tools.*.Url'; Text = 'must be an https:// address'
+            Test = { param($v) $v -is [string] -and $v -cmatch '\Ahttps://[^\s/]+/\S+\z' } }
+        @{ Like = 'Tools.*.Sha256'; Text = 'must be 64 hexadecimal characters'
+            Test = { param($v) $v -is [string] -and $v -match '^[0-9a-fA-F]{64}\z' } }
+        @{ Like = 'Tools.*.Version'; Text = "must be an exact version such as '0.13.17'"
+            Test = { param($v) $v -is [string] -and $v -cmatch '^\d+\.\d+\.\d+\z' } }
+        @{ Like = 'Tools.*Bytes'; Text = 'must be a whole number of bytes, 0 or more'
+            Test = { param($v) ($v -is [int] -or $v -is [long]) -and $v -ge 0 } }
+        @{ Like = 'Tools.*.Bin'; Text = "must be a folder inside the archive, such as 'bin'"
+            Test = { param($v) $v -is [string] -and $v -cmatch '\A[A-Za-z0-9_-][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\z' } }
         @{ Like = 'Files.Root'; Text = "must be empty or $fullPath, such as $($example.Files)"
             Test = { param($v) $v -is [string] -and ($v -eq '' -or (Test-LocalAIFullPath -Path $v)) } }
         # mcpo is installed with ==, and package.json pins the server exactly.
@@ -660,7 +672,10 @@ function Invoke-Native {
         throw "Cannot find the program '$FilePath'."
     }
     $capturing = $null -ne $Capture
-    $passed = @(foreach ($argument in $ArgumentList) { ConvertTo-NativeArgument -Argument $argument -Quote:$Console })
+    # PowerShell 7 on Linux passes each argument as it is, so only Windows needs them quoted.
+    $onWindows = Test-LocalAIWindows
+    # @() around the if: an if statement unrolls an array of one into a single string, which @passed below would not splat as an array.
+    $passed = @(if ($onWindows) { foreach ($argument in $ArgumentList) { ConvertTo-NativeArgument -Argument $argument -Quote:$Console } } else { $ArgumentList })
     # The host decodes child output with the console's OEM code page unless told otherwise.
     $savedEncoding = $null
     try {
@@ -679,7 +694,11 @@ function Invoke-Native {
             # waits for every child process.
             $startInfo = New-Object Diagnostics.ProcessStartInfo -ArgumentList $program[0].Path
             $startInfo.UseShellExecute = $false
-            if ($passed.Count -gt 0) { $startInfo.Arguments = $passed -join ' ' }
+            if (-not $onWindows) {
+                foreach ($argument in $passed) { $startInfo.ArgumentList.Add([string]$argument) }
+            } elseif ($passed.Count -gt 0) {
+                $startInfo.Arguments = $passed -join ' '
+            }
             # As Start-Process: the current FileSystem location, which the process's own current
             # directory does not follow.
             $startInfo.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
@@ -840,12 +859,13 @@ function Test-LocalAILockHeld {
 
 # Ask Windows to keep the PC awake while this thread runs (-Enabled $true), or hand sleep back
 # to the power plan (-Enabled $false). Changes no setting, and Windows drops the request when the
-# process exits. The kernel32 binding is compiled once per session.
+# process exits. The kernel32 binding is compiled once per session. Does nothing on Linux yet.
 function Set-LocalAIKeepAwake {
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)][bool]$Enabled
     )
+    if (-not (Test-LocalAIWindows)) { return }
     if (-not ('LocalAI.NativeMethods' -as [type])) {
         Add-Type -Namespace LocalAI -Name NativeMethods -MemberDefinition @'
 [DllImport("kernel32.dll")]
@@ -925,14 +945,150 @@ function Resolve-OllamaUrl {
     return $url.TrimEnd('/')
 }
 
+# Linux processes and sockets, read from /proc where Windows has CIM and Get-NetTCPConnection.
+
+# Return what /proc says of the Linux process $Id as @{ Id; ParentId; Group; Start; Path; Arguments }: Group is its process group, Start its
+# start as '<boot id>/<clock ticks after boot>', which no change of the wall clock moves, Path the program /proc/<id>/exe names ($null when that
+# cannot be read, as for another user's process) and Arguments its command line. $null when no such process runs, also when it has ended and only
+# waits for its parent to collect its exit code (a zombie). Reads only.
+function Get-LinuxProcessInfo {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][int]$Id
+    )
+    $folder = "/proc/$Id"
+    try { $stat = [IO.File]::ReadAllText("$folder/stat") } catch { return $null }
+    # Field 2, the program's name, sits in parentheses and may hold spaces or ')' itself, so the fields after it are counted from the last ')'.
+    $fields = $stat.Substring($stat.LastIndexOf(')') + 2).Split(' ')
+    if (@('Z', 'X', 'x') -ccontains $fields[0]) { return $null }
+    # Field 22, the start time in clock ticks after boot, is unique for a PID within one boot.
+    $boot = $null
+    try { $boot = [IO.File]::ReadAllText('/proc/sys/kernel/random/boot_id').Trim() } catch { $boot = $null }
+    $start = if ($boot -and $fields.Count -gt 19) { "$boot/$($fields[19])" } else { $null }
+    $info = @{ Id = $Id; ParentId = [int]$fields[1]; Group = [int]$fields[2]; Start = $start; Path = $null; Arguments = @() }
+    try { $info.Path = [IO.FileInfo]::new("$folder/exe").LinkTarget } catch { $info.Path = $null }
+    try {
+        $info.Arguments = @([IO.File]::ReadAllText("$folder/cmdline").Split([char]0, [StringSplitOptions]::RemoveEmptyEntries))
+    } catch {
+        $info.Arguments = @()
+    }
+    return $info
+}
+
+# Return @{ Address; Port } for an address as /proc/net/tcp and tcp6 write it, such as '0100007F:1F90' for 127.0.0.1:8080: the address in
+# 32-bit words of this computer's byte order, the port in hexadecimal. Pure.
+function ConvertFrom-LinuxSocketAddress {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][string]$Text
+    )
+    $hex, $portHex = $Text.Split(':')
+    $bytes = New-Object byte[] ($hex.Length / 2)
+    for ($word = 0; $word -lt $hex.Length / 8; $word++) {
+        for ($index = 0; $index -lt 4; $index++) {
+            $from = if ([BitConverter]::IsLittleEndian) { 3 - $index } else { $index }
+            $bytes[$word * 4 + $index] = [Convert]::ToByte($hex.Substring($word * 8 + $from * 2, 2), 16)
+        }
+    }
+    return @{ Address = ([Net.IPAddress]::new($bytes)).ToString(); Port = [Convert]::ToInt32($portHex, 16) }
+}
+
+# Return the sockets of a Linux /proc/net/tcp or tcp6 table, given as its $Lines with the heading first, as LocalAddress, LocalPort,
+# RemoteAddress, RemotePort, State ('Listen', 'Established' or 'Other') and Inode. Pure.
+function ConvertFrom-LinuxTcpTable {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [AllowEmptyCollection()][string[]]$Lines = @()
+    )
+    foreach ($line in @($Lines | Select-Object -Skip 1)) {
+        # sl, local_address, rem_address, st, tx_queue:rx_queue, tr:tm->when, retrnsmt, uid, timeout, inode, and more.
+        $fields = @($line.Trim() -split '\s+')
+        if ($fields.Count -lt 10) { continue }
+        $local = ConvertFrom-LinuxSocketAddress -Text $fields[1]
+        $remote = ConvertFrom-LinuxSocketAddress -Text $fields[2]
+        $state = switch ($fields[3]) { '0A' { 'Listen' } '01' { 'Established' } default { 'Other' } }
+        [pscustomobject]@{
+            LocalAddress  = $local.Address
+            LocalPort     = $local.Port
+            RemoteAddress = $remote.Address
+            RemotePort    = $remote.Port
+            State         = $state
+            Inode         = [long]$fields[9]
+        }
+    }
+}
+
+# Return this Linux computer's TCP sockets in $State, on local port $LocalPort and remote port $RemotePort when given, as Get-NetTCPConnection does:
+# LocalAddress, LocalPort, RemoteAddress, RemotePort, State and OwningProcess, the lowest PID holding the socket, or 0 when no process this user may
+# inspect holds it, as for a server another user runs. Reads /proc only.
+function Get-LinuxTcpConnection {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [ValidateSet('Listen', 'Established')][string]$State,
+        [ValidateRange(0, 65535)][int]$LocalPort = 0,
+        [ValidateRange(0, 65535)][int]$RemotePort = 0
+    )
+    $sockets = @(foreach ($table in '/proc/net/tcp', '/proc/net/tcp6') {
+            if (Test-Path -LiteralPath $table -PathType Leaf) { ConvertFrom-LinuxTcpTable -Lines ([IO.File]::ReadAllLines($table)) }
+        })
+    $sockets = @($sockets | Where-Object {
+            (-not $State -or $_.State -eq $State) -and ($LocalPort -eq 0 -or $_.LocalPort -eq $LocalPort) -and ($RemotePort -eq 0 -or $_.RemotePort -eq $RemotePort)
+        })
+    if ($sockets.Count -eq 0) { return }
+    # Each open socket is a link named socket:[<inode>] in the fd folder of every process holding it; only this user's are readable.
+    $owners = @{}
+    foreach ($socket in $sockets) { $owners["socket:[$($socket.Inode)]"] = 0 }
+    foreach ($folder in [IO.Directory]::GetDirectories('/proc')) {
+        $name = [IO.Path]::GetFileName($folder)
+        if ($name -notmatch '^\d+\z') { continue }
+        try { $links = [IO.Directory]::GetFiles("$folder/fd") } catch { continue }
+        foreach ($link in $links) {
+            try { $target = [IO.FileInfo]::new($link).LinkTarget } catch { continue }
+            if ($target -and $owners.ContainsKey($target) -and ($owners[$target] -eq 0 -or [int]$name -lt $owners[$target])) { $owners[$target] = [int]$name }
+        }
+    }
+    foreach ($socket in $sockets) {
+        [pscustomobject]@{
+            LocalAddress  = $socket.LocalAddress
+            LocalPort     = $socket.LocalPort
+            RemoteAddress = $socket.RemoteAddress
+            RemotePort    = $socket.RemotePort
+            State         = $socket.State
+            OwningProcess = $owners["socket:[$($socket.Inode)]"]
+        }
+    }
+}
+
+# Send the signal $Signal on Linux with kill to process $Id, or with -Group to the process group $Id, which holds the programs its leader started
+# and outlives that leader. Nothing happens when no such process or group is left; throws when kill fails for another reason.
+function Send-LinuxSignal {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the stop and start verbs, which offer no -WhatIf.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][int]$Id,
+        [Parameter(Mandatory)][ValidateSet('TERM', 'KILL')][string]$Signal,
+        [switch]$Group
+    )
+    $target = if ($Group) { "-$Id" } else { [string]$Id }
+    $said = New-Object System.Collections.Generic.List[string]
+    # 1: no such process, as when it ended a moment ago; the caller's wait decides whether it is gone.
+    $null = Invoke-Native -FilePath 'kill' -ArgumentList "-$Signal", '--', $target -SuccessCode 0, 1 -Capture $said
+}
+
 # Return the Get-NetTCPConnection objects listening on TCP $Port, or nothing when no program
-# listens there. Any other Get-NetTCPConnection error is thrown. The no-match error is collected, not
+# listens there; on Linux, those Get-LinuxTcpConnection reads. Any other Get-NetTCPConnection error is thrown. The no-match error is collected, not
 # thrown, as Start-Transcript in Windows PowerShell 5.1 logs every thrown error, even a caught one.
 function Get-TcpListener {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][ValidateRange(1, 65535)][int]$Port
     )
+    if (-not (Test-LocalAIWindows)) { return Get-LinuxTcpConnection -State Listen -LocalPort $Port }
     Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue -ErrorVariable failures
     foreach ($failure in @($failures)) {
         # The no-match error is CmdletizationQuery_NotFound,Get-NetTCPConnection.
@@ -951,7 +1107,7 @@ function Get-ListenerAddress {
     Get-TcpListener -Port $Port | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique
 }
 
-# Return the process listening on TCP $Port as Id, Name, Path and StartTicks (UTC), or $null when
+# Return the process listening on TCP $Port as Id, Name, Path, StartTicks (UTC) and, on Linux, LinuxStart, or $null when
 # nothing listens there; with several owners the lowest PID wins. Name, Path and StartTicks are
 # $null for a process that has exited or cannot be read.
 function Get-PortOwner {
@@ -969,11 +1125,33 @@ function Get-PortOwner {
         $owner.Path = [string]$process.Path
         try { $owner.StartTicks = $process.StartTime.ToUniversalTime().Ticks } catch { $owner.StartTicks = $null }
     }
+    if (-not (Test-LocalAIWindows)) {
+        # A listener record keeps the kernel's start time too, which a change of the wall clock does not move.
+        $info = if ($owner.Id -gt 0) { Get-LinuxProcessInfo -Id $owner.Id } else { $null }
+        $owner | Add-Member -NotePropertyName LinuxStart -NotePropertyValue $(if ($info) { $info.Start } else { $null })
+    }
     return $owner
 }
 
+# Return how a message names $Owner, a Get-PortOwner result: 'name (PID id, path)', without the path when it is unknown; 'a program (PID id)'
+# when its name cannot be read; "another user's program" for PID 0, which on Linux stands for a process this user may not inspect. Pure.
+function Format-PortOwner {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]$Owner
+    )
+    if ($Owner.Name) {
+        $where = if ($Owner.Path) { ", $($Owner.Path)" } else { '' }
+        return "$($Owner.Name) (PID $($Owner.Id)$where)"
+    }
+    if ([int]$Owner.Id -eq 0) { return "another user's program" }
+    return "a program (PID $($Owner.Id))"
+}
+
 # Return each process that holds an open TCP connection to port $Port on a loopback address, once, as Id and Name ($null when its name cannot be
-# read), leaving out the PIDs in $Exclude. Reads only; returns nothing when no connection matches and throws any other Get-NetTCPConnection error.
+# read), leaving out the PIDs in $Exclude; on Linux from Get-LinuxTcpConnection, where PID 0 stands for another user's process. Reads only;
+# returns nothing when no connection matches and throws any other Get-NetTCPConnection error.
 function Get-LoopbackClient {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -981,10 +1159,14 @@ function Get-LoopbackClient {
         [Parameter(Mandatory)][ValidateRange(1, 65535)][int]$Port,
         [int[]]$Exclude = @()
     )
-    $connections = @(Get-NetTCPConnection -State Established -RemotePort $Port -ErrorAction SilentlyContinue -ErrorVariable failures)
-    foreach ($failure in @($failures)) {
-        # Collect the no-match error, as Get-TcpListener does, so the transcript does not log it.
-        if ($failure.FullyQualifiedErrorId -notlike 'CmdletizationQuery_NotFound*') { throw $failure }
+    if (Test-LocalAIWindows) {
+        $connections = @(Get-NetTCPConnection -State Established -RemotePort $Port -ErrorAction SilentlyContinue -ErrorVariable failures)
+        foreach ($failure in @($failures)) {
+            # Collect the no-match error, as Get-TcpListener does, so the transcript does not log it.
+            if ($failure.FullyQualifiedErrorId -notlike 'CmdletizationQuery_NotFound*') { throw $failure }
+        }
+    } else {
+        $connections = @(Get-LinuxTcpConnection -State Established -RemotePort $Port)
     }
     $ids = @(foreach ($connection in $connections) {
             $address = $null
@@ -1003,6 +1185,9 @@ function Get-LoopbackClient {
 # Return 'match' when a process with $Record.Pid runs, started within one second of $Record.StartTicks (UTC
 # ticks) from $Record.Path (any case); 'unreadable' when that PID started then but this window cannot read its
 # path or start time, as with an elevated process; else 'other': no such process, a reused PID or no record.
+# On Linux the path counts when /proc names it as the program or as one of its arguments (exact case), as an
+# interpreter runs a script, and 'unreadable' means /proc shows neither. A record with LinuxStart (Get-LinuxProcessInfo's
+# Start) must match it exactly instead of StartTicks, since Linux derives StartTicks from the wall clock as it is now.
 function Get-RecordedProcessState {
     [CmdletBinding()]
     [OutputType([string])]
@@ -1015,6 +1200,20 @@ function Get-RecordedProcessState {
     if (-not $process) { return 'other' }
     $ticks = $null
     try { $ticks = $process.StartTime.ToUniversalTime().Ticks } catch { $ticks = $null }
+    if (-not (Test-LocalAIWindows)) {
+        # /proc gives the start time of every process, and its PID stays the same through setsid and an interpreter's exec. A zombie has ended.
+        $info = Get-LinuxProcessInfo -Id $id
+        if (-not $info) { return 'other' }
+        if ($Record.LinuxStart) {
+            if ([string]$info.Start -cne [string]$Record.LinuxStart) { return 'other' }
+        } elseif ($null -eq $ticks -or [math]::Abs($ticks - [long]$Record.StartTicks) -ge [TimeSpan]::TicksPerSecond) {
+            return 'other'
+        }
+        $recorded = [string]$Record.Path
+        if ([string]$info.Path -ceq $recorded -or @($info.Arguments) -ccontains $recorded) { return 'match' }
+        if (-not $info.Path -and @($info.Arguments).Count -eq 0) { return 'unreadable' }
+        return 'other'
+    }
     if ($null -eq $ticks) {
         # Win32_Process gives the creation time of any process, also one this window may not open.
         $cim = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
@@ -1056,7 +1255,7 @@ function Get-LiveRecord {
 }
 
 # Return $true when process $ProcessId is $AncestorId or descends from it within $MaxDepth parent steps,
-# per Win32_Process. Each parent must have been created no later than its child, so a reused parent PID
+# per Win32_Process, on Linux per /proc. Each parent must have been created no later than its child, so a reused parent PID
 # breaks the chain; a process that has exited or cannot be read on the way gives $false.
 function Test-ProcessDescendant {
     [CmdletBinding()]
@@ -1067,6 +1266,22 @@ function Test-ProcessDescendant {
         [ValidateRange(1, 16)][int]$MaxDepth = 4
     )
     if ($ProcessId -eq $AncestorId) { return $true }
+    if (-not (Test-LocalAIWindows)) {
+        # /proc names each parent; the start times come from Get-Process, as Get-RecordedProcessState reads them.
+        $childId = $ProcessId
+        for ($step = 0; $step -lt $MaxDepth; $step++) {
+            $info = Get-LinuxProcessInfo -Id $childId
+            if (-not $info -or $info.ParentId -le 0) { return $false }
+            $times = @(foreach ($id in $childId, $info.ParentId) {
+                    $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+                    if ($process) { try { $process.StartTime.ToUniversalTime().Ticks } catch { $null } } else { $null }
+                })
+            if ($null -eq $times[0] -or $null -eq $times[1] -or $times[1] -gt $times[0]) { return $false }
+            if ($info.ParentId -eq $AncestorId) { return $true }
+            $childId = $info.ParentId
+        }
+        return $false
+    }
     $child = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction SilentlyContinue
     for ($step = 0; $step -lt $MaxDepth -and $child; $step++) {
         $parentId = [int]$child.ParentProcessId
@@ -1436,6 +1651,8 @@ function Test-OllamaAppWindowOpen {
 # the Ollama app this call started, else $null, and Started says whether it tried to start one. When nothing answers it starts the app once, itself when
 # Resolve-OllamaAppPath finds it, else with 'ollama list', and polls every 500 ms; while OllamaSetup.exe runs, $Url names another computer or another
 # program holds its port, it only polls. Throws when the ollama program is missing or nothing answers within $TimeoutSeconds; never runs 'ollama serve'.
+# On Linux, where Ollama has no app, it starts 'ollama serve' itself with Start-OllamaServe, logging to $Paths.Logs and keeping $Keep old logs, and
+# App is the record of that server; one that does not answer in time is stopped again.
 function Wait-OllamaServer {
     [CmdletBinding()]
     [OutputType([string], [pscustomobject])]
@@ -1443,9 +1660,15 @@ function Wait-OllamaServer {
         [Parameter(Mandatory)][string]$Url,
         [ValidateRange(1, 3600)][int]$TimeoutSeconds = 60,
         [switch]$PassThru,
-        [ValidateSet('start', 'install', 'update', 'uninstall')][string]$How = 'start'
+        [ValidateSet('start', 'install', 'update', 'uninstall')][string]$How = 'start',
+        [hashtable]$Paths,
+        [ValidateRange(1, 20)][int]$Keep = 5
     )
     $timer = [Diagnostics.Stopwatch]::StartNew()
+    $onWindows = Test-LocalAIWindows
+    # What local-ai would start: the Ollama app on Windows, the server itself on Linux.
+    $appName = if ($onWindows) { 'the Ollama app' } else { "'ollama serve'" }
+    $served = $null
     $uri = [uri]$Url
     $local = $null
     $triggered = $false
@@ -1470,7 +1693,10 @@ function Wait-OllamaServer {
         if ($version) {
             if (-not $PassThru) { return $version }
             $app = $null
-            if ($triggered) {
+            if ($served) {
+                $app = $served.Record
+                Write-Host "Started the Ollama server (PID $($app.Pid)); local-ai stop stops it again."
+            } elseif ($triggered -and $onWindows) {
                 # Only an app this call started itself, with the apps before it listed, can be local-ai's; after an upgrade the installer starts one too.
                 if ($startedId -gt 0 -and $null -ne $before -and -not $upgrading) {
                     $app = Get-OllamaOwnStart -Before $before -Since $since -Url $Url -ExpectedPath $appPath -ProcessId $startedId -How $How
@@ -1488,7 +1714,7 @@ function Wait-OllamaServer {
             if ($null -eq $local) { $local = Test-LocalHostName -HostName $uri.Host }
             $was = $blocked
             $holder = $null
-            if (Test-OllamaSetupRunning) {
+            if ($onWindows -and (Test-OllamaSetupRunning)) {
                 # The ollama CLI refuses to start the app during an upgrade (cmd/start_windows.go), and the installer starts it once it is done.
                 $upgrading = $true
                 $blocked = 'upgrade'
@@ -1500,12 +1726,12 @@ function Wait-OllamaServer {
                 try { $holder = Get-PortOwner -Port $uri.Port } catch { $holder = $null }
                 $blocked = if ($holder) { 'held' } else { $null }
             }
-            $holderText = if (-not $holder) { '' } elseif ($holder.Name) { "$($holder.Name) (PID $($holder.Id))" } else { "a program (PID $($holder.Id))" }
+            $holderText = if (-not $holder) { '' } elseif ($holder.Name) { "$($holder.Name) (PID $($holder.Id))" } elseif ($holder.Id -eq 0) { "another user's program" } else { "a program (PID $($holder.Id))" }
             if ($blocked -and $blocked -ne $was) {
                 $why = switch ($blocked) {
                     'upgrade' { 'while its installer, OllamaSetup.exe, runs; waiting for the upgrade...' }
-                    'remote' { "and $($uri.Host) is another computer, so local-ai does not start the Ollama app here; waiting for it..." }
-                    'held' { "but $holderText holds port $($uri.Port), so local-ai does not start the Ollama app; waiting for it to answer..." }
+                    'remote' { "and $($uri.Host) is another computer, so local-ai does not start $appName here; waiting for it..." }
+                    'held' { "but $holderText holds port $($uri.Port), so local-ai does not start $appName; waiting for it to answer..." }
                 }
                 Write-Host "Ollama does not answer at $Url $why"
             }
@@ -1513,6 +1739,22 @@ function Wait-OllamaServer {
                 $triggered = $true
                 if (-not (Get-Command -Name 'ollama' -CommandType Application -ErrorAction SilentlyContinue)) {
                     throw "Ollama does not answer at $Url ($reason), and the ollama program is not on PATH. Install Ollama, then try again."
+                }
+                if (-not $onWindows) {
+                    # The server listens on a loopback address only, so it could never answer at another address of this computer.
+                    if (-not (Test-LoopbackHostName -HostName $uri.Host)) {
+                        throw ("Ollama does not answer at $Url ($reason). local-ai starts Ollama on a loopback address only, so it does not start it for " +
+                            "$($uri.Host); point Ollama.Url or OLLAMA_HOST at http://127.0.0.1:$($uri.Port), or start Ollama there yourself.")
+                    }
+                    if (-not $Paths) { throw 'Wait-OllamaServer needs -Paths on Linux, for the logs of ollama serve.' }
+                    Write-Host "Ollama does not answer at $Url; starting 'ollama serve'..."
+                    try {
+                        $served = Start-OllamaServe -Url $Url -Paths $Paths -How $How -Keep $Keep
+                    } catch {
+                        # Nothing else starts Ollama on Linux, so waiting longer would not help.
+                        throw "Ollama does not answer at $Url ($reason), and 'ollama serve' could not be started: $($_.Exception.Message)"
+                    }
+                    continue
                 }
                 $appPath = Resolve-OllamaAppPath
                 if ($PassThru -and $appPath) {
@@ -1540,16 +1782,30 @@ function Wait-OllamaServer {
                 continue
             }
         }
+        if ($served -and $served.Process.HasExited) {
+            throw ("'ollama serve' (PID $($served.Record.Pid)) ended with exit code $($served.Process.ExitCode) before it answered at $Url; " +
+                "$($served.ErrLog) holds what it said.")
+        }
         if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
             if ($blocked -eq 'remote') {
                 throw ("Ollama did not answer at $Url/api/version within $TimeoutSeconds s ($reason). $($uri.Host) is another computer, so local-ai does not " +
-                    'start the Ollama app for it; start Ollama there, or point Ollama.Url at this PC, then try again.')
+                    "start $appName for it; start Ollama there, or point Ollama.Url at this PC, then try again.")
             }
             if ($blocked -eq 'held') {
-                $name = if ($holder.Name) { $holder.Name } else { 'a program' }
                 $where = if ($holder.Path) { ", $($holder.Path)" } else { '' }
-                throw ("Ollama did not answer at $Url/api/version within $TimeoutSeconds s ($reason), and $name (PID $($holder.Id)$where) holds port " +
-                    "$($uri.Port), so local-ai did not start the Ollama app. Close that program, or point Ollama.Url at the Ollama server, then try again.")
+                # On Linux PID 0 stands for a process of another user, such as a system service.
+                $name = if ($holder.Name) { "$($holder.Name) (PID $($holder.Id)$where)" } elseif ($holder.Id -eq 0) { "another user's program" } else { "a program (PID $($holder.Id)$where)" }
+                throw ("Ollama did not answer at $Url/api/version within $TimeoutSeconds s ($reason), and $name holds port " +
+                    "$($uri.Port), so local-ai did not start $appName. Close that program, or point Ollama.Url at the Ollama server, then try again.")
+            }
+            if (-not $onWindows) {
+                $also = ''
+                if ($served) {
+                    # Without a record in state.json, stop would never end it.
+                    $null = Stop-LocalAIService -Name 'Ollama' -Record $served.Record
+                    $also = " local-ai stopped the 'ollama serve' it started; $($served.ErrLog) holds what it said."
+                }
+                throw "Ollama did not answer at $Url/api/version within $TimeoutSeconds s ($reason).$also"
             }
             if (-not $triggered) {
                 throw ("Ollama did not answer at $Url/api/version within $TimeoutSeconds s while its upgrade (OllamaSetup.exe) was running ($reason). " +
@@ -1594,6 +1850,61 @@ function Test-OllamaAppRecord {
     # The app serves this PC only, so a record never names a server of the same port on another computer.
     if (-not $hostName -or -not (Test-LocalHostName -HostName $hostName)) { return $false }
     return @('match', 'unreadable') -contains (Get-RecordedProcessState -Record $App)
+}
+
+# Return $true when $HostName is localhost or a loopback address, such as 127.0.0.1 or ::1. Pure.
+function Test-LoopbackHostName {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$HostName
+    )
+    $name = $HostName.Trim('[', ']')
+    if ($name -eq 'localhost') { return $true }
+    $ip = $null
+    return [Net.IPAddress]::TryParse($name, [ref]$ip) -and [Net.IPAddress]::IsLoopback($ip)
+}
+
+# Linux: start 'ollama serve', the ollama program on PATH, for the server at the loopback $Url with Start-LocalAIService: OLLAMA_HOST names $Url's port
+# on $Url's loopback address (127.0.0.1 for localhost) whatever this terminal sets, and its output goes to ollama.log and ollama.err.log in $Paths.Logs, rotated keeping $Keep. Returns
+# @{ Record; Process; ErrLog }: Record, for state.json's Ollama.App, holds Pid, StartTicks, LinuxStart, Path, Port, StartedTicks and How. Throws when
+# it cannot start.
+function Start-OllamaServe {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the install and start verbs, which offer no -WhatIf.')]
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [ValidateSet('start', 'install', 'update', 'uninstall')][string]$How = 'start',
+        [ValidateRange(1, 20)][int]$Keep = 5
+    )
+    $uri = [uri]$Url
+    $port = $uri.Port
+    # A loopback address such as ::1 is bound as it is, so the server answers where $Url points; localhost binds 127.0.0.1.
+    $ip = $null
+    $bind = if ([Net.IPAddress]::TryParse($uri.Host.Trim('[', ']'), [ref]$ip) -and [Net.IPAddress]::IsLoopback($ip)) {
+        if ($ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6) { "[$ip]" } else { [string]$ip }
+    } else { '127.0.0.1' }
+    $program = @(Get-Command -Name 'ollama' -CommandType Application -ErrorAction SilentlyContinue)
+    if ($program.Count -eq 0) { throw "The ollama program is not on PATH. Run 'local-ai install'." }
+    $service = @{
+        Name             = 'Ollama'
+        FilePath         = [string]$program[0].Source
+        ArgumentList     = @('serve')
+        # Empty and the launcher's own; Ollama keeps its models in ~/.ollama unless OLLAMA_MODELS says otherwise.
+        WorkingDirectory = Join-Path $Paths.Root 'ollama'
+        Environment      = @{ OLLAMA_HOST = "${bind}:$port" }
+        OutLog           = Join-Path $Paths.Logs 'ollama.log'
+        ErrLog           = Join-Path $Paths.Logs 'ollama.err.log'
+        Port             = $port
+    }
+    $since = [DateTime]::UtcNow.AddSeconds(-1).Ticks
+    $started = Start-LocalAIService -Service $service -Keep $Keep
+    $record = @{ Pid = $started.Pid; StartTicks = $started.StartTicks; Path = $started.Path; Port = $port; StartedTicks = $since; How = $How }
+    if ($started.LinuxStart) { $record['LinuxStart'] = $started.LinuxStart }
+    return @{ Record = $record; Process = $started.Process; ErrLog = $service.ErrLog }
 }
 
 # Save state.json at $Path with Ollama = @{ Url; Alias; App }: App is $App when given, else the App state.json records while Test-OllamaAppRecord still
@@ -1683,7 +1994,12 @@ function Test-LocalHostName {
     } else {
         try { $candidates = @([Net.Dns]::GetHostAddresses($name)) } catch { $candidates = @() }
     }
-    $local = @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { ([string]$_.IPAddress -split '%')[0] })
+    $local = if (Test-LocalAIWindows) {
+        @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { ([string]$_.IPAddress -split '%')[0] })
+    } else {
+        @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | ForEach-Object { $_.GetIPProperties().UnicastAddresses } |
+                ForEach-Object { ($_.Address.ToString() -split '%')[0] })
+    }
     foreach ($candidate in $candidates) {
         if ([Net.IPAddress]::IsLoopback($candidate) -or $local -contains ($candidate.ToString() -split '%')[0]) { return $true }
     }
@@ -1692,7 +2008,8 @@ function Test-LocalHostName {
 
 # Throw, naming the drive and the free and needed GB, when the drive holding $Path has less than
 # $RequiredBytes plus 10 percent free. $Path need not exist yet. A path without a drive letter,
-# such as a UNC share, only warns, because its free space is not read here.
+# such as a UNC share, only warns, because its free space is not read here. On Linux the file system
+# mounted deepest above $Path counts, as this user may fill it.
 function Test-FreeSpace {
     [CmdletBinding()]
     param(
@@ -1704,6 +2021,24 @@ function Test-FreeSpace {
     $needed = [long][math]::Ceiling($RequiredBytes * 1.1)
     $neededGB = ($needed / 1GB).ToString('0.0', $culture)
     $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    if (-not (Test-LocalAIWindows)) {
+        $mounts = @([IO.DriveInfo]::GetDrives() | Where-Object {
+                $mount = $_.RootDirectory.FullName.TrimEnd('/')
+                $fullPath -ceq $mount -or $fullPath.StartsWith("$mount/", [StringComparison]::Ordinal)
+            } | Sort-Object { $_.RootDirectory.FullName.Length } -Descending)
+        $free = $null
+        if ($mounts.Count -gt 0) { try { $free = [long]$mounts[0].AvailableFreeSpace } catch { $free = $null } }
+        if ($null -eq $free) {
+            Write-Warning "Cannot read the free space for '$fullPath'; make sure it has $neededGB GB free."
+            return
+        }
+        $mount = $mounts[0].RootDirectory.FullName
+        if ($free -lt $needed) {
+            throw ("The file system at {0} has {1} GB free, but '{2}' needs {3} GB ({4} GB plus 10 percent headroom). Free up space there, then try again." -f
+                $mount, ($free / 1GB).ToString('0.0', $culture), $fullPath, $neededGB, ($RequiredBytes / 1GB).ToString('0.0', $culture))
+        }
+        return
+    }
     if ([IO.Path]::GetPathRoot($fullPath) -notmatch '^([A-Za-z]):') {
         Write-Warning "Cannot read the free space for '$fullPath'; make sure it has $neededGB GB free."
         return
@@ -1905,8 +2240,99 @@ function Install-ChatModel {
     return $State
 }
 
+# Return the folder of the Linux tool $Name of $Settings.Tools (Uv or Ollama) at its pinned Version, below $Paths.Tools, and Program, the program
+# inside it ('uv' or 'ollama' in the tool's Bin folder). Pure.
+function Get-LocalAIToolPath {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name
+    )
+    $tool = $Settings.Tools[$Name]
+    $folder = Join-Path $Paths.Tools "$($Name.ToLowerInvariant())-$($tool.Version)"
+    $bin = Join-Path $folder $tool.Bin
+    return @{ Folder = $folder; Bin = $bin; Program = Join-Path $bin $Name.ToLowerInvariant() }
+}
+
+# Linux: put the Bin folders of the pinned uv and Ollama (Get-LocalAIToolPath) first on this process's PATH, once each, so the launcher and the
+# services it starts run those. Returns nothing.
+function Add-LocalAIToolPath {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][hashtable]$Paths
+    )
+    $bins = @(foreach ($name in 'Ollama', 'Uv') { (Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $name).Bin })
+    $rest = @(([string]$env:PATH).Split([IO.Path]::PathSeparator) | Where-Object { $_ -and $bins -cnotcontains $_ })
+    $env:PATH = (@($bins) + $rest) -join [IO.Path]::PathSeparator
+}
+
+# Linux: make sure the tool $Name of $Settings.Tools is unpacked at its pinned Version (Get-LocalAIToolPath), which local-ai-tool.json in its folder
+# records. Otherwise, after a Test-FreeSpace check for Bytes plus UnpackedBytes, download Url into a folder beside it, check the archive's SHA-256,
+# unpack it there with tar, check that the program is there and move the folder into place, so a failed run leaves no half tool behind. Returns
+# Get-LocalAIToolPath's table; throws when the download, the hash, tar or the program check fails.
+function Install-LocalAITool {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the install verb, which offers no -WhatIf.')]
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name
+    )
+    $tool = $Settings.Tools[$Name]
+    $where = Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name
+    $marker = Join-Path $where.Folder 'local-ai-tool.json'
+    $label = if ($Name -eq 'Uv') { 'uv' } else { 'Ollama' }
+    if (Test-Path -LiteralPath $marker -PathType Leaf) {
+        $recorded = Read-LocalAIState -Path $marker
+        if ([string]$recorded.Sha256 -eq [string]$tool.Sha256 -and (Test-Path -LiteralPath $where.Program -PathType Leaf)) {
+            Write-Host "$label $($tool.Version) is installed in $($where.Folder)."
+            return $where
+        }
+    }
+    if (-not (Get-Command -Name 'tar' -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw "Cannot unpack $label`: the program tar is not on PATH. Install tar from your distribution, then try again."
+    }
+    if ([string]$tool.Url -like '*.zst' -and -not (Get-Command -Name 'zstd' -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw "Cannot unpack $label`: its archive is compressed with zstd, which is not on PATH. Install zstd from your distribution, then try again."
+    }
+    $null = [IO.Directory]::CreateDirectory($Paths.Tools)
+    Test-FreeSpace -Path $Paths.Tools -RequiredBytes ([long]$tool.Bytes + [long]$tool.UnpackedBytes)
+    $staging = "$($where.Folder).partial"
+    $archive = Join-Path $staging ([IO.Path]::GetFileName(([uri]$tool.Url).AbsolutePath))
+    foreach ($folder in $staging, $where.Folder) {
+        if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+    }
+    $null = [IO.Directory]::CreateDirectory($staging)
+    try {
+        Write-Host "Downloading $label $($tool.Version) ($(Format-LocalAISize -Bytes ([long]$tool.Bytes))) from $($tool.Url)..."
+        Invoke-WebRequest -Uri ([string]$tool.Url) -OutFile $archive -UseBasicParsing -ErrorAction Stop
+        $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+        if ($hash -ne [string]$tool.Sha256) {
+            throw "The download of $label $($tool.Version) has SHA-256 $($hash.ToLowerInvariant()), but Tools.$Name.Sha256 pins $($tool.Sha256); it was deleted."
+        }
+        $null = Invoke-Native -FilePath 'tar' -ArgumentList '-x', '-f', $archive, '-C', $staging
+        Remove-Item -LiteralPath $archive -Force
+        $program = Join-Path $staging ($where.Program.Substring($where.Folder.Length + 1))
+        if (-not (Test-Path -LiteralPath $program -PathType Leaf)) {
+            throw "The archive of $label $($tool.Version) holds no $($where.Program.Substring($where.Folder.Length + 1)); check Tools.$Name.Bin."
+        }
+        Write-LocalAIState -Path (Join-Path $staging 'local-ai-tool.json') -State @{ Name = $Name; Version = $tool.Version; Url = $tool.Url; Sha256 = $tool.Sha256 }
+        [IO.Directory]::Move($staging, $where.Folder)
+    } catch {
+        if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
+        throw
+    }
+    Write-Host "Installed $label $($tool.Version) in $($where.Folder)."
+    return $where
+}
+
 # Check, unless $Blobs (Get-OllamaModelBlob for Model.Source) already pass Test-ChatModelPin, that Ollama's store (OLLAMA_MODELS from
-# this process, then the User environment, else %USERPROFILE%\.ollama\models) has room for the pull of Model.Source: Model.Size less
+# this process, then the User environment, else %USERPROFILE%\.ollama\models, on Linux ~/.ollama/models) has room for the pull of Model.Source: Model.Size less
 # the pinned blobs it already holds, such as the weights of an older alias. Returns nothing; throws or warns as Test-FreeSpace does.
 function Test-ChatModelSpace {
     [CmdletBinding()]
@@ -1917,11 +2343,11 @@ function Test-ChatModelSpace {
     if (Test-ChatModelPin -Blobs $Blobs -Model $Settings.Model) { return }
     $store = [Environment]::GetEnvironmentVariable('OLLAMA_MODELS', 'Process')
     if (-not $store) { $store = [Environment]::GetEnvironmentVariable('OLLAMA_MODELS', 'User') }
-    if (-not $store) { $store = Join-Path $env:USERPROFILE '.ollama\models' }
+    if (-not $store) { $store = if (Test-LocalAIWindows) { Join-Path $env:USERPROFILE '.ollama\models' } else { Join-Path $HOME '.ollama/models' } }
     # The pull skips blobs the store already holds.
     $required = [long]$Settings.Model.Size
     foreach ($digest in @($Settings.Model.Sha256, $Settings.Model.ProjectorSha256)) {
-        $blob = if ($digest) { Join-Path $store "blobs\sha256-$digest" } else { $null }
+        $blob = if ($digest) { Join-Path (Join-Path $store 'blobs') "sha256-$digest" } else { $null }
         if ($blob -and (Test-Path -LiteralPath $blob -PathType Leaf)) { $required -= (Get-Item -LiteralPath $blob).Length }
     }
     Test-FreeSpace -Path $store -RequiredBytes $required
@@ -1945,6 +2371,8 @@ function Assert-OllamaCliUrl {
 # The install verb, with the PC kept awake: install Ollama, uv (and Git for images) with winget, the chat model, Open WebUI, with
 # Files.Root the file tools and a Test-FilesRoot check, and with Images.Enabled ComfyUI, its checkpoint and a workflow check, saving state.json
 # and install-stamp.json after each part. An Ollama app that its waits or the Ollama installer started is recorded in state.json at once, for stop.
+# On Linux, Install-LocalAITool downloads the pinned uv and Ollama instead, the 'ollama serve' its waits start is recorded, and the file tools
+# and images, which do not run there yet, only warn when the settings turn them on.
 # Returns 0, or 2 when a step warned or the file or image part failed (chat stays usable); chat failures throw.
 function Install-LocalAI {
     [CmdletBinding()]
@@ -1957,37 +2385,47 @@ function Install-LocalAI {
     $warned = @()
     Set-LocalAIKeepAwake -Enabled $true
     try {
-        Update-SessionPath
+        $onWindows = Test-LocalAIWindows
+        if ($onWindows) { Update-SessionPath } else { Add-LocalAIToolPath -Settings $settings -Paths $paths }
         $url = Resolve-OllamaUrl -Setting $settings.Ollama.Url
         Assert-OllamaCliUrl -Url $url
 
-        # An installed Ollama tells whether the model still has to be downloaded.
+        # An installed Ollama tells whether the model still has to be downloaded. On Linux only the launcher's own counts.
         $blobs = @()
-        if (Get-Command -Name 'ollama' -CommandType Application -ErrorAction SilentlyContinue) {
-            $wait = Wait-OllamaServer -Url $url -PassThru -How 'install'
+        $ollamaThere = if ($onWindows) {
+            [bool](Get-Command -Name 'ollama' -CommandType Application -ErrorAction SilentlyContinue)
+        } else {
+            Test-Path -LiteralPath (Get-LocalAIToolPath -Settings $settings -Paths $paths -Name 'Ollama').Program -PathType Leaf
+        }
+        if ($ollamaThere) {
+            $wait = Wait-OllamaServer -Url $url -PassThru -How 'install' -Paths $paths -Keep $settings.Logs.Keep
             # Saved at once, so stop quits the app this wait started also when a later step throws.
             if ($wait.App) { $null = Save-OllamaRecord -Path $paths.State -Url $url -Alias $settings.Model.Alias -App $wait.App }
             $blobs = @(Get-OllamaModelBlob -Name $settings.Model.Source)
         }
         Test-ChatModelSpace -Settings $settings -Blobs $blobs -WarningVariable +warned
 
-        # Ollama's installer starts the app when it is done. That app counts as this install's only when no app ran before (Get-OllamaOwnStart).
         $appsBefore = $null
-        try {
-            $appsBefore = @(Get-OllamaAppProcess)
-        } catch {
-            Write-Verbose "The Ollama apps cannot be listed, so install records no app the Ollama installer starts: $($_.Exception.Message)"
+        if ($onWindows) {
+            # Ollama's installer starts the app when it is done. That app counts as this install's only when no app ran before (Get-OllamaOwnStart).
+            try {
+                $appsBefore = @(Get-OllamaAppProcess)
+            } catch {
+                Write-Verbose "The Ollama apps cannot be listed, so install records no app the Ollama installer starts: $($_.Exception.Message)"
+            }
+            $since = [DateTime]::UtcNow.AddSeconds(-1).Ticks
+            # Git, which only ComfyUI needs, comes with the images below, so a failed Git install leaves chat working.
+            $packages = @($settings.Winget.Packages.Ollama, $settings.Winget.Packages.Uv)
+            foreach ($package in $packages) {
+                $null = Install-WingetPackage -Package $package -LogDir $paths.Logs -WarningVariable +warned
+            }
+        } else {
+            foreach ($name in 'Ollama', 'Uv') { $null = Install-LocalAITool -Settings $settings -Paths $paths -Name $name }
         }
-        $since = [DateTime]::UtcNow.AddSeconds(-1).Ticks
-        # Git, which only ComfyUI needs, comes with the images below, so a failed Git install leaves chat working.
-        $packages = @($settings.Winget.Packages.Ollama, $settings.Winget.Packages.Uv)
-        foreach ($package in $packages) {
-            $null = Install-WingetPackage -Package $package -LogDir $paths.Logs -WarningVariable +warned
-        }
-        $wait = Wait-OllamaServer -Url $url -PassThru -How 'install'
+        $wait = Wait-OllamaServer -Url $url -PassThru -How 'install' -Paths $paths -Keep $settings.Logs.Keep
         $version = $wait.Version
         $app = $wait.App
-        if (-not $app -and $null -ne $appsBefore -and $appsBefore.Count -eq 0) {
+        if ($onWindows -and -not $app -and $null -ne $appsBefore -and $appsBefore.Count -eq 0) {
             $app = Get-OllamaOwnStart -Before @() -Since $since -Url $url -ExpectedPath ([string](Resolve-OllamaAppPath)) -How 'install'
             if ($app) { Write-Host "The Ollama installer started the Ollama app (PID $($app.Pid)); local-ai stop quits it again." }
         }
@@ -2023,7 +2461,10 @@ function Install-LocalAI {
         Write-LocalAIState -Path $paths.InstallStamp -State $stamp
 
         $filesReady = $false
-        if ($settings.Files.Root) {
+        if ($settings.Files.Root -and -not $onWindows) {
+            Write-Warning ("The file tools do not run on Linux yet, so install leaves them out; chat works without them. Set Files.Root = '' in " +
+                'settings.psd1 to stop this warning.') -WarningVariable +warned
+        } elseif ($settings.Files.Root) {
             try {
                 $stamp['Files'] = Install-FilesServer -Settings $settings -Paths $paths -RepoRoot $Context.RepoRoot -Stamp $stamp -Recorded $recordedFiles `
                     -WarningVariable +warned
@@ -2037,7 +2478,10 @@ function Install-LocalAI {
         }
 
         $imagesReady = $false
-        if ($settings.Images.Enabled) {
+        if ($settings.Images.Enabled -and -not $onWindows) {
+            Write-Warning ('Images do not run on Linux yet, so install leaves ComfyUI out; chat works without it. Set Images.Enabled = $false in ' +
+                'settings.psd1 to stop this warning.') -WarningVariable +warned
+        } elseif ($settings.Images.Enabled) {
             try {
                 # ComfyUI is a git checkout.
                 $null = Install-WingetPackage -Package $settings.Winget.Packages.Git -LogDir $paths.Logs -WarningVariable +warned
@@ -3769,8 +4213,9 @@ function Test-LocalAIWithheldName {
     return $Name -like '*_TOKEN' -or $Name -like '*_API_KEY' -or $codePaths -contains $Name
 }
 
-# Return the names of the variables Open WebUI, ComfyUI or the image gate inherits from this window: what Windows and Python need to run, then
-# each of $Extra, every name once whatever its case. Start-LocalAIService still withholds those Test-LocalAIWithheldName matches. Pure.
+# Return the names of the variables Open WebUI, ComfyUI or the image gate inherits from this window: what Windows and Python need to run, on Linux
+# what the system and Python need, then each of $Extra, every name once whatever its case. Start-LocalAIService still withholds those
+# Test-LocalAIWithheldName matches. Pure.
 function Get-LocalAIInheritedName {
     [CmdletBinding()]
     [OutputType([string])]
@@ -3784,6 +4229,12 @@ function Get-LocalAIInheritedName {
         'USERNAME', 'USERDOMAIN', 'COMPUTERNAME', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC', 'ProgramFiles',
         'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'OS', 'NUMBER_OF_PROCESSORS',
         'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'PROCESSOR_LEVEL', 'PROCESSOR_REVISION', 'DriverData')
+    if (-not (Test-LocalAIWindows)) {
+        # The program search path, the user and home folder, the language and time zone, and the temporary and XDG folders, none secret.
+        # Python's os.path reads HOME for ~, tempfile TMPDIR, and locale the LANG and LC_ variables.
+        $names = @('PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES', 'LC_NUMERIC', 'LC_TIME',
+            'LC_COLLATE', 'TZ', 'TMPDIR', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR')
+    }
     # Keys compare without case.
     $seen = @{}
     foreach ($name in @($names) + @($Extra | Where-Object { $_ })) {
@@ -4039,9 +4490,62 @@ function Get-LocalAIService {
     }
 }
 
+# Start-LocalAIService on Linux: start $Service.FilePath with its ArgumentList through /bin/sh, which points its input at /dev/null and its output at
+# OutLog and ErrLog, then hands it to setsid. setsid gives it a session and process group of its own, so neither Ctrl+C in this terminal nor
+# closing the terminal reaches it, and stop ends the group it leads with the programs it starts. A process this one starts leads no group, so
+# setsid runs the program in place and it keeps the PID returned. The program gets this process's variables less $Remove, plus $Set.
+# Returns Pid, StartTicks (UTC), LinuxStart (Get-LinuxProcessInfo's Start), Path (FilePath), Port, OutLog, ErrLog, Process; throws when setsid is
+# missing or the start fails.
+function Start-LinuxService {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the install and start verbs, which offer no -WhatIf.')]
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Service,
+        [AllowEmptyCollection()][string[]]$Remove = @(),
+        [System.Collections.IDictionary]$Set = @{}
+    )
+    if (-not (Get-Command -Name 'setsid' -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw "Cannot start $($Service.Name): the program setsid, part of util-linux, is not on PATH. Install util-linux from your distribution."
+    }
+    $startInfo = New-Object Diagnostics.ProcessStartInfo -ArgumentList '/bin/sh'
+    $startInfo.UseShellExecute = $false
+    $startInfo.WorkingDirectory = $Service.WorkingDirectory
+    $script = 'out=$1; err=$2; shift 2; exec setsid "$@" </dev/null >"$out" 2>"$err"'
+    foreach ($argument in @('-c', $script, 'sh', $Service.OutLog, $Service.ErrLog, $Service.FilePath) + @($Service.ArgumentList)) {
+        $startInfo.ArgumentList.Add([string]$argument)
+    }
+    foreach ($name in $Remove) { $null = $startInfo.Environment.Remove($name) }
+    foreach ($name in @($Set.Keys)) { $startInfo.Environment[[string]$name] = [string]$Set[$name] }
+    try {
+        $process = [Diagnostics.Process]::Start($startInfo)
+    } catch {
+        throw "Cannot start $($Service.Name) ('$($Service.FilePath)'): $($_.Exception.GetBaseException().Message)"
+    }
+    $info = Get-LinuxProcessInfo -Id $process.Id
+    try {
+        $ticks = $process.StartTime.ToUniversalTime().Ticks
+    } catch {
+        # The process has ended and been collected already, so there is nothing to record.
+        throw "Cannot start $($Service.Name) ('$($Service.FilePath)'): it ended as soon as it started; $($Service.ErrLog) holds what it said."
+    }
+    return @{
+        Pid        = $process.Id
+        StartTicks = $ticks
+        LinuxStart = if ($info) { $info.Start } else { $null }
+        Path       = [string]$Service.FilePath
+        Port       = $Service.Port
+        OutLog     = $Service.OutLog
+        ErrLog     = $Service.ErrLog
+        Process    = $process
+    }
+}
+
 # Start $Service hidden through cmd.exe, which writes OutLog and ErrLog (rotated first, keeping $Keep), with its Environment set and the inherited
 # variables it does not set removed when Test-LocalAIWithheldName matches them (tokens, API keys, Python and Node.js code paths), or, when it lists
 # InheritEnvironment, not named there; this process's variables are restored. Returns Pid, StartTicks (UTC), Path, Port, OutLog, ErrLog, Process; throws for '"' or '%'.
+# On Linux, /bin/sh hands the program to setsid, which runs it in a session of its own under the PID returned, as Path = FilePath.
 function Start-LocalAIService {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Called by the start verb, which offers no -WhatIf.')]
@@ -4051,9 +4555,10 @@ function Start-LocalAIService {
         [Parameter(Mandatory)][hashtable]$Service,
         [ValidateRange(1, 20)][int]$Keep = 5
     )
+    $onWindows = Test-LocalAIWindows
     # cmd.exe expands %VAR% even inside quotes, and a '"' would end the quoting.
     foreach ($part in @($Service.FilePath, $Service.OutLog, $Service.ErrLog) + @($Service.ArgumentList)) {
-        if ([string]$part -match '["%\r\n]') {
+        if ($onWindows -and [string]$part -match '["%\r\n]') {
             throw "Cannot start $($Service.Name) through cmd.exe: '$part' contains a double quote, a percent sign or a line break."
         }
     }
@@ -4071,6 +4576,7 @@ function Start-LocalAIService {
             [string]$_.Value -and -not $wanted.Contains($name) -and ((Test-LocalAIWithheldName -Name $name) -or
                 ($null -ne $kept -and @($kept) -notcontains $name))
         } | ForEach-Object { [string]$_.Key })
+    if (-not $onWindows) { return Start-LinuxService -Service $Service -Remove $dropped -Set $wanted }
     $saved = @{}
     foreach ($name in @($dropped) + @($wanted.Keys)) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
     # Without -Redirect*, Start-Process uses ShellExecute, which hands the child no handle of this process,
@@ -4149,7 +4655,7 @@ function Wait-LocalAIService {
                 $listener = $owner
             } elseif ($owner) {
                 $reason = 'another program answered'
-                $foreign = " Port $($Service.Port) is held by $($owner.Name) (PID $($owner.Id), $($owner.Path)), which this start did not launch."
+                $foreign = " Port $($Service.Port) is held by $(Format-PortOwner -Owner $owner), which this start did not launch."
             }
         }
         if ($Process.HasExited) {
@@ -4173,7 +4679,8 @@ function Wait-LocalAIService {
 # Stop service $Name from its state.json $Record with 'taskkill /PID <pid> /T /F' when Get-LiveRecord proves the PID
 # (or its recorded Listener) is still that process, then wait up to $TimeoutSeconds for it to exit and free Record.Port.
 # A port held by a program that started after taskkill counts as freed, and the line names that program. Returns 'stopped',
-# 'stale' (nothing killed) or 'failed', also when the process runs but cannot be inspected.
+# 'stale' (nothing killed) or 'failed', also when the process runs but cannot be inspected. On Linux it sends SIGTERM to the process
+# group the process leads (Send-LinuxSignal), and SIGKILL when that has not ended it within $TimeoutSeconds, then waits that long again.
 function Stop-LocalAIService {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Called by the stop and start verbs, which offer no -WhatIf.')]
@@ -4188,30 +4695,45 @@ function Stop-LocalAIService {
     $found = Get-LiveRecord -Record $Record
     $live = @($found.Match)
     if ($live.Count -eq 0 -and $found.Unreadable.Count -gt 0) {
-        Write-Host ("$Name (PID $($found.Unreadable[0].Pid)) still runs, but this window may not inspect it, as when it was " +
-            "started from an elevated window, so nothing was stopped. Run 'local-ai stop' from an elevated window.") -ForegroundColor Red
+        if (Test-LocalAIWindows) {
+            Write-Host ("$Name (PID $($found.Unreadable[0].Pid)) still runs, but this window may not inspect it, as when it was " +
+                "started from an elevated window, so nothing was stopped. Run 'local-ai stop' from an elevated window.") -ForegroundColor Red
+        } else {
+            Write-Host ("$Name (PID $($found.Unreadable[0].Pid)) still runs, but /proc does not show which program it is, as for another user's " +
+                "process, so nothing was stopped. Run 'local-ai stop' as the user who started it.") -ForegroundColor Red
+        }
         return 'failed'
     }
     if ($live.Count -eq 0) {
         $now = ''
         if ($port -gt 0) {
             $owner = Get-PortOwner -Port $port
-            $now = if ($owner) { " Port $port is now held by $($owner.Name) (PID $($owner.Id), $($owner.Path))." } else { " Port $port is free." }
+            $now = if ($owner) { " Port $port is now held by $(Format-PortOwner -Owner $owner)." } else { " Port $port is free." }
         }
         Write-Host "$Name (PID $($Record.Pid)) is no longer running, or its PID belongs to another program now, so nothing was stopped.$now"
         return 'stale'
     }
     $target = $live[0]
+    $onWindows = Test-LocalAIWindows
     $said = New-Object System.Collections.Generic.List[string]
     # A program on the port that started after this moment cannot belong to the tree taskkill ends.
     $killedTicks = [DateTime]::UtcNow.Ticks
+    $how = if ($onWindows) { 'taskkill' } else { 'SIGTERM' }
     try {
-        # 128: the process ended before taskkill reached it. 255: a process of the tree ended by itself first, as uv's mcpo.exe does once its
-        # Python is killed. The wait below decides for both whether the process and its port are really gone.
-        $null = Invoke-Native -FilePath 'taskkill' -ArgumentList '/PID', ([string]$target.Pid), '/T', '/F' -SuccessCode 0, 128, 255 -Capture $said
+        if ($onWindows) {
+            # 128: the process ended before taskkill reached it. 255: a process of the tree ended by itself first, as uv's mcpo.exe does once its
+            # Python is killed. The wait below decides for both whether the process and its port are really gone.
+            $null = Invoke-Native -FilePath 'taskkill' -ArgumentList '/PID', ([string]$target.Pid), '/T', '/F' -SuccessCode 0, 128, 255 -Capture $said
+        } else {
+            # A service Start-LinuxService started leads its own group; a recorded Listener may not.
+            $leader = Get-LinuxProcessInfo -Id ([int]$target.Pid)
+            $group = [bool]($leader -and $leader.Group -eq [int]$target.Pid)
+            Send-LinuxSignal -Id ([int]$target.Pid) -Signal 'TERM' -Group:$group
+        }
     } catch {
         $text = @($said | Where-Object { $_.Trim() }) -join ' '
-        Write-Host "Could not stop $Name (PID $($target.Pid)): $($_.Exception.Message) taskkill said: $text" -ForegroundColor Red
+        $tail = if ($onWindows) { " taskkill said: $text" } else { '' }
+        Write-Host "Could not stop $Name (PID $($target.Pid)): $($_.Exception.Message)$tail" -ForegroundColor Red
         return 'failed'
     }
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -4223,11 +4745,24 @@ function Stop-LocalAIService {
         # The service is gone and another program took its port. One that started earlier, or whose start time cannot be read, may be a
         # surviving part of the tree, so it is waited for.
         if (-not $running -and $owner.StartTicks -and [long]$owner.StartTicks -gt $killedTicks) {
-            $taken = " Port $port is now held by another program, $($owner.Name) (PID $($owner.Id), $($owner.Path))."
+            $taken = " Port $port is now held by another program, $(Format-PortOwner -Owner $owner)."
             break
         }
         if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
-            Write-Host "$Name (PID $($target.Pid)) still runs, or port $port is still held, $TimeoutSeconds s after taskkill." -ForegroundColor Red
+            if (-not $onWindows -and $how -eq 'SIGTERM') {
+                # The process, or a program of its group that holds the port, ignored SIGTERM or is still shutting down.
+                Write-Host "$Name (PID $($target.Pid)) did not end within $TimeoutSeconds s of SIGTERM, so stop sends SIGKILL."
+                try {
+                    Send-LinuxSignal -Id ([int]$target.Pid) -Signal 'KILL' -Group:$group
+                } catch {
+                    Write-Host "Could not stop $Name (PID $($target.Pid)): $($_.Exception.Message)" -ForegroundColor Red
+                    return 'failed'
+                }
+                $how = 'SIGKILL'
+                $timer.Restart()
+                continue
+            }
+            Write-Host "$Name (PID $($target.Pid)) still runs, or port $port is still held, $TimeoutSeconds s after $how." -ForegroundColor Red
             return 'failed'
         }
         Start-Sleep -Milliseconds 500
@@ -4321,7 +4856,7 @@ function Use-LocalAIService {
     if ($owner) {
         if (@($ours | Where-Object { [int]$_.Pid -eq $owner.Id }).Count -eq 0) {
             $hint = if ($ours.Count -gt 0) { " If it is the $display an earlier start left running, run 'local-ai stop' first." } else { '' }
-            throw ("Port $port, which $display needs, is held by $($owner.Name) (PID $($owner.Id), $($owner.Path)), not by a process " +
+            throw ("Port $port, which $display needs, is held by $(Format-PortOwner -Owner $owner), not by a process " +
                 "this launcher started. Close that program or set Ports.$name in settings.psd1.$hint")
         }
         try {
@@ -4345,6 +4880,7 @@ function Use-LocalAIService {
     $launched = Start-LocalAIService -Service $Service -Keep $Keep
     $record = @{}
     foreach ($key in 'Pid', 'StartTicks', 'Path', 'Port', 'OutLog', 'ErrLog') { $record[$key] = $launched[$key] }
+    if ($launched['LinuxStart']) { $record['LinuxStart'] = $launched['LinuxStart'] }
     $record['EnvironmentSha256'] = Get-LocalAIEnvironmentHash -Environment $Service.Environment -InheritEnvironment $Service.InheritEnvironment
     if ($Service.ConfigSha256) { $record['ConfigSha256'] = $Service.ConfigSha256 }
     # Registered before the save, so the caller can still stop it when the save fails.
@@ -4375,6 +4911,7 @@ function Complete-LocalAIService {
     $record = $State.Services[$Service.Name]
     if ($record -is [hashtable] -and $listener.Id -ne $record.Pid) {
         $record['Listener'] = @{ Pid = $listener.Id; StartTicks = $listener.StartTicks; Path = $listener.Path }
+        if ($listener.PSObject.Properties['LinuxStart'] -and $listener.LinuxStart) { $record.Listener['LinuxStart'] = $listener.LinuxStart }
         Write-LocalAIState -Path $StatePath -State $State
     }
     Write-Host "$display $($ready.Version) is up at $($Service.Url)."
@@ -4461,6 +4998,10 @@ function Test-OllamaLoopback {
     # A LAN address or the computer name in OLLAMA_HOST is still this PC, and is exposed.
     if (Test-LocalHostName -HostName $uri.Host) {
         $fix = "Turn off 'Expose Ollama to the network' in the Ollama app's settings, make sure OLLAMA_HOST is unset or names 127.0.0.1, then quit and restart the Ollama app."
+        if (-not (Test-LocalAIWindows)) {
+            # The 'ollama serve' local-ai starts listens on 127.0.0.1 only, so this is another server, such as a system service.
+            $fix = 'Another Ollama server serves this port, such as a system service; make it listen on 127.0.0.1 only (OLLAMA_HOST=127.0.0.1 in its settings) and restart it.'
+        }
         return Test-LoopbackListener -Port $uri.Port -Name 'Ollama' -Fix $fix
     }
     Write-Host "Ollama at $Url runs on another computer, so its bind address is not checked."
@@ -4524,7 +5065,8 @@ function Stop-RecordedFilesService {
 # The start verb. It runs install first when install-stamp.json lacks Ollama, Model or OpenWebUI, else waits for Ollama, and records in state.json at once
 # an Ollama app either one started (Save-OllamaRecord). It checks that Ollama has Model.Alias and stops a recorded mcpo this start leaves out. It launches
 # ComfyUI, the image gate and mcpo, restarting an mcpo whose settings changed and waiting for the gate and mcpo at once, then Open WebUI with those that
-# answered. Then it opens the browser and checks ComfyUI. Adds each service it launched to Context.Launched (a List[string]).
+# answered. Then it opens the browser and checks ComfyUI. Adds each service it launched to Context.Launched (a List[string]). On Linux the waits
+# start 'ollama serve', and images and the file tools, which do not run there yet, stay off with a warning when the settings turn them on.
 # Returns 0; 2 on warnings; 1 when Open WebUI fails.
 function Start-LocalAI {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
@@ -4537,7 +5079,8 @@ function Start-LocalAI {
     $settings = $Context.Settings
     $paths = $Context.Paths
     $warned = @()
-    Update-SessionPath
+    $onWindows = Test-LocalAIWindows
+    if ($onWindows) { Update-SessionPath } else { Add-LocalAIToolPath -Settings $settings -Paths $paths }
     $url = Resolve-OllamaUrl -Setting $settings.Ollama.Url
     # Wait-OllamaServer and Get-OllamaModelBlob run the ollama program.
     Assert-OllamaCliUrl -Url $url
@@ -4552,7 +5095,7 @@ function Start-LocalAI {
         $stamp = Read-LocalAIState -Path $paths.InstallStamp
     } else {
         # When install ran instead, it has already waited for Ollama and checked its bind.
-        $wait = Wait-OllamaServer -Url $url -PassThru -How 'start'
+        $wait = Wait-OllamaServer -Url $url -PassThru -How 'start' -Paths $paths -Keep $settings.Logs.Keep
         # Saved before any later step can throw, so stop quits the app this wait started. A server that was down held no model; otherwise the recorded
         # Url and Alias stay until the checks below pass, as stop unloads the alias they name.
         if ($wait.App) { $null = Save-OllamaRecord -Path $paths.State -Url $url -Alias $alias -App $wait.App }
@@ -4570,7 +5113,10 @@ function Start-LocalAI {
     # Without ComfyUI, Open WebUI starts with images off, so its image button does not point at a ComfyUI that is not there.
     $comfyUI = $null
     $workflow = $null
-    if ($settings.Images.Enabled) {
+    if ($settings.Images.Enabled -and -not $onWindows) {
+        Write-Warning 'Images are off for this start: they do not run on Linux yet. Set Images.Enabled = $false in settings.psd1 to stop this warning.' `
+            -WarningVariable +warned
+    } elseif ($settings.Images.Enabled) {
         try {
             $workflow = Get-ImageWorkflow -Settings $settings -RepoRoot $Context.RepoRoot
             $problem = Get-ComfyUIStartProblem -Settings $settings -Stamp $stamp -State $state -WarningVariable +warned
@@ -4586,7 +5132,10 @@ function Start-LocalAI {
     }
     # Without mcpo, Open WebUI starts with TOOL_SERVER_CONNECTIONS '[]'.
     $files = $null
-    if ($settings.Files.Root) {
+    if ($settings.Files.Root -and -not $onWindows) {
+        Write-Warning "The file tools are off for this start: they do not run on Linux yet. Set Files.Root = '' in settings.psd1 to stop this warning." `
+            -WarningVariable +warned
+    } elseif ($settings.Files.Root) {
         $problem = $null
         try {
             $problem = Get-FilesStartProblem -Settings $settings -Paths $paths -Stamp $stamp -OllamaUrl $url -RepoRoot $Context.RepoRoot -WarningVariable +warned
@@ -4764,11 +5313,80 @@ function Start-LocalAI {
     return 0
 }
 
+# Stop-OllamaApp on Linux: stop the 'ollama serve' that the state.json record $Record says local-ai started, for the server at $Url, printing why, and
+# return @{ Result; Reason } as Stop-OllamaApp does. Result: 'stale' when $Url is not on this computer or the server no longer runs as recorded; 'kept'
+# when /api/ps lists a model other than $Alias or cannot say, or another program holds a connection to the port; 'stopped' once Stop-LocalAIService has
+# ended it (SIGTERM, then SIGKILL) with the models it held, or it ended by itself; 'failed' when it cannot be inspected or still runs. Stops nothing else.
+function Stop-OllamaServe {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the stop verb, which offers no -WhatIf.')]
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Record,
+        [Parameter(Mandatory)][string]$Url,
+        [AllowEmptyString()][string]$Alias = '',
+        [ValidateRange(1, 300)][int]$TimeoutSeconds = 20
+    )
+    $id = [int]$Record.Pid
+    $uri = [uri]$Url
+    $port = if ([int]$Record.Port -gt 0) { [int]$Record.Port } else { $uri.Port }
+    $report = {
+        param([string]$Result, [string]$Reason)
+        if ($Result -eq 'failed') { Write-Host $Reason -ForegroundColor Red } else { Write-Host $Reason }
+        return @{ Result = $Result; Reason = $Reason }
+    }
+    $named = "The Ollama server local-ai started (PID $id)"
+    $keeps = "so the Ollama server local-ai started (PID $id) keeps running"
+    if (-not (Test-LocalHostName -HostName $uri.Host)) {
+        return & $report 'stale' "Ollama at $Url runs on another computer, so stop stops no Ollama server for it."
+    }
+    $found = Get-RecordedProcessState -Record $Record
+    if ($found -eq 'other') { return & $report 'stale' "$named no longer runs, so stop leaves Ollama as it is." }
+    if ($found -eq 'unreadable') { return & $report 'failed' "$named still runs, but /proc does not show which program it is, so it was not stopped." }
+    # Stopping the server unloads every model it holds, also one another program loaded.
+    $others = @()
+    try {
+        $ps = Invoke-RestMethod -Uri "$Url/api/ps" -UseBasicParsing -TimeoutSec 5
+        $others = @(foreach ($model in @($ps.models)) {
+                if (-not $model) { continue }
+                $names = @([string]$model.name, [string]$model.model)
+                if (-not ($names -contains $Alias -or $names -contains "${Alias}:latest")) { [string]$model.name }
+            })
+    } catch {
+        $why = $_.Exception.Message
+        # Without a server on the port no model is loaded, so the stop cuts nothing off.
+        if (Get-PortOwner -Port $port) {
+            return & $report 'kept' ("Ollama does not list its loaded models at $Url/api/ps ($why), so stop cannot tell whether another program uses it, " +
+                "$keeps; run 'local-ai stop' again.")
+        }
+    }
+    if ($others.Count -gt 0) {
+        return & $report 'kept' ("Ollama still has $($others -join ', ') loaded, which another program may be using, $keeps. Ollama unloads an idle " +
+            "model after its keep-alive (5 minutes by default); run 'local-ai stop' again then.")
+    }
+    # The launcher's services have stopped by now, so a connection from outside the server is another program's, such as a coding tool on the /v1 endpoint.
+    try {
+        $clients = @(Get-LoopbackClient -Port $port -Exclude @($PID, $id) | Where-Object { -not (Test-ProcessDescendant -ProcessId $_.Id -AncestorId $id) })
+    } catch {
+        return & $report 'kept' "Cannot tell which programs are connected to Ollama on port $port ($($_.Exception.Message)), $keeps; run 'local-ai stop' again."
+    }
+    if ($clients.Count -gt 0) {
+        $who = @($clients | ForEach-Object { if ($_.Name) { "$($_.Name) (PID $($_.Id))" } elseif ($_.Id -gt 0) { "PID $($_.Id)" } else { "another user's program" } }) -join ', '
+        return & $report 'kept' "Ollama at $Url still has connections from $who, which may still use it, $keeps; run 'local-ai stop' again once they are done."
+    }
+    $result = Stop-LocalAIService -Name 'Ollama' -Record $Record -TimeoutSeconds ([math]::Min(10, $TimeoutSeconds))
+    if ($result -eq 'stopped') { return & $report 'stopped' "Stopped the Ollama server local-ai started (PID $id), with the models it held." }
+    if ($result -eq 'stale') { return & $report 'stopped' "$named ended before stop reached it." }
+    return & $report 'failed' "$named, or its port $port, is still in use; see above."
+}
+
 # Quit the Ollama app that the state.json record $Record says local-ai started, for the server at $Url, printing why; returns @{ Result; Reason }, Reason
 # being the last line printed. Result: 'stale' when $Url is not on this PC or the app no longer runs as recorded; 'kept' when /api/ps lists a model other
 # than $Alias or cannot say, another program holds a connection to the port, or the app runs in another Windows session or shows a window; 'stopped' once
 # it ended, through the tray's own quit (WM_CLOSE) within $TimeoutSeconds or by itself; 'forced' after taskkill /T /F (Stop-LocalAIService) of its tree,
 # or of its recorded server when only that still ran; 'failed' when it cannot be inspected or still runs afterwards. Kills nothing else.
+# On Linux Stop-OllamaServe does the work.
 function Stop-OllamaApp {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Called by the stop and uninstall verbs, which offer no -WhatIf.')]
@@ -4780,6 +5398,7 @@ function Stop-OllamaApp {
         [AllowEmptyString()][string]$Alias = '',
         [ValidateRange(1, 300)][int]$TimeoutSeconds = 20
     )
+    if (-not (Test-LocalAIWindows)) { return Stop-OllamaServe -Record $Record -Url $Url -Alias $Alias -TimeoutSeconds $TimeoutSeconds }
     $id = [int]$Record.Pid
     $uri = [uri]$Url
     $port = if ([int]$Record.Port -gt 0) { [int]$Record.Port } else { $uri.Port }
@@ -4970,7 +5589,8 @@ function Stop-LocalAI {
             }
         } elseif ($answers) {
             # Also an app local-ai started but could not tell apart, which Wait-OllamaServer says when it starts it.
-            Write-Host 'Ollama keeps running, since state.json records no Ollama app that local-ai started.'
+            $what = if (Test-LocalAIWindows) { 'app' } else { 'server' }
+            Write-Host "Ollama keeps running, since state.json records no Ollama $what that local-ai started."
         }
     }
 
@@ -5306,13 +5926,25 @@ function Get-StatusOllamaSection {
     } catch {
         $reason = $_.Exception.Message
     }
+    $onWindows = Test-LocalAIWindows
     if (-not $data.version) {
-        & $add 'down' "Ollama does not answer at $Url/api/version ($reason). Start the Ollama app from the Start menu, wait for its tray icon, then run 'local-ai start'."
+        $fix = if ($onWindows) { "Start the Ollama app from the Start menu, wait for its tray icon, then run 'local-ai start'." } else { "Run 'local-ai start', which starts it." }
+        & $add 'down' "Ollama does not answer at $Url/api/version ($reason). $fix"
         return $section
     }
     $recorded = if ($stamped -and $stamped -ne $data.version) { "; install recorded $stamped" } else { '' }
     & $add 'fact' "Ollama $($data.version) answers at $Url$recorded."
-    if ($data.startedByLauncher -and $appState -eq 'match') {
+    if (-not $onWindows -and $data.startedByLauncher) {
+        # Linux has no Ollama app: local-ai runs 'ollama serve' itself, and /proc shows every process.
+        & $add 'fact' "Started by local-ai ('ollama serve', PID $($data.appPid)); local-ai stop stops it."
+    } elseif (-not $onWindows) {
+        if ($appState -eq 'other') {
+            & $add 'info' "state.json records an 'ollama serve' local-ai started (PID $($App.Pid)), but it no longer runs; local-ai stop drops that record."
+        } elseif ($appState) {
+            & $add 'info' "state.json records an 'ollama serve' local-ai started (PID $($App.Pid)) for port $($App.Port), not for $Url; local-ai stop stops it."
+        }
+        & $add 'fact' 'Not started by local-ai, such as a system service; local-ai stop leaves it running.'
+    } elseif ($data.startedByLauncher -and $appState -eq 'match') {
         & $add 'fact' "Started by local-ai (app PID $($data.appPid)); local-ai stop quits it."
     } elseif ($data.startedByLauncher) {
         & $add 'info' ("Started by local-ai (app PID $($data.appPid)), but this window may not inspect the app, as when it was started from an elevated " +
@@ -5335,9 +5967,15 @@ function Get-StatusOllamaSection {
             $data.listeners = @(Get-ListenerAddress -Port $uri.Port)
             $exposed = @(Select-ExposedAddress -Address $data.listeners)
             if ($exposed.Count -gt 0) {
+                $fix = if ($onWindows) {
+                    "Turn off 'Expose Ollama to the network' in the Ollama app's settings, make sure OLLAMA_HOST is unset or names 127.0.0.1, then quit and " +
+                    'restart the Ollama app.'
+                } else {
+                    "The 'ollama serve' local-ai starts listens on 127.0.0.1 only, so this is another server, such as a system service; make it listen on " +
+                    '127.0.0.1 only (OLLAMA_HOST=127.0.0.1 in its settings) and restart it.'
+                }
                 & $add 'degraded' ("Ollama IS OPEN TO THE NETWORK: port $($uri.Port) listens on $($exposed -join ', '), not only on 127.0.0.1 or ::1, so other " +
-                    "devices that reach this PC can use it. Turn off 'Expose Ollama to the network' in the Ollama app's settings, make sure OLLAMA_HOST " +
-                    'is unset or names 127.0.0.1, then quit and restart the Ollama app.')
+                    "devices that reach this PC can use it. $fix")
             } elseif ($data.listeners.Count -gt 0) {
                 & $add 'fact' "It listens on $($data.listeners -join ', ') port $($uri.Port) only."
             }
@@ -5655,7 +6293,7 @@ function Get-StatusServiceSection {
 }
 
 # Return the status section for the GPU, from the driver version and memory use nvidia-smi reports, and for OLLAMA_KV_CACHE_TYPE in this process and
-# in the User environment. 'degraded' when nvidia-smi is missing or fails. Runs nvidia-smi only.
+# in the User environment, which Linux does not have. 'degraded' when nvidia-smi is missing or fails. Runs nvidia-smi only.
 function Get-StatusSystemSection {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -5683,8 +6321,12 @@ function Get-StatusSystemSection {
     $user = [Environment]::GetEnvironmentVariable('OLLAMA_KV_CACHE_TYPE', 'User')
     $section.Data.kvCacheType = [ordered]@{ process = $process; user = $user }
     $shown = { param([string]$Value) if ($Value) { "'$Value'" } else { 'unset' } }
-    & $add 'fact' ("OLLAMA_KV_CACHE_TYPE is $(& $shown $process) in this window and $(& $shown $user) in the User environment, which programs " +
-        'started later inherit; unset means f16.')
+    if (Test-LocalAIWindows) {
+        & $add 'fact' ("OLLAMA_KV_CACHE_TYPE is $(& $shown $process) in this window and $(& $shown $user) in the User environment, which programs " +
+            'started later inherit; unset means f16.')
+    } else {
+        & $add 'fact' "OLLAMA_KV_CACHE_TYPE is $(& $shown $process) in this shell, which the 'ollama serve' that local-ai starts inherits; unset means f16."
+    }
     return $section
 }
 
@@ -5853,7 +6495,8 @@ function Get-StatusPinSection {
 }
 
 # Return the status section of doctor checks, which never change the exit code: the PowerShell version, Group Policy execution policies, Zone.Identifier
-# marks in $RepoRoot, and the page file, with advice while $Settings has Images.UnloadChat on. Reads only.
+# marks in $RepoRoot, and the page file, with advice while $Settings has Images.UnloadChat on; on Linux, where those three are no matter, only the
+# PowerShell version. Reads only.
 function Get-StatusDoctorSection {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -5866,6 +6509,7 @@ function Get-StatusDoctorSection {
     $add = { param([string]$Level, [string]$Text) $section.Lines.Add([ordered]@{ level = $Level; text = $Text }) }
     $data.powerShell = [string]$PSVersionTable.PSVersion
     & $add 'fact' "PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))."
+    if (-not (Test-LocalAIWindows)) { return $section }
 
     try {
         $policies = @(Get-ExecutionPolicy -List)
@@ -10164,10 +10808,10 @@ function Get-LocalAIVerb {
     # private copy there; Warn runs it, so status can report both. Linux: $false refuses the verb there before
     # it touches anything.
     return @{
-        install   = @{ Function = 'Install-LocalAI'; Switches = @(); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
-        start     = @{ Function = 'Start-LocalAI'; Switches = @('NoBrowser'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Fail'; Redirected = 'Refuse'; Linux = $false }
-        stop      = @{ Function = 'Stop-LocalAI'; Switches = @(); SettingsOptional = $true; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
-        status    = @{ Function = 'Get-LocalAIStatus'; Switches = @('Json'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Probe'; Redirected = 'Warn'; Linux = $false }
+        install   = @{ Function = 'Install-LocalAI'; Switches = @(); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
+        start     = @{ Function = 'Start-LocalAI'; Switches = @('NoBrowser'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Fail'; Redirected = 'Refuse'; Linux = $true }
+        stop      = @{ Function = 'Stop-LocalAI'; Switches = @(); SettingsOptional = $true; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
+        status    = @{ Function = 'Get-LocalAIStatus'; Switches = @('Json'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Probe'; Redirected = 'Warn'; Linux = $true }
         update    = @{ Function = 'Update-LocalAI'; Switches = @('Tools', 'Rollback'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
         uninstall = @{ Function = 'Uninstall-LocalAI'; Switches = @('RemoveData'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }
         shortcuts = @{ Function = 'Set-LocalAIShortcut'; Switches = @('Remove'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $false }

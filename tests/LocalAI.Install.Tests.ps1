@@ -132,7 +132,7 @@ Describe 'Wait-OllamaServer' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'runs ollama list once on the console, then polls until the server answers' {
+    It 'runs ollama list once on the console, then polls until the server answers' -Tag 'Windows' {
         $calls = @{ Count = 0 }
         Mock Invoke-RestMethod -ModuleName LocalAI -MockWith {
             $calls.Count++
@@ -147,7 +147,7 @@ Describe 'Wait-OllamaServer' {
         }
     }
 
-    It 'throws naming the URL and the reason after the timeout, never running serve' {
+    It 'throws naming the URL and the reason after the timeout, never running serve' -Tag 'Windows' {
         Mock Invoke-RestMethod -ModuleName LocalAI -MockWith { throw 'Unable to connect to the remote server' }
         { Wait-OllamaServer -Url 'http://127.0.0.1:11434' -TimeoutSeconds 1 6>$null } |
             Should -Throw -ExpectedMessage '*did not answer at http://127.0.0.1:11434/api/version within 1 s (Unable to connect*'
@@ -155,7 +155,7 @@ Describe 'Wait-OllamaServer' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $ArgumentList -contains 'serve' }
     }
 
-    It 'adds the ollama list error to the timeout message' {
+    It 'adds the ollama list error to the timeout message' -Tag 'Windows' {
         Mock Invoke-RestMethod -ModuleName LocalAI -MockWith { throw 'Unable to connect to the remote server' }
         Mock Invoke-Native -ModuleName LocalAI -MockWith { throw "'ollama list' failed with exit code 1." }
         { Wait-OllamaServer -Url 'http://127.0.0.1:11434' -TimeoutSeconds 1 6>$null } |
@@ -169,7 +169,7 @@ Describe 'Wait-OllamaServer' {
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'only polls while OllamaSetup.exe runs, then throws naming the upgrade, starting nothing' {
+    It 'only polls while OllamaSetup.exe runs, then throws naming the upgrade, starting nothing' -Tag 'Windows' {
         Mock Test-OllamaSetupRunning -ModuleName LocalAI -MockWith { $true }
         Mock Invoke-RestMethod -ModuleName LocalAI -MockWith { throw 'Unable to connect to the remote server' }
         $printed = $null
@@ -186,7 +186,7 @@ Describe 'Wait-OllamaServer' {
         @($printed | Where-Object { "$_" -like '*waiting for the upgrade*' }).Count | Should -Be 1
     }
 
-    It 'claims no app it started through ollama list, whose path it cannot know, and says stop leaves it running' {
+    It 'claims no app it started through ollama list, whose path it cannot know, and says stop leaves it running' -Tag 'Windows' {
         $calls = @{ Count = 0 }
         Mock Invoke-RestMethod -ModuleName LocalAI -MockWith {
             $calls.Count++
@@ -204,7 +204,7 @@ Describe 'Wait-OllamaServer' {
         Should -Invoke Get-OllamaAppProcess -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'only polls a server on another computer, starting nothing here, and throws naming it after the timeout' {
+    It 'only polls a server on another computer, starting nothing here, and throws naming it after the timeout' -Tag 'Windows' {
         Mock Test-LocalHostName -ModuleName LocalAI -MockWith { $false }
         $calls = @{ Count = 0 }
         Mock Invoke-RestMethod -ModuleName LocalAI -MockWith {
@@ -228,7 +228,7 @@ Describe 'Wait-OllamaServer' {
         Should -Invoke Get-PortOwner -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'only polls while another program holds the port, and throws naming it after the timeout' {
+    It 'only polls while another program holds the port, and throws naming it after the timeout' -Tag 'Windows' {
         Mock Get-PortOwner -ModuleName LocalAI -MockWith { [pscustomobject]@{ Id = 4321; Name = 'java'; Path = 'C:\Tools\java.exe'; StartTicks = 5 } }
         Mock Invoke-RestMethod -ModuleName LocalAI -MockWith { throw 'The operation has timed out.' }
         $printed = $null
@@ -245,7 +245,7 @@ Describe 'Wait-OllamaServer' {
         Should -Invoke Start-OllamaApp -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'starts the app once the program that held the port has left it' {
+    It 'starts the app once the program that held the port has left it' -Tag 'Windows' {
         $world = @{ Calls = 0 }
         Mock Get-PortOwner -ModuleName LocalAI -MockWith { if ($world.Calls -lt 2) { [pscustomobject]@{ Id = 4321; Name = $null; Path = $null; StartTicks = 5 } } }
         Mock Invoke-RestMethod -ModuleName LocalAI -MockWith {
@@ -292,7 +292,7 @@ Describe 'Wait-OllamaServer' {
             Should -Invoke Get-OllamaAppProcess -ModuleName LocalAI -Times 0 -Exactly
         }
 
-        It 'starts the app itself, not through ollama list, and returns the record of the app it started' {
+        It 'starts the app itself, not through ollama list, and returns the record of the app it started' -Tag 'Windows' {
             $output = @(Wait-OllamaServer -Url 'http://127.0.0.1:11434' -PassThru -How 'install' 6>&1)
             $result = @($output | Where-Object { $_ -isnot [System.Management.Automation.InformationRecord] })[0]
             $printed = @($output | Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { "$($_.MessageData)" }) -join "`n"
@@ -316,7 +316,7 @@ Describe 'Wait-OllamaServer' {
             Write-LocalAIState -Path (Join-Path $TestDrive 'app-record.json') -State @{ Ollama = @{ App = $app } }
         }
 
-        It 'still returns the version string without -PassThru, listing no apps' {
+        It 'still returns the version string without -PassThru, listing no apps' -Tag 'Windows' {
             $output = @(Wait-OllamaServer -Url 'http://127.0.0.1:11434' 6>&1)
             @($output | Where-Object { $_ -is [string] }) | Should -Be @('0.40.13')
             @($output | Where-Object { "$_" -like '*Started the Ollama app*' }).Count | Should -Be 0
@@ -324,7 +324,7 @@ Describe 'Wait-OllamaServer' {
             Should -Invoke Get-OllamaAppProcess -ModuleName LocalAI -Times 0 -Exactly
         }
 
-        It 'claims no app when <Case>' -ForEach @(
+        It 'claims no app when <Case>' -Tag 'Windows' -ForEach @(
             @{ Case = 'an app already ran before the start'; Setup = 'before'; Says = $false }
             @{ Case = 'another program holds the port'; Setup = 'foreign listener'; Says = $true }
             @{ Case = 'two apps began'; Setup = 'two apps'; Says = $true }
@@ -354,7 +354,7 @@ Describe 'Wait-OllamaServer' {
             $printed | Should -Not -BeLike '*Started the Ollama app (PID*'
         }
 
-        It 'starts the app once the upgrade has finished, but claims none, as the installer starts one too' {
+        It 'starts the app once the upgrade has finished, but claims none, as the installer starts one too' -Tag 'Windows' {
             $world.Fails = 4
             Mock Test-OllamaSetupRunning -ModuleName LocalAI -MockWith {
                 $world.Setup++
@@ -371,14 +371,14 @@ Describe 'Wait-OllamaServer' {
             @($printed | Where-Object { "$_" -like '*Started the Ollama app (PID*' }).Count | Should -Be 0
         }
 
-        It 'names the app in the timeout message when starting it failed' {
+        It 'names the app in the timeout message when starting it failed' -Tag 'Windows' {
             Mock Start-OllamaApp -ModuleName LocalAI -MockWith { throw 'Access is denied.' }
             Mock Invoke-RestMethod -ModuleName LocalAI -MockWith { throw 'Unable to connect to the remote server' }
             { Wait-OllamaServer -Url 'http://127.0.0.1:11434' -TimeoutSeconds 1 -PassThru 6>$null } |
                 Should -Throw -ExpectedMessage "*Starting it with '$appExe' failed: Access is denied.*"
         }
 
-        It 'names the app it started in the timeout message, as stop leaves an app it never claimed running' {
+        It 'names the app it started in the timeout message, as stop leaves an app it never claimed running' -Tag 'Windows' {
             Mock Invoke-RestMethod -ModuleName LocalAI -MockWith { throw 'Unable to connect to the remote server' }
             { Wait-OllamaServer -Url 'http://127.0.0.1:11434' -TimeoutSeconds 1 -PassThru 6>$null } |
                 Should -Throw -ExpectedMessage '*within 1 s (Unable to connect to the remote server). The Ollama app local-ai started (PID 100) may still come up; local-ai stop leaves it running.*'
@@ -1024,7 +1024,7 @@ Describe 'Install-LocalAI' {
         $env:OLLAMA_MODELS = $savedStore
     }
 
-    It 'keeps the cut-off install-stamp.json recorded for an Open WebUI it left as it was, and records none it does not know' -ForEach @(
+    It 'keeps the cut-off install-stamp.json recorded for an Open WebUI it left as it was, and records none it does not know' -Tag 'Windows' -ForEach @(
         @{ Case = 'recorded'; Recorded = @{ Version = '0.12.4'; ExcludeNewer = '2026-10-01T00:00:00Z' }; Expected = '2026-10-01T00:00:00Z' }
         @{ Case = 'never recorded'; Recorded = @{ Version = '0.12.4' }; Expected = $null }
     ) {
@@ -1038,7 +1038,7 @@ Describe 'Install-LocalAI' {
         if ($null -eq $Expected) { $entry.ContainsKey('ExcludeNewer') | Should -BeFalse } else { $entry.ExcludeNewer | Should -BeExactly $Expected }
     }
 
-    It 'installs Ollama, uv, Git, the chat model, Open WebUI, ComfyUI and the checkpoint and writes the stamp and state, returning 0' {
+    It 'installs Ollama, uv, Git, the chat model, Open WebUI, ComfyUI and the checkpoint and writes the stamp and state, returning 0' -Tag 'Windows' {
         $printed = @(Install-LocalAI -Context $context 6>&1)
         @($printed | Where-Object { $_ -is [int] }) | Should -Be @(0)
         ($printed -join "`n") | Should -BeLike '*Open WebUI 0.12.4 is installed, as are ComfyUI and DreamShaperXL_Lightning.safetensors.*'
@@ -1085,7 +1085,7 @@ Describe 'Install-LocalAI' {
         $state.Images.VerifiedFiles[$checkpointSha].Length | Should -Be 6939220250
     }
 
-    It 'installs Git in the images step: after the chat parts and the file tools, before ComfyUI and the checkpoint' {
+    It 'installs Git in the images step: after the chat parts and the file tools, before ComfyUI and the checkpoint' -Tag 'Windows' {
         $context.Settings.Files.Root = 'C:\Users\User\Documents'
         $order = New-Object System.Collections.Generic.List[string]
         Mock Install-WingetPackage -ModuleName LocalAI -MockWith { $order.Add($Package.Id); 'present' }
@@ -1102,7 +1102,7 @@ Describe 'Install-LocalAI' {
         $order | Should -Be @('Ollama.Ollama', 'astral-sh.uv', 'ChatModel', 'OpenWebUI', 'Files', 'Git.Git', 'ComfyUI', 'ImageModel')
     }
 
-    It 'still installs the chat model and Open WebUI when Git fails, warns that images are not set up, and returns 2' {
+    It 'still installs the chat model and Open WebUI when Git fails, warns that images are not set up, and returns 2' -Tag 'Windows' {
         $said = 'winget could not install Git.Git (exit code 0x8A15000F); see C:\x\winget-Git.Git.log.'
         Mock Install-WingetPackage -ModuleName LocalAI -ParameterFilter { $Package.Id -eq 'Git.Git' } -MockWith { throw $said }
         $output = @(Install-LocalAI -Context $context 3>&1 6>&1)
@@ -1122,7 +1122,7 @@ Describe 'Install-LocalAI' {
         $stamp.ContainsKey('Images') | Should -BeFalse
     }
 
-    It 'stops with no chat model when <Id> fails, as before' -ForEach @(
+    It 'stops with no chat model when <Id> fails, as before' -Tag 'Windows' -ForEach @(
         @{ Id = 'Ollama.Ollama' }
         @{ Id = 'astral-sh.uv' }
     ) {
@@ -1132,13 +1132,13 @@ Describe 'Install-LocalAI' {
         Should -Invoke Install-WingetPackage -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $Package.Id -eq 'Git.Git' }
     }
 
-    It 'passes the checkpoint record state.json keeps to the checkpoint step' {
+    It 'passes the checkpoint record state.json keeps to the checkpoint step' -Tag 'Windows' {
         Write-LocalAIState -Path (Join-Path $root 'state.json') -State @{ Images = @{ VerifiedFiles = @{ $checkpointSha = @{ Length = 1; WriteTicks = 2 } } } }
         $null = Install-LocalAI -Context $context 6>$null
         Should -Invoke Install-ImageModel -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Verified[$checkpointSha] -is [hashtable] }
     }
 
-    It 'records no ComfyUI.Ref for a checkout at another commit' {
+    It 'records no ComfyUI.Ref for a checkout at another commit' -Tag 'Windows' {
         Mock Install-ComfyUI -ModuleName LocalAI -MockWith {
             Write-Warning 'ComfyUI in C:\Users\User\ComfyUI is at commit abcdef0123456789abcdef0123456789abcdef01.'
             @{ Commit = 'abcdef0123456789abcdef0123456789abcdef01'; Pinned = $false; Python = $comfyPython; PythonVersion = '3.13.14'; Torch = '2.14.1+cu130' }
@@ -1151,7 +1151,7 @@ Describe 'Install-LocalAI' {
         $stamp.ComfyUI.Ref | Should -BeNullOrEmpty
     }
 
-    It 'records in the stamp whether install cloned the ComfyUI checkout, which uninstall -RemoveData reads' {
+    It 'records in the stamp whether install cloned the ComfyUI checkout, which uninstall -RemoveData reads' -Tag 'Windows' {
         Install-LocalAI -Context $context 6>$null | Should -Be 0
         (Read-LocalAIState -Path (Join-Path $root 'install-stamp.json')).ComfyUI.Cloned | Should -BeFalse
         Mock Install-ComfyUI -ModuleName LocalAI -MockWith {
@@ -1161,7 +1161,7 @@ Describe 'Install-LocalAI' {
         (Read-LocalAIState -Path (Join-Path $root 'install-stamp.json')).ComfyUI.Cloned | Should -BeTrue
     }
 
-    It 'skips Git, ComfyUI and the checkpoint when Images.Enabled is off' {
+    It 'skips Git, ComfyUI and the checkpoint when Images.Enabled is off' -Tag 'Windows' {
         $context.Settings.Images.Enabled = $false
         Install-LocalAI -Context $context 6>$null | Should -Be 0
         Should -Invoke Install-WingetPackage -ModuleName LocalAI -Times 2 -Exactly
@@ -1171,7 +1171,7 @@ Describe 'Install-LocalAI' {
         (Read-LocalAIState -Path (Join-Path $root 'install-stamp.json')).ContainsKey('ComfyUI') | Should -BeFalse
     }
 
-    It 'warns and returns 2 when <Step> fails, keeping the chat part of the stamp' -ForEach @(
+    It 'warns and returns 2 when <Step> fails, keeping the chat part of the stamp' -Tag 'Windows' -ForEach @(
         @{ Step = 'ComfyUI'; Command = 'Install-ComfyUI'; Message = 'torch 2.14.1 finds no CUDA device.' }
         @{ Step = 'the checkpoint'; Command = 'Install-ImageModel'; Message = 'The checkpoint has 5 bytes, but Images.Size pins 6939220250.' }
     ) {
@@ -1188,14 +1188,14 @@ Describe 'Install-LocalAI' {
         Should -Invoke Set-LocalAIKeepAwake -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { -not $Enabled }
     }
 
-    It 'writes no checkpoint step after ComfyUI fails' {
+    It 'writes no checkpoint step after ComfyUI fails' -Tag 'Windows' {
         Mock Install-ComfyUI -ModuleName LocalAI -MockWith { throw 'ComfyUI.Dir holds files but is not a git checkout.' }
         $null = Install-LocalAI -Context $context 3>$null 6>$null
         Should -Invoke Install-ImageModel -ModuleName LocalAI -Times 0 -Exactly
         (Read-LocalAIState -Path (Join-Path $root 'install-stamp.json')).ContainsKey('ComfyUI') | Should -BeFalse
     }
 
-    It 'drops the image entries an earlier install stamped when <Step> fails, so start cannot trust them' -ForEach @(
+    It 'drops the image entries an earlier install stamped when <Step> fails, so start cannot trust them' -Tag 'Windows' -ForEach @(
         @{ Step = 'ComfyUI'; Command = 'Install-ComfyUI'; KeepsComfyUI = $false }
         @{ Step = 'the checkpoint'; Command = 'Install-ImageModel'; KeepsComfyUI = $true }
     ) {
@@ -1209,32 +1209,32 @@ Describe 'Install-LocalAI' {
         if ($KeepsComfyUI) { $stamp.ComfyUI.Python | Should -Be $comfyPython }
     }
 
-    It 'keeps the image entries of an earlier install while Images.Enabled is off' {
+    It 'keeps the image entries of an earlier install while Images.Enabled is off' -Tag 'Windows' {
         Write-LocalAIState -Path (Join-Path $root 'install-stamp.json') -State @{ ComfyUI = @{ Python = 'C:\old\python.exe' } }
         $context.Settings.Images.Enabled = $false
         $null = Install-LocalAI -Context $context 6>$null
         (Read-LocalAIState -Path (Join-Path $root 'install-stamp.json')).ComfyUI.Python | Should -Be 'C:\old\python.exe'
     }
 
-    It 'warns and returns 2 when the image workflow files do not load, which turns images off at start' {
+    It 'warns and returns 2 when the image workflow files do not load, which turns images off at start' -Tag 'Windows' {
         $context.Settings.Images.Workflow = Write-TestFile ((Split-Path $root -Leaf) + '\broken.json') '{ "3": '
         $output = @(Install-LocalAI -Context $context 3>&1 6>$null)
         @($output | Where-Object { $_ -is [int] }) | Should -Be @(2)
         "$(@($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })[0])" | Should -BeLike "Images are not set up: Cannot read Images.Workflow '*broken.json'*"
     }
 
-    It 'keeps the PC awake while it runs and hands sleep back afterwards' {
+    It 'keeps the PC awake while it runs and hands sleep back afterwards' -Tag 'Windows' {
         $null = Install-LocalAI -Context $context 6>$null
         Should -Invoke Set-LocalAIKeepAwake -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Enabled }
         Should -Invoke Set-LocalAIKeepAwake -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { -not $Enabled }
     }
 
-    It 'checks free space for Model.Size when the model is not pulled' {
+    It 'checks free space for Model.Size when the model is not pulled' -Tag 'Windows' {
         $null = Install-LocalAI -Context $context 6>$null
         Should -Invoke Test-FreeSpace -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $RequiredBytes -eq 8280963937 }
     }
 
-    It 'skips the free-space check when the pulled blobs match the pins' {
+    It 'skips the free-space check when the pulled blobs match the pins' -Tag 'Windows' {
         Mock Get-OllamaModelBlob -ModuleName LocalAI -MockWith {
             [pscustomobject]@{ Digest = $context.Settings.Model.Sha256; Path = 'C:\models\blobs\w' }
             [pscustomobject]@{ Digest = $context.Settings.Model.ProjectorSha256; Path = 'C:\models\blobs\p' }
@@ -1243,7 +1243,7 @@ Describe 'Install-LocalAI' {
         Should -Invoke Test-FreeSpace -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'counts only the blobs the store does not hold yet' {
+    It 'counts only the blobs the store does not hold yet' -Tag 'Windows' {
         # The weights of an older alias already sit in the store under their digest.
         $null = Write-TestFile ((Split-Path $root -Leaf) + "\models\blobs\sha256-$pin") ('x' * 1000)
         $null = Install-LocalAI -Context $context 6>$null
@@ -1252,7 +1252,7 @@ Describe 'Install-LocalAI' {
         }
     }
 
-    It 'checks free space and waits for the server only after winget when Ollama is missing' {
+    It 'checks free space and waits for the server only after winget when Ollama is missing' -Tag 'Windows' {
         Mock Get-Command -ModuleName LocalAI -ParameterFilter { $Name -eq 'ollama' }
         $null = Install-LocalAI -Context $context 6>$null
         Should -Invoke Get-OllamaModelBlob -ModuleName LocalAI -Times 0 -Exactly
@@ -1269,14 +1269,14 @@ Describe 'Install-LocalAI' {
         Should -Invoke Set-LocalAIKeepAwake -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { -not $Enabled }
     }
 
-    It 'checks the bind address when OLLAMA_HOST names this PC by a LAN address' {
+    It 'checks the bind address when OLLAMA_HOST names this PC by a LAN address' -Tag 'Windows' {
         Mock Resolve-OllamaUrl -ModuleName LocalAI -MockWith { 'http://192.0.2.20:11434' }
         $null = Install-LocalAI -Context $context 6>$null
         Should -Invoke Test-LocalHostName -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $HostName -eq '192.0.2.20' }
         Should -Invoke Test-LoopbackListener -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { $Port -eq 11434 }
     }
 
-    It 'skips the bind check for Ollama on another computer' {
+    It 'skips the bind check for Ollama on another computer' -Tag 'Windows' {
         Mock Resolve-OllamaUrl -ModuleName LocalAI -MockWith { 'http://203.0.113.5:11434' }
         Mock Test-LocalHostName -ModuleName LocalAI -MockWith { $false }
         $printed = @(Install-LocalAI -Context $context 6>&1 | ForEach-Object { "$_" }) -join "`n"
@@ -1284,14 +1284,14 @@ Describe 'Install-LocalAI' {
         Should -Invoke Test-LoopbackListener -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'keeps stamp entries written by other steps, the file tools included while Files.Root is empty' {
+    It 'keeps stamp entries written by other steps, the file tools included while Files.Root is empty' -Tag 'Windows' {
         Write-LocalAIState -Path (Join-Path $root 'install-stamp.json') -State @{ Files = @{ McpoVersion = '0.0.20' } }
         $null = Install-LocalAI -Context $context 6>$null
         (Read-LocalAIState -Path (Join-Path $root 'install-stamp.json')).Files.McpoVersion | Should -Be '0.0.20'
         Should -Invoke Install-FilesServer -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'sets up the file tools for Files.Root after Open WebUI and before ComfyUI, and stamps them' {
+    It 'sets up the file tools for Files.Root after Open WebUI and before ComfyUI, and stamps them' -Tag 'Windows' {
         $context.Settings.Files.Root = 'D:\AI-Folder'
         $order = New-Object System.Collections.Generic.List[string]
         Mock Install-OpenWebUI -ModuleName LocalAI -MockWith { $order.Add('OpenWebUI'); @{ Version = '0.12.4'; Path = 'C:\x\open-webui.exe'; Python = '3.12.10' } }
@@ -1313,7 +1313,7 @@ Describe 'Install-LocalAI' {
         }
     }
 
-    It 'keeps the note that it installed Node.js in the stamp when a later file-tool step fails' {
+    It 'keeps the note that it installed Node.js in the stamp when a later file-tool step fails' -Tag 'Windows' {
         $context.Settings.Files.Root = 'D:\AI-Folder'
         # The real step, with winget installing Node.js and mcpo failing after it. Get-Command is mocked here.
         $realStep = (Get-Module LocalAI).ExportedFunctions['Install-FilesServer']
@@ -1329,7 +1329,7 @@ Describe 'Install-LocalAI' {
         $stamp.OpenWebUI.Version | Should -Be '0.12.4'
     }
 
-    It 'keeps the file tools installed and stamped but returns 2 without calling them ready when Test-FilesRoot refuses the folder' {
+    It 'keeps the file tools installed and stamped but returns 2 without calling them ready when Test-FilesRoot refuses the folder' -Tag 'Windows' {
         $context.Settings.Files.Root = 'D:\AI-Folder'
         Mock Test-FilesRoot -ModuleName LocalAI -MockWith {
             Write-Warning "Files.Root 'D:\AI-Folder' is not served, so the file tools are off: it holds 1 file(s) or folder(s) whose names match Files.DenyPatterns: server.key."
@@ -1344,12 +1344,12 @@ Describe 'Install-LocalAI' {
         (Read-LocalAIState -Path (Join-Path $root 'install-stamp.json')).Files.McpoVersion | Should -Be '0.0.20'
     }
 
-    It 'checks no folder while Files.Root is empty' {
+    It 'checks no folder while Files.Root is empty' -Tag 'Windows' {
         $null = Install-LocalAI -Context $context 6>$null
         Should -Invoke Test-FilesRoot -ModuleName LocalAI -Times 0 -Exactly
     }
 
-    It 'hands the file-tools entry an earlier install stamped to the step, so it can tell whether mcpo needs a reinstall' {
+    It 'hands the file-tools entry an earlier install stamped to the step, so it can tell whether mcpo needs a reinstall' -Tag 'Windows' {
         $context.Settings.Files.Root = 'D:\AI-Folder'
         Write-LocalAIState -Path (Join-Path $root 'install-stamp.json') -State @{ Files = @{ McpoVersion = '0.0.19'; With = @('mcp<2') } }
         $null = Install-LocalAI -Context $context 6>$null
@@ -1357,7 +1357,7 @@ Describe 'Install-LocalAI' {
         (Read-LocalAIState -Path (Join-Path $root 'install-stamp.json')).Files.McpoVersion | Should -Be '0.0.20'
     }
 
-    It 'warns once, returns 2, keeps chat and images and drops the old file-tools entry when the file tools fail' {
+    It 'warns once, returns 2, keeps chat and images and drops the old file-tools entry when the file tools fail' -Tag 'Windows' {
         $context.Settings.Files.Root = 'D:\AI-Folder'
         Write-LocalAIState -Path (Join-Path $root 'install-stamp.json') -State @{ Files = @{ McpoVersion = '0.0.19' } }
         Mock Install-FilesServer -ModuleName LocalAI -MockWith { throw 'Node.js 22.11.0 at C:\Program Files\nodejs\node.exe is older than the >=24 it needs.' }
@@ -1373,7 +1373,7 @@ Describe 'Install-LocalAI' {
         Should -Invoke Install-ComfyUI -ModuleName LocalAI -Times 1 -Exactly
     }
 
-    It 'returns 2 when <Step> warns, still writing the stamp' -ForEach @(
+    It 'returns 2 when <Step> warns, still writing the stamp' -Tag 'Windows' -ForEach @(
         @{ Step = 'the loopback check'; Command = 'Test-LoopbackListener'; Result = $false }
         @{ Step = 'winget'; Command = 'Install-WingetPackage'; Result = 'restart' }
         @{ Step = 'the chat model'; Command = 'Install-ChatModel'; Result = $null }
@@ -1393,14 +1393,14 @@ Describe 'Install-LocalAI' {
         Test-Path -LiteralPath (Join-Path $root 'install-stamp.json') | Should -BeTrue
     }
 
-    It 'hands sleep back and writes no stamp when a step fails' {
+    It 'hands sleep back and writes no stamp when a step fails' -Tag 'Windows' {
         Mock Install-ChatModel -ModuleName LocalAI -MockWith { throw 'pull failed' }
         { Install-LocalAI -Context $context 6>$null } | Should -Throw -ExpectedMessage '*pull failed*'
         Should -Invoke Set-LocalAIKeepAwake -ModuleName LocalAI -Times 1 -Exactly -ParameterFilter { -not $Enabled }
         Test-Path -LiteralPath (Join-Path $root 'install-stamp.json') | Should -BeFalse
     }
 
-    It 'records at once the Ollama app its first wait started, so stop quits it also when a later step fails' {
+    It 'records at once the Ollama app its first wait started, so stop quits it also when a later step fails' -Tag 'Windows' {
         $app = @{ Pid = 100; StartTicks = 111; Path = 'C:\Ollama\ollama app.exe'; Port = 11434; StartedTicks = 110; How = 'install' }
         $waits = @{ Count = 0 }
         Mock Wait-OllamaServer -ModuleName LocalAI -MockWith {
@@ -1434,7 +1434,7 @@ Describe 'Install-LocalAI' {
             Mock Test-ProcessDescendant -ModuleName LocalAI -MockWith { $ProcessId -eq 301 -and $AncestorId -eq 300 -and $MaxDepth -eq 1 }
         }
 
-        It 'records the app the installer started when no app ran before' {
+        It 'records the app the installer started when no app ran before' -Tag 'Windows' {
             $printed = @(Install-LocalAI -Context $context 6>&1 | ForEach-Object { "$_" }) -join "`n"
             $printed | Should -BeLike '*The Ollama installer started the Ollama app (PID 300); local-ai stop quits it again.*'
             $app = (Read-LocalAIState -Path (Join-Path $root 'state.json')).Ollama.App
@@ -1444,7 +1444,7 @@ Describe 'Install-LocalAI' {
             $app.Listener.Pid | Should -Be 301
         }
 
-        It 'records no app when one ran before the winget step, or when <Case>' -ForEach @(
+        It 'records no app when one ran before the winget step, or when <Case>' -Tag 'Windows' -ForEach @(
             @{ Case = 'two apps began'; New = @(300, 302) }
             @{ Case = 'none began'; New = @() }
         ) {
