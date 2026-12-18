@@ -9,6 +9,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- Install from a release on Linux: `install.ps1` runs in PowerShell 7, and `update`, `-Rollback`
+  and `uninstall` handle that install; see [On Linux](docs/install.md#on-linux). The release zip
+  now holds `local-ai`.
+
 - The file tools on Linux, on a pinned Node.js that `install` downloads, `update` moves and
   `uninstall` removes. `start` checks `Files.Root` with Linux rules; see
   [The folder check](docs/file-tools.md#the-folder-check).

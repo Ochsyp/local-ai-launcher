@@ -1608,7 +1608,9 @@ Describe 'Invoke-LocalAI' {
             $run.Code | Should -Be @($expected)
             InModuleScope -ModuleName LocalAI -ScriptBlock { $script:TestContext } | Should -BeNullOrEmpty
         }
-        Should -Invoke Invoke-LauncherSelfUpdate -ModuleName LocalAI -Times 2 -Exactly -ParameterFilter { $Context.InstallRoot -eq (Join-Path $TestDrive 'dispatcher-LocalAppData\Programs\local-ai-launcher') }
+        # On Linux the release install lies below XDG_DATA_HOME, which LocalAppData does not change.
+        $installRoot = if (Invoke-ModuleFunction 'Test-LocalAIWindows') { Join-Path $TestDrive 'dispatcher-LocalAppData\Programs\local-ai-launcher' } else { Invoke-ModuleFunction 'Get-LauncherDefaultInstallRoot' }
+        Should -Invoke Invoke-LauncherSelfUpdate -ModuleName LocalAI -Times 2 -Exactly -ParameterFilter { $Context.InstallRoot -eq $installRoot }
         Test-MutexFree -Name $lock | Should -BeTrue
     }
 

@@ -199,8 +199,10 @@ It never deletes:
 
 ## On Linux
 
-On Linux the launcher runs from a git clone, so `update` leaves its own code alone: update it
-with `git pull`. `update -Rollback` and `-Tools` do not apply there.
+A release install updates itself on Linux as [The launcher](#the-launcher) says, and
+`update -Rollback` goes back as on Windows. The new version runs in the same `pwsh`, and there
+are no Start menu shortcuts to bring up to date. A git clone leaves its own code to `git pull`.
+`-Tools` does not apply on Linux.
 
 **uv and Ollama.** `install` downloads them into `~/.local/share/local-ai/tools` and records the
 version it set up in `install-stamp.json`. `start` runs that version, also after a pull that
@@ -226,6 +228,10 @@ old folder once the check of the stack has passed.
 earlier step failed, since the next run needs them. A tool folder whose `local-ai-tool.json`
 does not read stays, and `uninstall` names it. Ollama's models in `~/.ollama` and uv's cache
 and Pythons stay, and `uninstall` says where. There are no shortcuts to remove yet.
+
+For a release install, `uninstall` then deletes the link `~/.local/bin/local-ai` when it leads
+to the launcher's shim, and the launcher's folder at once. Linux lets it delete the files of the
+version that runs.
 
 `uninstall -RemoveData` also deletes `~/.config/local-ai`, which holds `settings.psd1`. It
 deletes no folder that:

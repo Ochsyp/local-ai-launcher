@@ -2,13 +2,16 @@
 #                LOCAL AI LAUNCHER INSTALL
 # -------------------------------------------------------
 #
-# Installs the launcher from a GitHub release into %LOCALAPPDATA%\Programs\local-ai-launcher: the
-# latest release, or the release -Tag vX.Y.Z. It checks the release as local-ai update does, puts
-# it into versions\<tag>, and has that version's own LocalAI.psm1 write the shim local-ai.cmd and
-# the file current. -AddToPath adds the folder to the user's Path, and -Shortcuts creates the
-# Start menu shortcuts. Every release attaches this file as its asset install.ps1. Run it as a
-# file, or from the web as docs\install.md shows:
+# Installs the launcher from a GitHub release into %LOCALAPPDATA%\Programs\local-ai-launcher, on
+# Linux into ~/.local/share/local-ai-launcher (below XDG_DATA_HOME when that is set): the latest
+# release, or the release -Tag vX.Y.Z. It checks the release as local-ai update does, puts it into
+# versions\<tag>, and has that version's own LocalAI.psm1 write the shim local-ai.cmd, on Linux
+# local-ai, and the file current. -AddToPath adds the folder to the user's Path, on Linux the link
+# ~/.local/bin/local-ai to the shim, and -Shortcuts creates the Start menu shortcuts, on Windows
+# only. Every release attaches this file as its asset install.ps1. Run it as a file, or from the
+# web as docs\install.md shows:
 #   powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 [-Tag vX.Y.Z] [-AddToPath] [-Shortcuts]
+#   pwsh -NoProfile -File ./install.ps1 [-Tag vX.Y.Z] [-AddToPath]          (Linux, PowerShell 7)
 #   irm https://github.com/Ochsyp/local-ai-launcher/releases/download/vX.Y.Z/install.ps1 | iex
 #   & ([scriptblock]::Create((irm <that address>))) -Tag vX.Y.Z -AddToPath
 # Because it may run under iex, it never calls exit, which would close the window, never reads its
@@ -130,14 +133,20 @@ function Format-AppDataRedirection {
         "into that package's private stores $store and $roaming instead")
 }
 
-# Return the folder of a release install, $LocalAppData\Programs\local-ai-launcher, which is not a setting; $null when $LocalAppData is empty or holds a
-# character no path can. Pure.
+# Return the folder of a release install, which is not a setting: $LocalAppData\Programs\local-ai-launcher on Windows, and on Linux local-ai-launcher below
+# $DataHome (Get-LauncherDataHome), beside the launcher's data folder local-ai. $null when that folder is empty, on Linux no full path, or holds a
+# character no path can. Reads only which system this is.
 function Get-LauncherInstallRoot {
     [CmdletBinding()]
     [OutputType([string])]
     param(
-        [AllowEmptyString()][AllowNull()][string]$LocalAppData
+        [AllowEmptyString()][AllowNull()][string]$LocalAppData,
+        [AllowEmptyString()][AllowNull()][string]$DataHome
     )
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+        if (-not $DataHome -or -not $DataHome.StartsWith('/')) { return $null }
+        return "$($DataHome.TrimEnd('/'))/local-ai-launcher"
+    }
     if (-not $LocalAppData) { return $null }
     try {
         return [IO.Path]::Combine($LocalAppData, 'Programs', 'local-ai-launcher')
@@ -145,6 +154,23 @@ function Get-LauncherInstallRoot {
         Write-Verbose "No install folder lies below '$LocalAppData': $($_.Exception.Message)"
         return $null
     }
+}
+
+# Linux: return the folder XDG_DATA_HOME names when it is a full path, else .local/share below HOME when that is one, as the XDG Base Directory
+# Specification asks and the launcher's data folder follows; $null when neither is. Reads only the environment.
+function Get-LauncherDataHome {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    $data = [Environment]::GetEnvironmentVariable('XDG_DATA_HOME')
+    if ($data -and $data.StartsWith('/')) {
+        $folder = $data.TrimEnd('/')
+        if ($folder) { return $folder }
+        return '/'
+    }
+    $homeFolder = [Environment]::GetEnvironmentVariable('HOME')
+    if ($homeFolder -and $homeFolder.StartsWith('/')) { return "$($homeFolder.TrimEnd('/'))/.local/share" }
+    return $null
 }
 
 # Return $Tag, such as 'v1.10.0', as the [version] 1.10.0 when it is a launcher tag: a lowercase v and three whole numbers without leading zeros or a suffix,
@@ -377,12 +403,12 @@ function Get-LauncherFileList {
         [AllowNull()][System.Collections.Generic.List[string]]$Links
     )
     $files = New-Object 'System.Collections.Generic.Dictionary[string,string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)
-    $root = (New-Object IO.DirectoryInfo -ArgumentList $Path).FullName.TrimEnd('\')
+    $root = (New-Object IO.DirectoryInfo -ArgumentList $Path).FullName.TrimEnd('\', '/')
     $pending = New-Object 'System.Collections.Generic.Stack[IO.DirectoryInfo]'
     $pending.Push((New-Object IO.DirectoryInfo -ArgumentList $root))
     while ($pending.Count -gt 0) {
         foreach ($entry in $pending.Pop().GetFileSystemInfos()) {
-            $relative = $entry.FullName.Substring($root.Length + 1).Replace('\', '/')
+            $relative = $entry.FullName.Substring($root.Length + 1).Replace([IO.Path]::DirectorySeparatorChar, '/')
             if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 if ($null -ne $Links) { $Links.Add($relative) }
             } elseif ($entry -is [IO.DirectoryInfo]) {
@@ -484,7 +510,10 @@ function Expand-LauncherArchive {
     )
     $refuse = { param([string]$Why) throw (New-LauncherProblem -Kind 'Refused' -Message $Why) }
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-    $target = [IO.Path]::GetFullPath($Destination).TrimEnd('\')
+    $separator = [IO.Path]::DirectorySeparatorChar
+    # Linux names differ by case, but a release is the same on both, so two entries that differ only in case are refused on both.
+    $inside = if ($separator -eq '\') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $target = [IO.Path]::GetFullPath($Destination).TrimEnd($separator)
     if ([IO.Directory]::Exists($target) -or [IO.File]::Exists($target)) { throw "$target exists already, but a zip is extracted into a new folder only." }
     $zip = $null
     try {
@@ -508,8 +537,8 @@ function Expand-LauncherArchive {
             $segments = $relative.Split('/')
             for ($i = 1; $i -lt $segments.Count; $i++) { $null = $folders.Add(($segments[0..($i - 1)] -join '/')) }
             if ($folder) { $null = $folders.Add($relative) }
-            $full = [IO.Path]::GetFullPath([IO.Path]::Combine($target, $relative.Replace('/', '\')))
-            if (-not $full.StartsWith($target + '\', [StringComparison]::OrdinalIgnoreCase)) { & $refuse "The zip entry '$name' would land outside the folder it is extracted to." }
+            $full = [IO.Path]::GetFullPath([IO.Path]::Combine($target, $relative.Replace('/', $separator)))
+            if (-not $full.StartsWith($target + $separator, $inside)) { & $refuse "The zip entry '$name' would land outside the folder it is extracted to." }
             $total += $entry.Length
             if ($total -gt 256MB) { & $refuse 'The zip holds more than the 256 MB a release may hold.' }
             $plan.Add(@{ Entry = $entry; Full = $full; Folder = $folder; Relative = $relative })
@@ -571,7 +600,7 @@ function Save-LauncherRelease {
     if ($commit -cnotmatch '\A[0-9a-f]{40}\z') { throw "The release $tag names no commit of 40 lowercase hex digits ('$commit')." }
     $version = $tag.Substring(1)
     $name = "local-ai-launcher-$version.zip"
-    $root = [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\')
+    $root = [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\', '/')
     $versions = [IO.Path]::Combine($root, 'versions')
     $target = [IO.Path]::Combine($versions, $tag)
     if ([IO.Directory]::Exists($target)) {
@@ -623,7 +652,10 @@ function Save-LauncherRelease {
         }
         $problems = @(Test-LauncherFolder -Path $folder -Tag $tag -Commit $commit)
         if ($problems.Count -gt 0) { & $refuse "The folder $folderName in the zip does not match its manifest: $($problems -join '; ')." }
-        foreach ($file in @((Get-LauncherFileList -Path $folder).Values)) { Unblock-File -LiteralPath $file -ErrorAction Stop }
+        # Windows marks a downloaded file with the zone it came from; Linux has no such mark.
+        if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+            foreach ($file in @((Get-LauncherFileList -Path $folder).Values)) { Unblock-File -LiteralPath $file -ErrorAction Stop }
+        }
         $null = [IO.Directory]::CreateDirectory($versions)
         [IO.Directory]::Move($folder, $target)
         return @{ Path = $target; Downloaded = $true }
@@ -776,11 +808,78 @@ public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UInt
     # HWND_BROADCAST, WM_SETTINGCHANGE and SMTO_ABORTIFHUNG.
     $null = ('LocalAI.SettingChange' -as [type])::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
 }
+# Linux: return the path of the link local-ai in .local/bin below the home folder $HomeFolder, which install.ps1 -AddToPath makes, as most distributions put
+# that folder on PATH; $null when $HomeFolder is no full path. Pure.
+function Get-LauncherBinLink {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowEmptyString()][AllowNull()][string]$HomeFolder = [Environment]::GetEnvironmentVariable('HOME')
+    )
+    if (-not $HomeFolder -or -not $HomeFolder.StartsWith('/')) { return $null }
+    return "$($HomeFolder.TrimEnd('/'))/.local/bin/local-ai"
+}
+
+# Linux: return $true when $Link is a symbolic link that leads to the shim local-ai in the install folder $Entry, as written or relative to the link's
+# folder; $false for anything else, such as a link to a git checkout's local-ai, a file or nothing. Reads only.
+function Test-LauncherBinLink {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$Entry,
+        [AllowEmptyString()][AllowNull()][string]$Link
+    )
+    if (-not $Link) { return $false }
+    $target = (New-Object IO.FileInfo -ArgumentList $Link).LinkTarget
+    if (-not $target) { return $false }
+    if (-not $target.StartsWith('/')) { $target = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Link), $target) }
+    return [IO.Path]::GetFullPath($target) -ceq [IO.Path]::GetFullPath([IO.Path]::Combine($Entry, 'local-ai'))
+}
+
+# Linux: make $Link a symbolic link to the shim local-ai in the install folder $Entry, creating its folder. Returns $false when it leads there already.
+# Throws, changing nothing, when $Link names anything else, such as a link to a git checkout's local-ai, which stays the person's to move.
+function Add-LauncherBinLink {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by install.ps1 for its -AddToPath, which asks for this change.')]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$Entry,
+        [Parameter(Mandatory)][string]$Link
+    )
+    if (Test-LauncherBinLink -Entry $Entry -Link $Link) { return $false }
+    $info = New-Object IO.FileInfo -ArgumentList $Link
+    if ($info.Exists -or [IO.Directory]::Exists($Link) -or $info.LinkTarget) {
+        $leads = if ($info.LinkTarget) { ", a link to $($info.LinkTarget)," } else { '' }
+        throw "$Link exists already$leads so install.ps1 leaves it alone. Move it aside, then run install.ps1 -AddToPath again."
+    }
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Link))
+    $null = [IO.File]::CreateSymbolicLink($Link, [IO.Path]::Combine($Entry, 'local-ai'))
+    return $true
+}
+
+# Linux: delete $Link when it is a symbolic link to the shim local-ai in the install folder $Entry (Test-LauncherBinLink), and return whether it did; anything
+# else of that name stays.
+function Remove-LauncherBinLink {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the uninstall verb, which asks before it changes anything.')]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$Entry,
+        [AllowEmptyString()][AllowNull()][string]$Link
+    )
+    if (-not (Test-LauncherBinLink -Entry $Entry -Link $Link)) { return $false }
+    [IO.File]::Delete($Link)
+    return $true
+}
+
 # END LAUNCHER RELEASE FUNCTIONS
 
     # Set up the install folder $Root for the version $Tag in $Folder through that version's own src\LocalAI.psm1, whose Install-LocalAILauncher writes
     # the shim and current. It runs in Windows PowerShell on this console with the execution policy RemoteSigned for that run only, as local-ai.cmd does,
-    # so this window's execution policy and session neither matter nor change. Waits for it and returns its exit code.
+    # so this window's execution policy and session neither matter nor change; on Linux in a new run of the pwsh that runs this script. Waits for it and
+    # returns its exit code.
     function Invoke-LauncherSetup {
         [CmdletBinding()]
         [OutputType([int])]
@@ -793,6 +892,11 @@ public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UInt
         $module = [IO.Path]::Combine($Folder, 'src', 'LocalAI.psm1')
         $command = ("`$ErrorActionPreference = 'Stop'; Import-Module $(& $quote $module) -Force; " +
             "`$null = Install-LocalAILauncher -Root $(& $quote $Root) -Tag $(& $quote $Tag)")
+        if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+            # The command as one argument, which pwsh on Linux passes on whole; its output goes to this console, not into the exit code returned.
+            & ([IO.Path]::Combine($PSHOME, 'pwsh')) -NoLogo -NoProfile -NonInteractive -Command $command | Out-Host
+            return [int]$LASTEXITCODE
+        }
         $powershell = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
         # No Windows path holds a double quote, so one pair of them carries the command whole.
         $line = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -Command `"$command`""
@@ -811,10 +915,11 @@ public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UInt
         return [int]$process.ExitCode
     }
 
-    # Install the launcher release $Tag of the GitHub repository $Repo, or its latest release, into $LocalAppData\Programs\local-ai-launcher, as the top of
-    # this file describes, then print the next step: local-ai install, or local-ai status when install-stamp.json in $LocalAppData\local-ai records the parts.
-    # Refuses inside an app package's container, which a probe of $LocalAppData or of the known folder $ShellLocalAppData shows. Refuses too while another
-    # whole version is active there, as moving between versions is update's job. Throws on any failure, saying what changed.
+    # Install the launcher release $Tag of the GitHub repository $Repo, or its latest release, into $LocalAppData\Programs\local-ai-launcher, on Linux into
+    # local-ai-launcher below $DataHome, as the top of this file describes, then print the next step: local-ai install, or local-ai status when
+    # install-stamp.json in the launcher's data folder, local-ai beside that folder, records the parts. On Windows it refuses inside an app package's
+    # container, which a probe of $LocalAppData or of the known folder $ShellLocalAppData shows. Refuses too while another whole version is active there,
+    # as moving between versions is update's job. Throws on any failure, saying what changed.
     function Install-LauncherFromRelease {
         [CmdletBinding()]
         param(
@@ -823,25 +928,41 @@ public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UInt
             [switch]$Shortcuts,
             [string]$Repo = 'Ochsyp/local-ai-launcher',
             [AllowEmptyString()][AllowNull()][string]$LocalAppData = $env:LOCALAPPDATA,
-            [AllowEmptyString()][AllowNull()][string]$ShellLocalAppData = [Environment]::GetFolderPath('LocalApplicationData')
+            [AllowEmptyString()][AllowNull()][string]$ShellLocalAppData = [Environment]::GetFolderPath('LocalApplicationData'),
+            [AllowEmptyString()][AllowNull()][string]$DataHome = (Get-LauncherDataHome),
+            [AllowEmptyString()][AllowNull()][string]$HomeFolder = [Environment]::GetEnvironmentVariable('HOME')
         )
-        if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'install.ps1 installs the launcher on Windows only. Nothing was changed.' }
+        $onWindows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+        # Windows PowerShell 5.1 knows no $IsLinux, which is $null there.
+        $onLinux = -not $onWindows -and (Test-Path -LiteralPath 'variable:IsLinux') -and $IsLinux
+        if (-not $onWindows -and -not $onLinux) { throw 'install.ps1 installs the launcher on Windows and Linux only. Nothing was changed.' }
         $running = $PSVersionTable.PSVersion
-        if ($running.Major -lt 5 -or ($running.Major -eq 5 -and $running.Minor -lt 1)) {
+        if ($onWindows -and ($running.Major -lt 5 -or ($running.Major -eq 5 -and $running.Minor -lt 1))) {
             throw "install.ps1 needs Windows PowerShell 5.1 or later, but this is PowerShell $running. Nothing was changed."
         }
-
-        # Probe both, as local-ai does for its verbs: the container redirects the known folder even while %LOCALAPPDATA% names another one.
-        $redirection = Get-AppDataRedirection -LocalAppData $LocalAppData
-        $sameFolder = [string]::Equals(([string]$ShellLocalAppData).TrimEnd('\'), ([string]$LocalAppData).TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
-        if (-not $redirection -and $ShellLocalAppData -and -not $sameFolder) { $redirection = Get-AppDataRedirection -LocalAppData $ShellLocalAppData }
-        if ($redirection) {
-            throw ("$(Format-AppDataRedirection -Redirection $redirection), so the launcher would land where other windows never see it. Nothing was changed. " +
-                'Run install.ps1 from a console window or Windows Terminal that you open from the Start menu.')
+        if ($onLinux -and $running.Major -lt 7) { throw "install.ps1 needs PowerShell 7 on Linux, but this is PowerShell $running. Nothing was changed." }
+        if ($onLinux -and $Shortcuts) {
+            throw '-Shortcuts creates Start menu shortcuts, which the launcher makes on Windows only so far. Nothing was changed; run install.ps1 without it.'
         }
-        $root = Get-LauncherInstallRoot -LocalAppData $LocalAppData
-        if (-not $root) { throw '%LOCALAPPDATA% names no folder, so install.ps1 does not know where to install the launcher. Nothing was changed.' }
-        $root = [IO.Path]::GetFullPath($root).TrimEnd('\')
+
+        if ($onWindows) {
+            # Probe both, as local-ai does for its verbs: the container redirects the known folder even while %LOCALAPPDATA% names another one.
+            $redirection = Get-AppDataRedirection -LocalAppData $LocalAppData
+            $sameFolder = [string]::Equals(([string]$ShellLocalAppData).TrimEnd('\'), ([string]$LocalAppData).TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
+            if (-not $redirection -and $ShellLocalAppData -and -not $sameFolder) { $redirection = Get-AppDataRedirection -LocalAppData $ShellLocalAppData }
+            if ($redirection) {
+                throw ("$(Format-AppDataRedirection -Redirection $redirection), so the launcher would land where other windows never see it. Nothing was changed. " +
+                    'Run install.ps1 from a console window or Windows Terminal that you open from the Start menu.')
+            }
+        }
+        $root = Get-LauncherInstallRoot -LocalAppData $LocalAppData -DataHome $DataHome
+        if (-not $root -and $onWindows) { throw '%LOCALAPPDATA% names no folder, so install.ps1 does not know where to install the launcher. Nothing was changed.' }
+        if (-not $root) {
+            throw 'HOME is not a full path and XDG_DATA_HOME is not set, so install.ps1 does not know where to install the launcher. Nothing was changed.'
+        }
+        $root = [IO.Path]::GetFullPath($root).TrimEnd('\', '/')
+        $link = if ($onLinux) { Get-LauncherBinLink -HomeFolder $HomeFolder } else { $null }
+        if ($onLinux -and $AddToPath -and -not $link) { throw 'HOME is not a full path, so -AddToPath has no ~/.local/bin to link local-ai in. Nothing was changed.' }
         Write-Host "Installing the Local AI launcher into $root."
 
         # Until a version is in versions, a failure leaves the install folder as it was, and removes the empty folders it made in a new one.
@@ -864,7 +985,7 @@ public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UInt
                 Write-Host "The version $active that current names is missing or damaged, so $($release.Tag) takes its place." -ForegroundColor Yellow
             }
             if ([IO.Directory]::Exists([IO.Path]::Combine($root, 'versions', $release.Tag))) {
-                Write-Host "$($release.Tag) is in $root\versions already; checking its files again."
+                Write-Host "$($release.Tag) is in $([IO.Path]::Combine($root, 'versions')) already; checking its files again."
             } else {
                 Write-Host "Downloading $($release.Asset) of $($release.Tag), $($release.Size) bytes, and checking it against $($release.Digest)."
             }
@@ -890,15 +1011,29 @@ public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UInt
             Write-Host "Every file of $tag still matches the release's manifest."
         }
 
-        Write-Host "Setting up $root with $tag`: the shim local-ai.cmd and the file current."
+        $shimName = if ($onWindows) { 'local-ai.cmd' } else { 'local-ai' }
+        Write-Host "Setting up $root with $tag`: the shim $shimName and the file current."
         $code = Invoke-LauncherSetup -Folder $saved.Path -Root $root -Tag $tag
-        $shim = [IO.Path]::Combine($root, 'local-ai.cmd')
+        $shim = [IO.Path]::Combine($root, $shimName)
         if ($code -ne 0 -or (Get-LauncherCurrent -InstallRoot $root) -cne $tag -or -not [IO.File]::Exists($shim)) {
-            throw ("Windows PowerShell could not set up $root with the LocalAI.psm1 of $tag (exit code $code). $tag stays in $($saved.Path); fix what it " +
+            $child = if ($onWindows) { 'Windows PowerShell' } else { 'PowerShell' }
+            throw ("$child could not set up $root with the LocalAI.psm1 of $tag (exit code $code). $tag stays in $($saved.Path); fix what it " +
                 'named above, then run install.ps1 again.')
         }
 
-        if ($AddToPath) {
+        if ($AddToPath -and $onLinux) {
+            try {
+                $added = Add-LauncherBinLink -Entry $root -Link $link
+            } catch {
+                throw "The launcher $tag is installed in $root, but no link to it was made: $($_.Exception.Message)"
+            }
+            if ($added) { Write-Host "Linked $link to $shim." } else { Write-Host "$link leads to $shim already." }
+            # Most distributions put ~/.local/bin on PATH once it exists, some only at the next sign-in.
+            $bin = [IO.Path]::GetDirectoryName($link)
+            if (@(([string]$env:PATH).Split(':') | Where-Object { $_.TrimEnd('/') -ceq $bin }).Count -eq 0) {
+                Write-Warning "$bin is not on PATH in this window. Sign in again, or add it to PATH in ~/.profile, so that local-ai runs by its name."
+            }
+        } elseif ($AddToPath) {
             try {
                 $added = Add-LauncherUserPath -Entry $root
             } catch {
@@ -930,7 +1065,8 @@ public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UInt
         # A PC where the launcher ran before, from a git clone or another folder, keeps its parts and their record in $LocalAppData\local-ai, which
         # this install shares. When that record names Ollama, Model and OpenWebUI, as update requires, status comes next instead of install.
         $next = 'install'
-        $stampPath = [IO.Path]::Combine($LocalAppData, 'local-ai', 'install-stamp.json')
+        $dataBase = if ($onWindows) { $LocalAppData } else { $DataHome }
+        $stampPath = [IO.Path]::Combine($dataBase, 'local-ai', 'install-stamp.json')
         if ([IO.File]::Exists($stampPath)) {
             try {
                 $stamp = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($stampPath))
@@ -945,8 +1081,13 @@ public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UInt
         if ($next -eq 'status') {
             Write-Host "$stampPath records the parts as installed, so status comes next; it names 'local-ai update' when they differ from the pins of $tag."
         }
-        if ($AddToPath) {
+        if ($AddToPath -and $onLinux) {
+            Write-Host "Next, run: local-ai $next"
+        } elseif ($AddToPath) {
             Write-Host "Next, open a new console window and run: local-ai $next"
+        } elseif ($onLinux) {
+            Write-Host "Next, run: `"$shim`" $next"
+            Write-Host 'With -AddToPath, install.ps1 also links local-ai in ~/.local/bin.'
         } else {
             Write-Host "Next, run: & `"$shim`" $next"
             Write-Host 'With -AddToPath, install.ps1 also puts local-ai on your Path.'

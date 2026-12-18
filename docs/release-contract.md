@@ -109,6 +109,8 @@ Every release keeps these, which older installs call:
 
 - **`local-ai.cmd` at the top of its folder.** The shim of every release install runs
   `versions\vX.Y.Z\local-ai.cmd` with all of its arguments.
+- **`local-ai` at the top of its folder**, from 1.3.0 on. The shim of a release install on
+  Linux runs `versions/vX.Y.Z/local-ai` with `sh` and all of its arguments.
 - **`Install-LocalAILauncher -Root <install folder> -Tag vX.Y.Z`**, exported by
   `src\LocalAI.psm1`. Every older `install.ps1` imports it from the release it installs and calls
   it. It:
@@ -118,6 +120,23 @@ Every release keeps these, which older installs call:
 - **The verb `shortcuts`.** `install.ps1 -Shortcuts` runs it through the shim on the release it
   has just installed. It ends with 0 when done, 2 with warnings and any other code on a failure.
 - **The verb `install`**, which `install.ps1` names as the next step.
+
+### On Linux
+
+From 1.3.0 on, a release install on Linux lives in `~/.local/share/local-ai-launcher`, or in
+`local-ai-launcher` below `XDG_DATA_HOME` when that is a full path. It holds:
+
+| Item | What it is |
+| --- | --- |
+| `local-ai` | The shim, a `sh` script that anyone may run. Nothing rewrites it once it exists. |
+| `current` | A file that holds the active tag `vX.Y.Z` and LF; the shim also takes CRLF. |
+| `versions/vX.Y.Z` | One folder per release, which never changes once it is in place. |
+
+- The shim finds its own folder through a link too. `install.ps1 -AddToPath` links
+  `~/.local/bin/local-ai` to it, and `uninstall` removes only a link that leads there.
+- `Install-LocalAILauncher` writes this shim in place of `local-ai.cmd`, and there is no verb
+  `shortcuts` yet.
+- `state.json` lies in `~/.local/share/local-ai`, which follows `XDG_DATA_HOME` too.
 
 ## state.json
 
@@ -135,7 +154,8 @@ versions keep these keys and their types.
 
 `update` hands over to the version it staged by running that version's `src\local-ai.ps1` as
 `update [-Tools] -ActivateLauncher vX.Y.Z`. `update -Rollback` hands over to the version before
-in the same way.
+in the same way. On Windows that runs in Windows PowerShell, on Linux in the `pwsh` that runs
+the launcher.
 
 Every later version must accept that call. It:
 

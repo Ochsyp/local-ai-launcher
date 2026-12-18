@@ -15,6 +15,8 @@ param()
 
 BeforeAll {
     . (Join-Path $PSScriptRoot 'LocalAI.TestSetup.ps1')
+    # How Set-LauncherCurrent ends the tag in the file current: CRLF for the shim local-ai.cmd, LF for the shim local-ai on Linux.
+    $currentEnd = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { "`r`n" } else { "`n" }
 }
 
 Describe 'Launcher settings' {
@@ -739,9 +741,9 @@ Describe 'Get-LauncherCurrent and Set-LauncherCurrent' {
 
     It 'writes the tag and CRLF in ASCII, replaces what was there, and leaves no .tmp' {
         Invoke-ModuleFunction 'Set-LauncherCurrent' @{ InstallRoot = $root; Tag = 'v1.2.3' }
-        [IO.File]::ReadAllBytes($current) | Should -Be ([Text.Encoding]::ASCII.GetBytes("v1.2.3`r`n"))
+        [IO.File]::ReadAllBytes($current) | Should -Be ([Text.Encoding]::ASCII.GetBytes("v1.2.3$currentEnd"))
         Invoke-ModuleFunction 'Set-LauncherCurrent' @{ InstallRoot = $root; Tag = 'v1.10.0' }
-        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.10.0`r`n"
+        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.10.0$currentEnd"
         @(Get-ChildItem -LiteralPath $root | ForEach-Object { $_.Name }) | Should -Be @('current')
         Invoke-ModuleFunction 'Get-LauncherCurrent' @{ InstallRoot = $root } | Should -BeExactly 'v1.10.0'
     }
@@ -749,7 +751,7 @@ Describe 'Get-LauncherCurrent and Set-LauncherCurrent' {
     It 'refuses a tag that is none and leaves current as it was' {
         Invoke-ModuleFunction 'Set-LauncherCurrent' @{ InstallRoot = $root; Tag = 'v1.2.3' }
         { Invoke-ModuleFunction 'Set-LauncherCurrent' @{ InstallRoot = $root; Tag = 'v1.2' } } | Should -Throw -ExpectedMessage "'v1.2' is no launcher version vX.Y.Z."
-        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.2.3`r`n"
+        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.2.3$currentEnd"
     }
 
     It 'reads <Expected> from <Case>, as the shim reads it' -ForEach @(
@@ -786,7 +788,7 @@ Describe 'Get-LauncherCurrent and Set-LauncherCurrent' {
             throw (New-Object IO.IOException 'Unable to move the replacement file to the file to be replaced.')
         }
         Invoke-ModuleFunction 'Set-LauncherCurrent' @{ InstallRoot = $root; Tag = 'v1.3.0' }
-        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.3.0`r`n"
+        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.3.0$currentEnd"
         @(Get-ChildItem -LiteralPath $root | ForEach-Object { $_.Name }) | Should -Be @('current')
     }
 
@@ -794,7 +796,7 @@ Describe 'Get-LauncherCurrent and Set-LauncherCurrent' {
         Invoke-ModuleFunction 'Set-LauncherCurrent' @{ InstallRoot = $root; Tag = 'v1.2.3' }
         Mock Invoke-LocalAIFileReplace -ModuleName LocalAI -MockWith { throw (New-Object IO.IOException 'The process cannot access the file.') }
         { Invoke-ModuleFunction 'Set-LauncherCurrent' @{ InstallRoot = $root; Tag = 'v1.3.0' } } | Should -Throw -ExpectedMessage "Cannot write *current: *"
-        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.2.3`r`n"
+        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.2.3$currentEnd"
         @(Get-ChildItem -LiteralPath $root | ForEach-Object { $_.Name }) | Should -Be @('current')
     }
 }
@@ -831,7 +833,7 @@ Describe 'Install-LocalAILauncher and the shim' {
 
     BeforeEach {
         $install = Write-TestLauncherInstall -Tags @('v1.0.0', 'v1.1.0') -Current ''
-        $shim = Join-Path $install.Root 'local-ai.cmd'
+        $shim = Join-Path $install.Root $(if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { 'local-ai.cmd' } else { 'local-ai' })
         $current = Join-Path $install.Root 'current'
         $savedCode = $env:LOCALAI_TEST_CODE
         $env:LOCALAI_TEST_CODE = '7'
@@ -847,12 +849,12 @@ Describe 'Install-LocalAILauncher and the shim' {
         $env:LOCALAPPDATA = $savedLocalAppData
     }
 
-    It 'is exported, writes the shim with CRLF and no label or call, and points current at the tag' {
+    It 'is exported, writes the shim with CRLF and no label or call, and points current at the tag' -Tag 'Windows' {
         (Get-Command -Name 'Install-LocalAILauncher' -CommandType Function).ModuleName | Should -Be 'LocalAI'
         $result = Install-LocalAILauncher -Root $install.Root -Tag 'v1.1.0'
         $result.ShimWritten | Should -BeTrue
         $result.Shim | Should -Be $shim
-        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.1.0$currentEnd"
         $bytes = [IO.File]::ReadAllBytes($shim)
         @($bytes | Where-Object { $_ -gt 0x7F }) | Should -BeNullOrEmpty
         $text = [Text.Encoding]::ASCII.GetString($bytes)
@@ -864,7 +866,7 @@ Describe 'Install-LocalAILauncher and the shim' {
         @(Get-ChildItem -LiteralPath $install.Root -Filter '*.tmp') | Should -BeNullOrEmpty
     }
 
-    It 'never rewrites a shim that exists, as cmd.exe may be running it' {
+    It 'never rewrites a shim that exists, as cmd.exe or sh may be running it' {
         [IO.File]::WriteAllText($shim, "@echo off`r`nrem an older shim`r`n")
         $time = (Get-Date).AddDays(-3)
         (Get-Item -LiteralPath $shim).LastWriteTime = $time
@@ -872,7 +874,7 @@ Describe 'Install-LocalAILauncher and the shim' {
         $result.ShimWritten | Should -BeFalse
         [IO.File]::ReadAllText($shim) | Should -BeExactly "@echo off`r`nrem an older shim`r`n"
         (Get-Item -LiteralPath $shim).LastWriteTime | Should -Be $time
-        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.0.0$currentEnd"
     }
 
     It 'refuses a version whose folder is missing or does not match its manifest, leaving current as it was' {
@@ -881,7 +883,7 @@ Describe 'Install-LocalAILauncher and the shim' {
         [IO.File]::WriteAllText((Join-Path $install.Versions 'v1.1.0\VERSION'), "9.9.9`n")
         { Install-LocalAILauncher -Root $install.Root -Tag 'v1.1.0' } | Should -Throw -ExpectedMessage '*VERSION differs from the file the release holds*'
         { Install-LocalAILauncher -Root $install.Root -Tag 'v1.1' } | Should -Throw -ExpectedMessage "'v1.1' is no launcher version vX.Y.Z."
-        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText($current) | Should -BeExactly "v1.0.0$currentEnd"
     }
 
     It 'runs, through cmd.exe, the version current names with every argument as it is, and passes its exit code on' -Tag 'Windows' {
@@ -1053,7 +1055,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         Mock Invoke-LauncherChild -ModuleName LocalAI -MockWith {
             $world.Child = @{ Script = $Script; ArgumentList = @($ArgumentList) }
             $world.LockFree = Test-MutexFree -Name $lock
-            if ($world.Activate) { [IO.File]::WriteAllText((Join-Path $install.Root 'current'), "v1.1.0`r`n") }
+            if ($world.Activate) { [IO.File]::WriteAllText((Join-Path $install.Root 'current'), "v1.1.0$currentEnd") }
             $world.ChildCode
         }
     }
@@ -1139,7 +1141,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         $run.Result | Should -Be 2
         $run.Printed | Should -BeLike "*The launcher stays at v1.0.0, and v1.1.0 waits in $(Join-Path $install.Versions 'v1.1.0') for the next update."
         Test-Path -LiteralPath (Join-Path $install.Versions 'v1.1.0\local-ai-release.json') | Should -BeTrue
-        [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.0.0$currentEnd"
     }
 
     It 'returns 1 when the version it handed over to ends with another exit code' -Tag 'Windows' {
@@ -1217,7 +1219,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         @(Get-ChildItem -LiteralPath $install.Versions | ForEach-Object { $_.Name } | Sort-Object) | Should -Be @('v0.8.0', 'v0.9.0', 'v1.0.0')
         @(Get-ChildItem -LiteralPath (Join-Path $install.Root 'staging') -Force -ErrorAction SilentlyContinue) | Should -BeNullOrEmpty
         Test-Path -LiteralPath (Join-Path $install.Root 'evil.cmd') | Should -BeFalse
-        [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.0.0$currentEnd"
     }
 
     It 'warns and goes on in this version when the download fails' {
@@ -1349,7 +1351,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $run.Printed | Should -BeLike "*Update plan:`n  Launcher: v1.0.0 -> v1.1.0 ($($settings.Launcher.Repo), $digest)`n  Model: weights a -> b*"
         $run.Printed | Should -BeLike '*The launcher is v1.1.0 now; the parts come next.*'
         @($calls | Where-Object { $_ -notlike 'wait' -and $_ -ne 'start' }) | Should -Be @('ask Update these now? at v1.0.0', 'stop at v1.0.0', 'model at v1.1.0', 'stop at v1.1.0')
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
         $launcher = (Read-LocalAIState -Path $paths.State).Launcher
         $launcher.Version | Should -BeExactly 'v1.1.0'
         $launcher.Previous | Should -BeExactly 'v1.0.0'
@@ -1361,7 +1363,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $null = Write-TestReleaseFolder -Path (Join-Path $install.Versions 'v1.1.0') -Tag 'v1.1.0' -Files @{ 'docs/install.md' = "# Install`n"; 'docs/services.md' = "# Services`n" }
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(0)
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
         (Read-LocalAIState -Path $paths.State).Launcher.Version | Should -BeExactly 'v1.1.0'
         Test-Path -LiteralPath (Join-Path $install.Versions 'v1.1.0\docs\install.md') -PathType Leaf | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $install.Versions 'v1.0.0\docs') | Should -BeFalse
@@ -1372,7 +1374,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(2)
         $run.Printed | Should -BeLike '*Nothing was changed, so the parts above still differ from their pins. The launcher stays at v1.0.0.*'
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0$currentEnd"
         (Read-LocalAIState -Path $paths.State).Launcher.ContainsKey('Version') | Should -BeFalse
         $calls | Should -Not -Contain 'stop at v1.0.0'
         Should -Invoke Install-ChatModel -ModuleName LocalAI -Times 0 -Exactly
@@ -1386,7 +1388,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $run.Printed | Should -BeLike ("*Every part matches its pin.*Update plan:`n  Launcher: v1.0.0 -> v1.1.0 (*)`nOnly the launcher changes, so what runs keeps running; the next " +
             'start runs the new version.*The launcher is v1.1.0 now, and everything matches its pin.')
         @($calls | Where-Object { $_ -like 'ask*' -or $_ -like 'stop*' }) | Should -Be @('ask Update these now? at v1.0.0')
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
     }
 
     It 'keeps the launcher as it is when the answer is no for the launcher alone' {
@@ -1395,7 +1397,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(2)
         $run.Printed | Should -BeLike '*Nothing was changed; the launcher stays at v1.0.0.'
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0$currentEnd"
     }
 
     It 'changes only the launcher, without waiting for Ollama, before install has set up the parts' {
@@ -1405,11 +1407,11 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $run.Printed | Should -BeLike ("*Update plan:`n  Launcher: v1.0.0 -> v1.1.0 (*)`ninstall-stamp.json does not record Ollama, Model, OpenWebUI, so update changes only the " +
             "launcher; 'local-ai install' sets up the rest.*The launcher is v1.1.0 now. Run 'local-ai install' to set up the rest.")
         Should -Invoke Wait-OllamaServer -ModuleName LocalAI -Times 0 -Exactly
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
     }
 
     It 'shows no launcher line when that version is active already' {
-        [IO.File]::WriteAllText($currentFile, "v1.1.0`r`n")
+        [IO.File]::WriteAllText($currentFile, "v1.1.0$currentEnd")
         & $addStart
         Mock Set-LocalAIShortcut -ModuleName LocalAI -MockWith { 0 }
         $run = Invoke-UpdateVerb -Context $context
@@ -1420,14 +1422,14 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
     }
 
     It 'goes back to an older version, as update -Rollback hands over to it, only on yes, and records the newer one as the version before' {
-        [IO.File]::WriteAllText($currentFile, "v1.1.0`r`n")
+        [IO.File]::WriteAllText($currentFile, "v1.1.0$currentEnd")
         $context.RepoRoot = Join-Path $install.Versions 'v1.0.0'
         $context.ActivateLauncher = 'v1.0.0'
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(0)
         $run.Printed | Should -BeLike "*Update plan:`n  Launcher: v1.1.0 -> v1.0.0 ($($settings.Launcher.Repo))`n  Model: weights a -> b*"
         @($calls | Where-Object { $_ -like 'ask*' -or $_ -like 'model*' }) | Should -Be @('ask Update these now? at v1.1.0', 'model at v1.0.0')
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0$currentEnd"
         $launcher = (Read-LocalAIState -Path $paths.State).Launcher
         $launcher.Version | Should -BeExactly 'v1.0.0'
         $launcher.Previous | Should -BeExactly 'v1.1.0'
@@ -1435,12 +1437,12 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
 
     It 'goes back from a version with a docs folder to one without: current names the older version, and both folders still match their manifests' {
         $null = Write-TestReleaseFolder -Path (Join-Path $install.Versions 'v1.1.0') -Tag 'v1.1.0' -Files @{ 'docs/install.md' = "# Install`n"; 'docs/services.md' = "# Services`n" }
-        [IO.File]::WriteAllText($currentFile, "v1.1.0`r`n")
+        [IO.File]::WriteAllText($currentFile, "v1.1.0$currentEnd")
         $context.RepoRoot = Join-Path $install.Versions 'v1.0.0'
         $context.ActivateLauncher = 'v1.0.0'
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(0)
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0$currentEnd"
         $activeFolder = Join-Path $install.Versions ([IO.File]::ReadAllText($currentFile).Trim())
         Test-Path -LiteralPath (Join-Path $activeFolder 'docs') | Should -BeFalse
         @(Invoke-ModuleFunction 'Test-LauncherFolder' @{ Path = (Join-Path $install.Versions 'v1.0.0'); Tag = 'v1.0.0' }) | Should -BeNullOrEmpty
@@ -1448,14 +1450,14 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
     }
 
     It 'keeps the newer version active when the answer is no to going back' {
-        [IO.File]::WriteAllText($currentFile, "v1.1.0`r`n")
+        [IO.File]::WriteAllText($currentFile, "v1.1.0$currentEnd")
         $context.RepoRoot = Join-Path $install.Versions 'v1.0.0'
         $context.ActivateLauncher = 'v1.0.0'
         $world.Yes = $false
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(2)
         $run.Printed | Should -BeLike '*Nothing was changed, so the parts above still differ from their pins. The launcher stays at v1.1.0.*'
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
         (Read-LocalAIState -Path $paths.State).Launcher.ContainsKey('Version') | Should -BeFalse
     }
 
@@ -1468,14 +1470,14 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         }
     ) {
         . $Setup
-        [IO.File]::WriteAllText($currentFile, "v1.1.0`r`n")
+        [IO.File]::WriteAllText($currentFile, "v1.1.0$currentEnd")
         $context.RepoRoot = Join-Path $install.Versions 'v1.0.0'
         $context.ActivateLauncher = 'v1.0.0'
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(1)
         $run.Printed | Should -BeLike '*Update changed nothing*'
         $run.Printed | Should -Not -BeLike '*The launcher is v1.0.0 now*'
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
         (Read-LocalAIState -Path $paths.State).Launcher.ContainsKey('Version') | Should -BeFalse
         Should -Invoke Install-ChatModel -ModuleName LocalAI -Times 0 -Exactly
     }
@@ -1489,7 +1491,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         Should -Invoke Start-LocalAI -ModuleName LocalAI -Times 1 -Exactly
         Should -Invoke Install-ChatModel -ModuleName LocalAI -Times 0 -Exactly
         Should -Invoke Set-LocalAIShortcut -ModuleName LocalAI -Times 0 -Exactly
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0$currentEnd"
     }
 
     It 'gives an install whose Start menu folder holds the shortcuts of an earlier version Update Local AI, for the shim of the install folder' {
@@ -1544,7 +1546,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         foreach ($verb in 'Start', 'Stop', 'Status', 'Update') {
             $store[(Join-Path $shortcutFolder "$verb Local AI.lnk")].TargetPath | Should -BeExactly (Join-Path $clone 'local-ai.cmd')
         }
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
     }
 
     It 'brings the shortcuts up to date right after current names the new version, before any part changes' {
@@ -1594,7 +1596,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $run.Code | Should -Be @(2)
         $run.Warnings | Should -BeExactly "Could not bring the Start menu shortcuts up to date: Access to the path is denied. Run 'local-ai shortcuts' to try again."
         $run.Printed | Should -BeLike "*$Last"
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
     }
 
     It 'still counts a warning from before the activation once the shortcuts are up to date, when <Case>' -ForEach @(
@@ -1637,7 +1639,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
     ) {
         . $Setup
         { Update-LocalAI -Context $context 6>$null } | Should -Throw -ExpectedMessage $Message
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0$currentEnd"
         Should -Invoke Wait-OllamaServer -ModuleName LocalAI -Times 0 -Exactly
     }
 
@@ -1698,7 +1700,7 @@ Describe 'Invoke-LauncherRollback' {
             $world.LockFree = Test-MutexFree -Name $lock
             $world.CurrentAtHandover = [IO.File]::ReadAllText($currentFile)
             $world.LauncherAtHandover = (Read-LocalAIState -Path $paths.State).Launcher
-            if ($world.Activate) { [IO.File]::WriteAllText($currentFile, "v1.0.0`r`n") }
+            if ($world.Activate) { [IO.File]::WriteAllText($currentFile, "v1.0.0$currentEnd") }
             $world.ChildCode
         }
         Mock Invoke-RestMethod -ModuleName LocalAI -MockWith { throw "Unexpected request to $Uri" }
@@ -1714,7 +1716,7 @@ Describe 'Invoke-LauncherRollback' {
         $run.Code | Should -Be @(0)
         @($world.Questions) | Should -Be @('Go back to the launcher v1.0.0?|rollback')
         # So that the version before shows 'Launcher: v1.1.0 -> v1.0.0', and only its yes, once its settings loaded, points current back.
-        $world.CurrentAtHandover | Should -BeExactly "v1.1.0`r`n"
+        $world.CurrentAtHandover | Should -BeExactly "v1.1.0$currentEnd"
         $world.LauncherAtHandover.Version | Should -BeExactly 'v1.1.0'
         $world.LauncherAtHandover.Previous | Should -BeExactly 'v1.0.0'
         $world.LauncherAtHandover.LastCheck.Latest | Should -BeExactly 'v1.1.0'
@@ -1734,7 +1736,7 @@ Describe 'Invoke-LauncherRollback' {
         $run = Invoke-TestRollback -Context $context
         $run.Code | Should -Be @(2)
         $run.Printed | Should -BeLike "*The launcher stays at v1.1.0, and 'local-ai update -Rollback' can still go back to v1.0.0."
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
         $launcher = (Read-LocalAIState -Path $paths.State).Launcher
         $launcher.Version | Should -BeExactly 'v1.1.0'
         $launcher.Previous | Should -BeExactly 'v1.0.0'
@@ -1751,7 +1753,7 @@ Describe 'Invoke-LauncherRollback' {
         $run = Invoke-TestRollback -Context $context
         $run.Code | Should -Be @(2)
         $run.Printed | Should -BeLike '*Nothing was changed; the launcher stays at v1.1.0.'
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
         (Read-LocalAIState -Path $paths.State).Launcher.Version | Should -BeExactly 'v1.1.0'
         Should -Invoke Invoke-LauncherChild -ModuleName LocalAI -Times 0 -Exactly
         ($null -ne $hold.Mutex) | Should -BeTrue
@@ -1772,7 +1774,7 @@ Describe 'Invoke-LauncherRollback' {
         $run = Invoke-TestRollback -Context $context
         $run.Code | Should -Be @(1)
         $run.Printed | Should -BeLike $Message
-        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
         Should -Invoke Confirm-LocalAIAction -ModuleName LocalAI -Times 0 -Exactly
         Should -Invoke Invoke-LauncherChild -ModuleName LocalAI -Times 0 -Exactly
     }
@@ -1795,7 +1797,7 @@ Describe 'Enable-LauncherVersion' {
     It 'points current at the tag, then records it and the version before in state.json, keeping the rest' {
         Write-LocalAIState -Path $state -State @{ Services = @{ OpenWebUI = @{ Pid = 1 } }; Launcher = @{ LastCheck = @{ CheckedAt = [long]7; Latest = 'v1.1.0'; Digest = 'd'; Error = $null } } }
         Invoke-ModuleFunction 'Enable-LauncherVersion' @{ InstallRoot = $install.Root; Tag = 'v1.1.0'; StatePath = $state } | Should -BeExactly 'v1.0.0'
-        [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.1.0$currentEnd"
         $written = Read-LocalAIState -Path $state
         $written.Launcher.Version | Should -BeExactly 'v1.1.0'
         $written.Launcher.Previous | Should -BeExactly 'v1.0.0'
@@ -1807,7 +1809,7 @@ Describe 'Enable-LauncherVersion' {
         $null = New-Item -ItemType Directory -Force -Path (Split-Path $state -Parent)
         [IO.File]::WriteAllText($state, '{ broken')
         { Invoke-ModuleFunction 'Enable-LauncherVersion' @{ InstallRoot = $install.Root; Tag = 'v1.1.0'; StatePath = $state } } | Should -Throw -ExpectedMessage '*is not valid JSON*'
-        [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.0.0$currentEnd"
     }
 
     It 'records no version before when current named none' {
@@ -1822,7 +1824,7 @@ Describe 'Enable-LauncherVersion' {
         Mock Write-LocalAIState -ModuleName LocalAI -ParameterFilter { $Path -eq $statePath } -MockWith { throw 'There is not enough space on the disk.' }
         { Invoke-ModuleFunction 'Enable-LauncherVersion' @{ InstallRoot = $install.Root; Tag = 'v1.1.0'; StatePath = $state } } |
             Should -Throw -ExpectedMessage 'There is not enough space on the disk.'
-        [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.0.0`r`n"
+        [IO.File]::ReadAllText((Join-Path $install.Root 'current')) | Should -BeExactly "v1.0.0$currentEnd"
     }
 }
 
@@ -1913,14 +1915,14 @@ Describe 'Get-LauncherStatus' {
     It 'is degraded when current names no version' {
         Remove-Item -LiteralPath (Join-Path $install.Root 'current')
         $status = Get-TestStatus -RepoRoot $active -State (Get-TestState) -Settings $settings
-        Select-TestLine $status 'degraded' | Should -Be @(("The file current in $($install.Root) names no launcher version, so its local-ai.cmd and the Start menu shortcuts cannot " +
-                'start the launcher. Run install.ps1 again.'))
+        $runs = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { 'local-ai.cmd and the Start menu shortcuts' } else { 'local-ai' }
+        Select-TestLine $status 'degraded' | Should -Be @("The file current in $($install.Root) names no launcher version, so its $runs cannot start the launcher. Run install.ps1 again.")
     }
 
     It 'notes a run of another version than current names' {
         $status = Get-TestStatus -RepoRoot (Join-Path $install.Versions 'v1.0.0') -State (Get-TestState -Previous '') -Settings $settings
-        Select-TestLine $status 'info' | Should -Contain ("This run is v1.0.0 from $(Join-Path $install.Versions 'v1.0.0'), but current names v1.1.0, which local-ai.cmd in " +
-            "$($install.Root) and the Start menu shortcuts run.")
+        $runs = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { "local-ai.cmd in $($install.Root) and the Start menu shortcuts" } else { "local-ai in $($install.Root)" }
+        Select-TestLine $status 'info' | Should -Contain "This run is v1.0.0 from $(Join-Path $install.Versions 'v1.0.0'), but current names v1.1.0, which $runs run."
     }
 
     It 'names Launcher.Repo when it is not the default, and Launcher.CheckForUpdates when it is off' {
@@ -2133,7 +2135,7 @@ Describe 'New-LauncherCleanupCommand and Start-LauncherCleanup' {
             $null = $cleanup.Handle
             Start-Sleep -Seconds 2
             # As install.ps1 writes current when it sets the folder up again.
-            [IO.File]::WriteAllText($currentFile, "v1.0.0`r`n")
+            [IO.File]::WriteAllText($currentFile, "v1.0.0$currentEnd")
             [IO.File]::SetLastWriteTimeUtc($currentFile, [DateTime]::UtcNow.AddMinutes(1))
             $cleanup.WaitForExit(40000) | Should -BeTrue
             $cleanup.ExitCode | Should -Be 0
@@ -2416,7 +2418,7 @@ Describe 'install.ps1' {
         # The command itself, run as powershell.exe would run it, in a runspace of its own.
         $command = [regex]::Match($seen.ArgumentList, '-Command "(.*)"\z').Groups[1].Value
         $null = Invoke-OnOtherThread -Script ([scriptblock]::Create($command))
-        [IO.File]::ReadAllText((Join-Path $setupRoot 'current')) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText((Join-Path $setupRoot 'current')) | Should -BeExactly "v1.1.0$currentEnd"
         Test-Path -LiteralPath (Join-Path $setupRoot 'local-ai.cmd') | Should -BeTrue
     }
 
@@ -2462,7 +2464,7 @@ Describe 'install.ps1' {
             Should -Invoke Get-LauncherTagCommit -Times 1 -Exactly -ParameterFilter { $Tag -ceq 'v1.1.0' -and $TimeoutSeconds -eq 15 }
             Should -Invoke Save-LauncherRelease -Times 1 -Exactly -ParameterFilter { $InstallRoot -eq $dest -and $Release.Commit -ceq ('c' * 40) }
             Should -Invoke Invoke-LauncherSetup -Times 1 -Exactly -ParameterFilter { $Folder -eq (Join-Path $dest 'versions\v1.1.0') -and $Root -eq $dest -and $Tag -ceq 'v1.1.0' }
-            [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0`r`n"
+            [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0$currentEnd"
             Test-Path -LiteralPath $destShim | Should -BeTrue
             Should -Invoke Get-LauncherEnvironmentKey -Times 0 -Exactly
             $printed | Should -Contain "The launcher v1.1.0 is installed in $dest."
@@ -2543,14 +2545,14 @@ Describe 'install.ps1' {
             $existing = Write-TestLauncherInstall -Tags @($Active) -Current $Active
             { Install-LauncherFromRelease -LocalAppData $existing.LocalAppData -ShellLocalAppData $existing.LocalAppData 6>$null } | Should -Throw -ExpectedMessage $Message
             Should -Invoke Save-LauncherRelease -Times 0 -Exactly
-            [IO.File]::ReadAllText((Join-Path $existing.Root 'current')) | Should -BeExactly "$Active`r`n"
+            [IO.File]::ReadAllText((Join-Path $existing.Root 'current')) | Should -BeExactly "$Active$currentEnd"
         }
 
         It 'replaces a version that current names but that is missing, and sets up the version that runs again' -Tag 'Windows' {
             $missing = Write-TestLauncherInstall -Tags @() -Current 'v1.0.0'
             $printed = Install-LauncherFromRelease -LocalAppData $missing.LocalAppData -ShellLocalAppData $missing.LocalAppData 6>&1 | ForEach-Object { "$_" }
             $printed | Should -Contain 'The version v1.0.0 that current names is missing or damaged, so v1.1.0 takes its place.'
-            [IO.File]::ReadAllText((Join-Path $missing.Root 'current')) | Should -BeExactly "v1.1.0`r`n"
+            [IO.File]::ReadAllText((Join-Path $missing.Root 'current')) | Should -BeExactly "v1.1.0$currentEnd"
             $same = Write-TestLauncherInstall -Tags @('v1.1.0') -Current 'v1.1.0'
             $printed = Install-LauncherFromRelease -LocalAppData $same.LocalAppData -ShellLocalAppData $same.LocalAppData 6>&1 | ForEach-Object { "$_" }
             $printed | Should -Contain "v1.1.0 is in $($same.Root)\versions already; checking its files again."
@@ -2616,7 +2618,7 @@ Describe 'install.ps1' {
             $env:LOCALAPPDATA = $local
             $releaseFiles = @{ 'local-ai.cmd' = "@echo off`r`nexit /b 1`r`n" }
             { & $install @{ Shortcuts = $true } } | Should -Throw -ExpectedMessage "The launcher v1.1.0 is installed in $dest, but 'local-ai shortcuts' failed with exit code 1;*"
-            [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0`r`n"
+            [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0$currentEnd"
         }
     }
 }
@@ -2682,7 +2684,7 @@ Describe 'install.ps1 run as irm | iex runs it' {
     It 'installs the latest release, and leaves no function, variable, module or preference of its own in the session' -Tag 'Windows' {
         $preference = $ErrorActionPreference
         Invoke-Expression $installText 6>$null
-        [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0$currentEnd"
         Test-Path -LiteralPath (Join-Path $dest 'local-ai.cmd') | Should -BeTrue
         Invoke-ModuleFunction 'Test-LauncherFolder' @{ Path = (Join-Path $dest 'versions\v1.1.0'); Tag = 'v1.1.0'; Commit = $built.Commit } | Should -BeNullOrEmpty
         Should -Invoke Invoke-WebRequest -Times 1 -Exactly
@@ -2705,7 +2707,7 @@ Describe 'install.ps1 run as irm | iex runs it' {
         Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -ceq 'https://api.github.com/repos/Ochsyp/local-ai-launcher/releases/tags/v1.1.0' }
         $key.Values['Path'] | Should -BeExactly "C:\Tools;$dest"
         Should -Invoke Send-LauncherSettingChange -Times 1 -Exactly
-        [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0`r`n"
+        [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0$currentEnd"
     }
 
     It 'throws when GitHub cannot be reached, which changes nothing and leaves the window open' -Tag 'Windows' {
@@ -2713,5 +2715,342 @@ Describe 'install.ps1 run as irm | iex runs it' {
         { Invoke-Expression $installText 6>$null } | Should -Throw -ExpectedMessage 'Could not get the launcher from GitHub (Unable to connect to the remote server). Nothing was changed.'
         Test-Path -LiteralPath $local | Should -BeFalse
         Should -Invoke Start-Process -Times 0 -Exactly
+    }
+}
+
+Describe 'The release install on Linux' -Tag 'Linux' {
+    BeforeAll {
+        $repoRoot = Split-Path $PSScriptRoot -Parent
+        $modulePath = Join-Path $repoRoot 'src/LocalAI.psm1'
+        $tokens = $null
+        $parseErrors = $null
+        $installAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'src/install.ps1'), [ref]$tokens, [ref]$parseErrors)
+        # install.ps1's own functions, defined here, so that the tests can call and mock them.
+        foreach ($function in @($installAst.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] }, $true))) {
+            . ([scriptblock]::Create($function.Extent.Text))
+        }
+
+        # Write a stand-in for local-ai of the version $Tag in $Versions: it prints its version and each argument on a line of its own, and exits with $Code.
+        function Write-TestVersionScript([string]$Versions, [string]$Tag, [int]$Code = 7) {
+            [IO.File]::WriteAllText((Join-Path $Versions "$Tag/local-ai"), "echo VERSION $Tag`nfor a in `"`$@`"; do printf 'ARG=%s\n' `"`$a`"; done`nexit $Code`n")
+        }
+
+        # Run the program $File with $Arguments, each as it is, and return @{ Code; Lines } with what it printed to its output and its errors.
+        function Invoke-TestProgram([string]$File, [string[]]$Arguments = @()) {
+            $info = New-Object Diagnostics.ProcessStartInfo -ArgumentList $File
+            foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+            $info.UseShellExecute = $false
+            $info.RedirectStandardOutput = $true
+            $info.RedirectStandardError = $true
+            $process = [Diagnostics.Process]::Start($info)
+            $out = $process.StandardOutput.ReadToEndAsync()
+            $err = $process.StandardError.ReadToEndAsync()
+            $process.WaitForExit()
+            return @{ Code = $process.ExitCode; Lines = @(($out.Result + $err.Result) -split "`n" | Where-Object { $_ }) }
+        }
+
+        # Set HOME for the script block $Body, and set it back after.
+        function Invoke-TestWithHome([string]$HomeFolder, [scriptblock]$Body) {
+            $saved = $env:HOME
+            try {
+                $env:HOME = $HomeFolder
+                & $Body
+            } finally {
+                $env:HOME = $saved
+            }
+        }
+    }
+
+    It 'lies in local-ai-launcher below XDG_DATA_HOME, else below ~/.local/share, and links local-ai in ~/.local/bin' {
+        Invoke-ModuleFunction 'Get-LauncherInstallRoot' @{ LocalAppData = 'D:\AppData\Local'; DataHome = '/test-home/data/' } | Should -BeExactly '/test-home/data/local-ai-launcher'
+        Invoke-ModuleFunction 'Get-LauncherInstallRoot' @{ LocalAppData = 'D:\AppData\Local'; DataHome = 'data' } | Should -BeNullOrEmpty
+        Invoke-ModuleFunction 'Get-LauncherInstallRoot' @{ LocalAppData = 'D:\AppData\Local'; DataHome = '' } | Should -BeNullOrEmpty
+        $savedData = $env:XDG_DATA_HOME
+        try {
+            Invoke-TestWithHome '/test-home' {
+                $env:XDG_DATA_HOME = '/test-data/'
+                Invoke-ModuleFunction 'Get-LauncherDataHome' | Should -BeExactly '/test-data'
+                Invoke-ModuleFunction 'Get-LauncherDefaultInstallRoot' | Should -BeExactly '/test-data/local-ai-launcher'
+                # A relative XDG_DATA_HOME counts as unset, as the XDG Base Directory Specification asks.
+                $env:XDG_DATA_HOME = 'relative'
+                Invoke-ModuleFunction 'Get-LauncherDataHome' | Should -BeExactly '/test-home/.local/share'
+                $env:XDG_DATA_HOME = ''
+                Invoke-ModuleFunction 'Get-LauncherDefaultInstallRoot' | Should -BeExactly '/test-home/.local/share/local-ai-launcher'
+                Invoke-ModuleFunction 'Get-LauncherBinLink' | Should -BeExactly '/test-home/.local/bin/local-ai'
+            }
+            Invoke-TestWithHome 'relative' { Invoke-ModuleFunction 'Get-LauncherDataHome' | Should -BeNullOrEmpty }
+        } finally {
+            $env:XDG_DATA_HOME = $savedData
+        }
+        Invoke-ModuleFunction 'Get-LauncherBinLink' @{ HomeFolder = '/test-home/' } | Should -BeExactly '/test-home/.local/bin/local-ai'
+        Invoke-ModuleFunction 'Get-LauncherBinLink' @{ HomeFolder = '' } | Should -BeNullOrEmpty
+    }
+
+    It 'extracts a zip with forward slashes into folders, and stages a release without Unblock-File, which Linux does not need' {
+        $work = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $work
+        $zip = Join-Path $work 'good.zip'
+        $null = Write-TestReleaseZip -ZipPath $zip -Prefix '' -Extra @{ 'top/' = ''; 'top/a.txt' = 'A'; 'top/sub/b.txt' = 'B' }
+        Invoke-ModuleFunction 'Expand-LauncherArchive' @{ Path = $zip; Destination = (Join-Path $work 'tree') }
+        [IO.File]::ReadAllText((Join-Path $work 'tree/top/sub/b.txt')) | Should -BeExactly 'B'
+        @(Get-ChildItem -LiteralPath (Join-Path $work 'tree') -Recurse -File | ForEach-Object { $_.Name } | Sort-Object) | Should -Be @('a.txt', 'b.txt')
+
+        $install = Write-TestLauncherInstall -Tags @('v1.0.0') -Current 'v1.0.0'
+        $download = Join-Path $work 'local-ai-launcher-1.1.0.zip'
+        $source = Write-TestReleaseFolder -Path (Join-Path $work 'local-ai-launcher-1.1.0') -Tag 'v1.1.0' -Files @{ 'local-ai' = "#!/bin/sh`nexit 0`n" }
+        $digest = Write-TestReleaseZip -ZipPath $download -Folder $source -Prefix 'local-ai-launcher-1.1.0/'
+        $release = Invoke-ModuleFunction 'Test-LauncherRelease' @{ Release = (Get-TestReleaseObject -Tag 'v1.1.0' -Digest $digest) }
+        $release.Commit = 'c' * 40
+        Mock Invoke-WebRequest -ModuleName LocalAI -MockWith { Copy-Item -LiteralPath $download -Destination $OutFile }
+        Mock Unblock-File -ModuleName LocalAI
+        $result = Invoke-ModuleFunction 'Save-LauncherRelease' @{ Release = $release; InstallRoot = $install.Root }
+        $result.Path | Should -BeExactly (Join-Path $install.Versions 'v1.1.0')
+        @(Invoke-ModuleFunction 'Test-LauncherFolder' @{ Path = $result.Path; Tag = 'v1.1.0'; Commit = ('c' * 40) }) | Should -BeNullOrEmpty
+        Should -Invoke Unblock-File -ModuleName LocalAI -Times 0 -Exactly
+        @(Get-ChildItem -LiteralPath (Join-Path $install.Root 'staging') -Force) | Should -BeNullOrEmpty
+    }
+
+    Context 'the shim local-ai' {
+        BeforeEach {
+            $install = Write-TestLauncherInstall -Tags @('v1.0.0', 'v1.1.0') -Current ''
+            $shim = Join-Path $install.Root 'local-ai'
+            $current = Join-Path $install.Root 'current'
+        }
+
+        It 'is written with LF, for anyone to run, by Install-LocalAILauncher, which points current at the tag with LF' {
+            $result = Install-LocalAILauncher -Root $install.Root -Tag 'v1.1.0'
+            $result.ShimWritten | Should -BeTrue
+            $result.Shim | Should -BeExactly $shim
+            [IO.File]::ReadAllText($current) | Should -BeExactly "v1.1.0`n"
+            $text = [IO.File]::ReadAllText($shim)
+            $text | Should -BeExactly (InModuleScope LocalAI { Get-LauncherLinuxShimText })
+            $text.Contains("`r") | Should -BeFalse
+            $text.StartsWith("#!/bin/sh`n") | Should -BeTrue
+            (Get-Item -LiteralPath $shim).UnixFileMode | Should -Be ([IO.UnixFileMode]'UserRead, UserWrite, UserExecute, GroupRead, GroupExecute, OtherRead, OtherExecute')
+            & sh -n $shim
+            $LASTEXITCODE | Should -Be 0
+            @(Get-ChildItem -LiteralPath $install.Root -Filter '*.tmp') | Should -BeNullOrEmpty
+        }
+
+        It 'runs, through sh, the version current names with every argument as it is, also through a link, and passes its exit code on' {
+            $null = Install-LocalAILauncher -Root $install.Root -Tag 'v1.0.0'
+            Write-TestVersionScript -Versions $install.Versions -Tag 'v1.0.0'
+            Write-TestVersionScript -Versions $install.Versions -Tag 'v1.1.0' -Code 0
+            $arguments = @('status', 'a b', 'c "d" e', '$HOME', '*', '-Json')
+            $expected = @('VERSION v1.0.0', 'ARG=status', 'ARG=a b', 'ARG=c "d" e', 'ARG=$HOME', 'ARG=*', 'ARG=-Json')
+            $run = Invoke-TestProgram $shim $arguments
+            $run.Code | Should -Be 7
+            $run.Lines | Should -Be $expected
+            # As ~/.local/bin/local-ai leads to it.
+            $bin = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $null = New-Item -ItemType Directory -Path $bin
+            $null = [IO.File]::CreateSymbolicLink((Join-Path $bin 'local-ai'), $shim)
+            (Invoke-TestProgram (Join-Path $bin 'local-ai') $arguments).Lines | Should -Be $expected
+            # A current that a Windows editor saved with CRLF works too.
+            [IO.File]::WriteAllText($current, "v1.0.0`r`n")
+            (Invoke-TestProgram $shim @('status')).Lines | Should -Be @('VERSION v1.0.0', 'ARG=status')
+            Invoke-ModuleFunction 'Set-LauncherCurrent' @{ InstallRoot = $install.Root; Tag = 'v1.1.0' }
+            $run = Invoke-TestProgram $shim @('status')
+            $run.Code | Should -Be 0
+            $run.Lines[0] | Should -BeExactly 'VERSION v1.1.0'
+        }
+
+        It 'stops with exit code 1 and says why when current <Case>' -ForEach @(
+            @{ Case = 'is missing'; Bytes = $null; Message = 'The file current beside this one names no launcher version. Run install.ps1 again.' }
+            @{ Case = 'is empty'; Bytes = ''; Message = 'The file current beside this one names no launcher version. Run install.ps1 again.' }
+            @{ Case = 'holds a command'; Bytes = "v1.0.0; echo INJECTED`n"; Message = 'The file current beside this one names no launcher version. Run install.ps1 again.' }
+            @{ Case = 'holds a path'; Bytes = "v1.0.0/../../x`n"; Message = 'The file current beside this one names no launcher version. Run install.ps1 again.' }
+            @{ Case = 'names a version that is not there'; Bytes = "v9.9.9`n"; Message = 'The launcher version v9.9.9 is missing from the folder versions beside this one. Run install.ps1 again.' }
+        ) {
+            $null = Install-LocalAILauncher -Root $install.Root -Tag 'v1.0.0'
+            Write-TestVersionScript -Versions $install.Versions -Tag 'v1.0.0'
+            if ($null -eq $Bytes) { Remove-Item -LiteralPath $current } else { [IO.File]::WriteAllText($current, $Bytes, [Text.Encoding]::ASCII) }
+            $run = Invoke-TestProgram $shim @('status')
+            $run.Code | Should -Be 1
+            $run.Lines | Should -Be @($Message)
+        }
+    }
+
+    Context 'the link ~/.local/bin/local-ai' {
+        BeforeEach {
+            $root = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/local-ai-launcher"
+            $null = New-Item -ItemType Directory -Path $root
+            [IO.File]::WriteAllText((Join-Path $root 'local-ai'), "#!/bin/sh`n")
+            $link = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/.local/bin/local-ai"
+        }
+
+        It 'makes the link and its folder, keeps one that leads there already, and removes only that one' {
+            Invoke-ModuleFunction 'Add-LauncherBinLink' @{ Entry = $root; Link = $link } | Should -BeTrue
+            (Get-Item -LiteralPath $link).LinkTarget | Should -BeExactly (Join-Path $root 'local-ai')
+            Invoke-ModuleFunction 'Test-LauncherBinLink' @{ Entry = $root; Link = $link } | Should -BeTrue
+            Invoke-ModuleFunction 'Add-LauncherBinLink' @{ Entry = $root; Link = $link } | Should -BeFalse
+            Invoke-ModuleFunction 'Remove-LauncherBinLink' @{ Entry = $root; Link = $link } | Should -BeTrue
+            Test-Path -LiteralPath $link | Should -BeFalse
+            Invoke-ModuleFunction 'Remove-LauncherBinLink' @{ Entry = $root; Link = $link } | Should -BeFalse
+        }
+
+        It 'counts a link that leads there by a relative path' {
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path $link -Parent)
+            $relative = [IO.Path]::GetRelativePath((Split-Path $link -Parent), (Join-Path $root 'local-ai'))
+            $null = [IO.File]::CreateSymbolicLink($link, $relative)
+            Invoke-ModuleFunction 'Test-LauncherBinLink' @{ Entry = $root; Link = $link } | Should -BeTrue
+        }
+
+        It 'leaves <Case> alone, refusing to replace it' -ForEach @(
+            @{ Case = "a link to a git checkout's local-ai"; Make = { param($Path) $null = [IO.File]::CreateSymbolicLink($Path, (Join-Path $TestDrive 'checkout/local-ai')) } }
+            @{ Case = 'a file'; Make = { param($Path) [IO.File]::WriteAllText($Path, "#!/bin/sh`n") } }
+        ) {
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path $link -Parent)
+            & $Make $link
+            $before = (Get-Item -LiteralPath $link -Force).LinkTarget
+            { Invoke-ModuleFunction 'Add-LauncherBinLink' @{ Entry = $root; Link = $link } } | Should -Throw -ExpectedMessage "$link exists already*so install.ps1 leaves it alone. Move it aside, then run install.ps1 -AddToPath again."
+            Invoke-ModuleFunction 'Test-LauncherBinLink' @{ Entry = $root; Link = $link } | Should -BeFalse
+            Invoke-ModuleFunction 'Remove-LauncherBinLink' @{ Entry = $root; Link = $link } | Should -BeFalse
+            (Get-Item -LiteralPath $link -Force).LinkTarget | Should -Be $before
+        }
+    }
+
+    It "Invoke-LauncherChild runs another version's local-ai.ps1 in pwsh with each argument as it is, and returns its exit code" {
+        $script = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/src/local-ai.ps1"
+        $null = New-Item -ItemType Directory -Path (Split-Path $script -Parent)
+        $out = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N')).txt"
+        [IO.File]::WriteAllText($script, ("param([Parameter(Position = 0)][string]`$Verb, [switch]`$Tools, [string]`$ActivateLauncher)`n" +
+                "[IO.File]::WriteAllText('$out', `"`$Verb|`$Tools|`$ActivateLauncher`")`nexit 3`n"))
+        Invoke-ModuleFunction 'Invoke-LauncherChild' @{ Script = $script; ArgumentList = @('update', '-Tools', '-ActivateLauncher', "v1.1.0 'x'") } | Should -Be 3
+        [IO.File]::ReadAllText($out) | Should -BeExactly "update|True|v1.1.0 'x'"
+    }
+
+    It 'uninstall removes the link to the shim and the install folder at once, and keeps a link that leads elsewhere' -ForEach @(
+        @{ Case = 'own'; Own = $true }
+        @{ Case = 'other'; Own = $false }
+    ) {
+        $root = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/local-ai-launcher"
+        $defaults = [IO.File]::ReadAllText((Join-Path $repoRoot 'config/defaults.psd1'))
+        $repo = Write-TestReleaseFolder -Path (Join-Path $root 'versions/v1.0.0') -Tag 'v1.0.0' -Files @{ 'config/defaults.psd1' = $defaults }
+        $null = Install-LocalAILauncher -Root $root -Tag 'v1.0.0'
+        $homeFolder = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $link = Join-Path $homeFolder '.local/bin/local-ai'
+        if ($Own) {
+            $null = Invoke-ModuleFunction 'Add-LauncherBinLink' @{ Entry = $root; Link = $link }
+        } else {
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path $link -Parent)
+            $null = [IO.File]::CreateSymbolicLink($link, (Join-Path $TestDrive 'checkout/local-ai'))
+        }
+        $paths = Get-LocalAIPaths -Root (Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/data")
+        $settings = Get-LocalAISettings -DefaultsPath (Join-Path $repo 'config/defaults.psd1')
+        $context = @{ Verb = 'uninstall'; Paths = $paths; Settings = $settings; SettingsError = $null; RepoRoot = $repo; InstallRoot = $root; RemoveData = $false
+            Json = $false }
+        Mock Confirm-LocalAIAction -ModuleName LocalAI -MockWith { $true }
+        $plan = Invoke-TestWithHome $homeFolder { Invoke-ModuleFunction 'Get-LauncherUninstallPlan' @{ RepoRoot = $repo; InstallRoot = $root } }
+        $plan.Root | Should -BeExactly $root
+        $plan.Link | Should -BeExactly $link
+        $plan.PathEntry | Should -Be $Own
+        $output = Invoke-TestWithHome $homeFolder { Invoke-ModuleFunction 'Uninstall-LocalAI' @{ Context = $context } 6>&1 }
+        $text = $output -join "`n"
+        $output[-1] | Should -Be 0
+        if ($Own) {
+            $text | Should -BeLike "*Uninstall removes:*the link $link to its local-ai*the launcher itself in $root*Removed the link $link.*Deleted the launcher's own folder $root.*"
+            Test-Path -LiteralPath $link | Should -BeFalse
+        } else {
+            $text | Should -Not -BeLike "*the link $link*"
+            $text | Should -BeLike "*Uninstall removes:*the launcher itself in $root*Deleted the launcher's own folder $root.*"
+            (Get-Item -LiteralPath $link -Force).LinkTarget | Should -BeExactly (Join-Path $TestDrive 'checkout/local-ai')
+        }
+        Test-Path -LiteralPath $root | Should -BeFalse
+    }
+
+    Context 'install.ps1' {
+        BeforeEach {
+            $base = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $data = Join-Path $base 'share'
+            $homeFolder = Join-Path $base 'home'
+            $dest = Join-Path $data 'local-ai-launcher'
+            $destShim = Join-Path $dest 'local-ai'
+            $link = Join-Path $homeFolder '.local/bin/local-ai'
+            # A release that the setup can import, with a local-ai that says which version runs.
+            $releaseFiles = @{ 'src/LocalAI.psm1' = [IO.File]::ReadAllText($modulePath); 'local-ai' = "echo VERSION v1.1.0`nexit 0`n" }
+            Mock Get-LauncherRelease {
+                @{ Tag = 'v1.1.0'; Version = '1.1.0'; Asset = 'local-ai-launcher-1.1.0.zip'; Url = 'https://example.invalid/local-ai-launcher-1.1.0.zip'
+                    Digest = 'sha256:' + ('a' * 64); Size = 4096 }
+            }
+            Mock Get-LauncherTagCommit { 'c' * 40 }
+            Mock Save-LauncherRelease {
+                $path = Join-Path $InstallRoot "versions/$($Release.Tag)"
+                if (-not (Test-Path -LiteralPath $path)) { $null = Write-TestReleaseFolder -Path $path -Tag $Release.Tag -Files $releaseFiles }
+                @{ Path = $path; Downloaded = $true }
+            }
+            Mock Get-AppDataRedirection
+            # Run it for the data folder $data and the home folder $homeFolder with $Arguments, and return what it printed and warned.
+            $install = {
+                param([hashtable]$Arguments = @{})
+                Install-LauncherFromRelease @Arguments -LocalAppData '' -ShellLocalAppData '' -DataHome $data -HomeFolder $homeFolder 6>&1 3>&1 | ForEach-Object { "$_" }
+            }
+        }
+
+        It 'installs the latest release into local-ai-launcher below the data folder, where that version sets up the shim and current in pwsh' {
+            $printed = & $install
+            Should -Invoke Get-AppDataRedirection -Times 0 -Exactly
+            Should -Invoke Save-LauncherRelease -Times 1 -Exactly -ParameterFilter { $InstallRoot -ceq $dest -and $Release.Commit -ceq ('c' * 40) }
+            [IO.File]::ReadAllText((Join-Path $dest 'current')) | Should -BeExactly "v1.1.0`n"
+            (Invoke-TestProgram $destShim @('status')).Lines | Should -Be @('VERSION v1.1.0')
+            Test-Path -LiteralPath $link | Should -BeFalse
+            $printed | Should -Contain "Setting up $dest with v1.1.0: the shim local-ai and the file current."
+            $printed | Should -Contain "The launcher v1.1.0 is installed in $dest."
+            $printed | Should -Contain "Next, run: `"$destShim`" install"
+            $printed | Should -Contain 'With -AddToPath, install.ps1 also links local-ai in ~/.local/bin.'
+        }
+
+        It '-AddToPath links ~/.local/bin/local-ai to the shim, and warns while that folder is not on PATH' {
+            Mock Invoke-LauncherSetup { $null = Install-LocalAILauncher -Root $Root -Tag $Tag; 0 }
+            $printed = & $install @{ AddToPath = $true }
+            Invoke-ModuleFunction 'Test-LauncherBinLink' @{ Entry = $dest; Link = $link } | Should -BeTrue
+            $printed | Should -Contain "Linked $link to $destShim."
+            $printed | Should -Contain "$(Split-Path $link -Parent) is not on PATH in this window. Sign in again, or add it to PATH in ~/.profile, so that local-ai runs by its name."
+            $printed | Should -Contain 'Next, run: local-ai install'
+            # Once the folder is on PATH, and the link is there already.
+            $savedPath = $env:PATH
+            try {
+                $env:PATH = "$(Split-Path $link -Parent):$savedPath"
+                $again = & $install @{ AddToPath = $true }
+            } finally {
+                $env:PATH = $savedPath
+            }
+            $again | Should -Contain "$link leads to $destShim already."
+            @($again | Where-Object { $_ -like '*is not on PATH*' }) | Should -BeNullOrEmpty
+        }
+
+        It '-AddToPath leaves a local-ai of ~/.local/bin that leads elsewhere alone, and says that the launcher is installed' {
+            Mock Invoke-LauncherSetup { $null = Install-LocalAILauncher -Root $Root -Tag $Tag; 0 }
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path $link -Parent)
+            $null = [IO.File]::CreateSymbolicLink($link, (Join-Path $base 'checkout/local-ai'))
+            { & $install @{ AddToPath = $true } } | Should -Throw -ExpectedMessage "The launcher v1.1.0 is installed in $dest, but no link to it was made: $link exists already*"
+            (Get-Item -LiteralPath $link -Force).LinkTarget | Should -BeExactly (Join-Path $base 'checkout/local-ai')
+            Test-Path -LiteralPath $destShim | Should -BeTrue
+        }
+
+        It 'refuses -Shortcuts, which Linux does not have yet, before it asks GitHub' {
+            { & $install @{ Shortcuts = $true } } | Should -Throw -ExpectedMessage '-Shortcuts creates Start menu shortcuts, which the launcher makes on Windows only so far. Nothing was changed*'
+            Should -Invoke Get-LauncherRelease -Times 0 -Exactly
+            Test-Path -LiteralPath $dest | Should -BeFalse
+        }
+
+        It 'names status as the next step when install-stamp.json in the data folder records the parts' {
+            Mock Invoke-LauncherSetup { $null = Install-LocalAILauncher -Root $Root -Tag $Tag; 0 }
+            $null = New-Item -ItemType Directory -Force -Path (Join-Path $data 'local-ai')
+            [IO.File]::WriteAllText((Join-Path $data 'local-ai/install-stamp.json'), '{ "Ollama": {}, "Model": {}, "OpenWebUI": {} }')
+            $printed = & $install
+            $printed | Should -Contain "Next, run: `"$destShim`" status"
+        }
+
+        It 'fails, naming the exit code, when the setup fails' {
+            Mock Invoke-LauncherSetup { 5 }
+            { & $install } | Should -Throw -ExpectedMessage "PowerShell could not set up $dest with the LocalAI.psm1 of v1.1.0 (exit code 5).*"
+        }
+
+        It 'says where it would install when neither XDG_DATA_HOME nor HOME is a full path' {
+            { Install-LauncherFromRelease -LocalAppData '' -DataHome '' -HomeFolder '' } |
+                Should -Throw -ExpectedMessage 'HOME is not a full path and XDG_DATA_HOME is not set, so install.ps1 does not know where to install the launcher. Nothing was changed.'
+            Should -Invoke Get-LauncherRelease -Times 0 -Exactly
+        }
     }
 }

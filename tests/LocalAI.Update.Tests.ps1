@@ -3404,7 +3404,7 @@ Describe 'Uninstall-LocalAI' {
             $started.Count | Should -Be 0
         }
 
-        It 'counts the Path entry as removed, with a warning, when only telling running programs fails' {
+        It 'counts the Path entry as removed, with a warning, when only telling running programs fails' -Tag 'Windows' {
             Mock Send-LauncherSettingChange -ModuleName LocalAI -MockWith { throw 'Add-Type could not compile the binding.' }
             $world.Answers.Enqueue($true)
             $run = Invoke-UninstallVerb -Context $context
@@ -3416,7 +3416,7 @@ Describe 'Uninstall-LocalAI' {
             $started.Count | Should -Be 1
         }
 
-        It 'names the Path entry that stays, and still starts the removal of the folder, when the Path cannot be written' {
+        It 'names the Path entry that stays, and still starts the removal of the folder, when the Path cannot be written' -Tag 'Windows' {
             $key | Add-Member -MemberType ScriptMethod -Name SetValue -Value { throw 'Access to the registry key is denied.' } -Force
             $world.Answers.Enqueue($true)
             $run = Invoke-UninstallVerb -Context $context
@@ -3428,7 +3428,7 @@ Describe 'Uninstall-LocalAI' {
             $started.Count | Should -Be 1
         }
 
-        It 'keeps the folder, and says to delete it by hand, when the hidden removal cannot start' {
+        It 'keeps the folder, and says to delete it by hand, when the hidden removal cannot start' -Tag 'Windows' {
             Mock Start-LauncherCleanup -ModuleName LocalAI -MockWith { throw 'The system cannot find the file specified.' }
             $world.Answers.Enqueue($true)
             $run = Invoke-UninstallVerb -Context $context
@@ -3440,7 +3440,7 @@ Describe 'Uninstall-LocalAI' {
             Test-Path -LiteralPath (Join-Path $install.Root 'current') | Should -BeTrue
         }
 
-        It "starts the removal without touching the user's Path when it does not name the launcher" {
+        It "starts the removal without touching the user's Path when it does not name the launcher" -Tag 'Windows' {
             $key = Get-TestEnvironmentKey -Value 'C:\Tools\bin;C:\Users\User\AppData\Local\Programs\local-ai-launcher-old'
             $world.Answers.Enqueue($true)
             $run = Invoke-UninstallVerb -Context $context
