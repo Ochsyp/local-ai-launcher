@@ -1685,8 +1685,9 @@ Describe 'Get-ComfyUIStartProblem' {
     }
 
     It 'names the problem when <Case>' -ForEach @(
-        @{ Case = 'the stamp has no ComfyUI'; Change = 'no stamp'; Expected = "install-stamp.json names no ComfyUI python.exe that exists (''). Run 'local-ai install'*" }
-        @{ Case = 'the venv python is gone'; Change = 'no python'; Expected = '*names no ComfyUI python.exe that exists*python.exe*' }
+        # python.exe on Windows, python on Linux.
+        @{ Case = 'the stamp has no ComfyUI'; Change = 'no stamp'; Expected = "install-stamp.json names no ComfyUI python* that exists (''). Run 'local-ai install'*" }
+        @{ Case = 'the venv python is gone'; Change = 'no python'; Expected = '*names no ComfyUI python* that exists*python.exe*' }
         @{ Case = 'the stamp has no Dir'; Change = 'no dir'; Expected = "install set up ComfyUI in '', but ComfyUI.Dir is '*ComfyUI'. Run 'local-ai install'*" }
         @{ Case = 'install did not finish the checkpoint'; Change = 'no images'; Expected = 'install has not checked Test.safetensors against Images.Sha256 yet*' }
         @{ Case = 'Images.Sha256 changed'; Change = 'other sha'; Expected = '*has not checked Test.safetensors*' }

@@ -725,6 +725,8 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
                     '@{'
                     "    Ports     = @{ OpenWebUI = $webPort }"
                     "    OpenWebUI = @{ DataDir = '$(Join-Path $root 'open-webui')' }"
+                    # Chat only; the Context images turns them on.
+                    '    Images    = @{ Enabled = $false }'
                     '    Launcher  = @{ CheckForUpdates = $false }'
                     '}'
                 ) -join "`n"))
@@ -800,11 +802,11 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
         @($after.Services.Keys).Count | Should -Be 0
     }
 
-    It 'leaves out the images and file tools that the settings turn on, with a warning each' {
-        $text = [IO.File]::ReadAllText($paths.Settings).TrimEnd().TrimEnd('}')
-        [IO.File]::WriteAllText($paths.Settings, $text + "    Images = @{ Enabled = `$true }`n    Files = @{ Root = '$root' }`n}")
+    It 'leaves out the file tools, and images that install did not set up, with a warning each' {
+        $text = [IO.File]::ReadAllText($paths.Settings).Replace('Images    = @{ Enabled = $false }', 'Images    = @{ Enabled = $true }').TrimEnd().TrimEnd('}')
+        [IO.File]::WriteAllText($paths.Settings, $text + "    Files = @{ Root = '$root' }`n}")
         $output = Invoke-LocalAI -Verb start -NoBrowser -Root $root -LockName $lockName 3>&1 6>&1
-        ($output -join "`n") | Should -BeLike '*Images are off for this start: they do not run on Linux yet.*'
+        ($output -join "`n") | Should -BeLike "*Images are off for this start, and ComfyUI does not start: install-stamp.json names no ComfyUI python that exists ('').*"
         ($output -join "`n") | Should -BeLike '*The file tools are off for this start: they do not run on Linux yet.*'
         $output[-1] | Should -Be 2
         $null = Invoke-LocalAI -Verb stop -Root $root -LockName $lockName 6>$null
@@ -948,6 +950,156 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
             $output[-1] | Should -Be 1
             Test-Path -LiteralPath $oldFolder | Should -BeTrue
             (Read-LocalAIState -Path $paths.InstallStamp).Tools.Ollama.Version | Should -Be '0.40.11'
+        }
+    }
+
+    Context 'images' {
+        BeforeAll {
+            $savedImageVariables = @($env:FAKE_VENV_PYTHON, $env:FAKE_HF_CONTENT)
+            $env:FAKE_VENV_PYTHON = Join-Path $PSScriptRoot 'fakes/comfyui-python'
+        }
+
+        AfterAll {
+            $env:FAKE_VENV_PYTHON, $env:FAKE_HF_CONTENT = $savedImageVariables
+        }
+
+        BeforeEach {
+            # nvidia-smi reports the driver $driver, and as before no GPU for status.
+            $driver = '590.10.01'
+            $driverBin = Join-Path $root 'driver-bin'
+            $null = New-Item -ItemType Directory -Force -Path $driverBin
+            [IO.File]::WriteAllText((Join-Path $driverBin 'nvidia-smi'),
+                "#!/bin/sh`ncase `"`$*`" in *driver_version*) cat '$(Join-Path $driverBin 'version')' ;; *) echo 'no GPU in this test' >&2; exit 9 ;; esac`n")
+            & chmod +x (Join-Path $driverBin 'nvidia-smi')
+            [IO.File]::WriteAllText((Join-Path $driverBin 'version'), "$driver`n")
+            $pathBefore = $env:PATH
+            $env:PATH = "$driverBin$([IO.Path]::PathSeparator)$env:PATH"
+            # uvx comes beside uv.
+            Copy-Item -LiteralPath $uv -Destination (Join-Path (Split-Path $uv -Parent) 'uvx')
+            # A ComfyUI repository with the pinned tag, in place of GitHub's.
+            $origin = Join-Path $root 'comfyui-origin'
+            $null = New-Item -ItemType Directory -Force -Path $origin
+            [IO.File]::WriteAllText((Join-Path $origin 'requirements.txt'), "torch`ntorchvision`naiohttp`n")
+            [IO.File]::WriteAllText((Join-Path $origin 'main.py'), "# ComfyUI's entry point; the venv's stand-in python serves in its place.`n")
+            foreach ($step in @(@('init', '-q'), @('add', '.'), @('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-q', '-m', 'ComfyUI'),
+                    @('tag', 'v0.42.5'))) {
+                & git -C $origin @step
+                if ($LASTEXITCODE -ne 0) { throw "git $($step -join ' ') failed" }
+            }
+            $commit = (& git -C $origin rev-parse HEAD).Trim()
+            # A small file in place of the checkpoint, which uvx's stand-in writes.
+            $env:FAKE_HF_CONTENT = 'not a checkpoint'
+            $checkpointSha = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($env:FAKE_HF_CONTENT))) -Algorithm SHA256).Hash.ToLowerInvariant()
+            $comfyDir = Join-Path $root 'ComfyUI'
+            do { $comfyPort = Get-FreeTestPort } while (@($ollamaPort, $webPort) -contains $comfyPort)
+            do { $gatePort = Get-FreeTestPort } while (@($ollamaPort, $webPort, $comfyPort) -contains $gatePort)
+            [IO.File]::WriteAllText($paths.Settings, (@(
+                        '@{'
+                        "    Ports     = @{ OpenWebUI = $webPort; ComfyUI = $comfyPort; ImageGate = $gatePort }"
+                        "    OpenWebUI = @{ DataDir = '$(Join-Path $root 'open-webui')' }"
+                        "    Images    = @{ Enabled = `$true; Size = $($env:FAKE_HF_CONTENT.Length); Sha256 = '$checkpointSha' }"
+                        "    ComfyUI   = @{ Dir = '$comfyDir/'; Repo = '$origin'; Ref = 'v0.42.5'; Commit = '$commit'; InstallBytes = 1; HealthTimeoutSeconds = 30 }"
+                        '    Launcher  = @{ CheckForUpdates = $false }'
+                        '}'
+                    ) -join "`n"))
+            # install's other steps, which need downloads.
+            Mock Test-ChatModelSpace -ModuleName LocalAI -MockWith { }
+            Mock Install-ChatModel -ModuleName LocalAI -MockWith { $State.Model = @{ Alias = 'local-chat' }; $State }
+            Mock Install-OpenWebUI -ModuleName LocalAI -MockWith { @{ Version = '0.12.4'; Path = $webUI; Python = '3.12.10'; ToolDir = (Join-Path $root 'uv-tools') } }
+            Mock Install-WingetPackage -ModuleName LocalAI -MockWith { throw 'winget is not on Linux' }
+        }
+
+        AfterEach {
+            $env:PATH = $pathBefore
+        }
+
+        It 'installs ComfyUI, its venv and the checkpoint, starts ComfyUI and the image gate, reports them, and stops both' {
+            $output = Invoke-LocalAI -Verb install -Root $root -LockName $lockName 3>&1 6>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*Cloning ComfyUI v0.42.5 into $comfyDir...*The NVIDIA driver $driver is new enough for cu130.*"
+            $text | Should -BeLike "*ComfyUI's venv has torch 2.14.1+cu130 with CUDA 13.0 on Test GPU.*Downloaded $comfyDir/models/checkpoints/DreamShaperXL_Lightning.safetensors.*"
+            $output[-1] | Should -Be 0
+            Should -Invoke Install-WingetPackage -ModuleName LocalAI -Times 0 -Exactly
+            $stamp = Read-LocalAIState -Path $paths.InstallStamp
+            $stamp.ComfyUI.Dir | Should -BeExactly $comfyDir
+            $stamp.ComfyUI.Python | Should -BeExactly "$comfyDir/.venv/bin/python"
+            $stamp.ComfyUI.Commit | Should -Be $commit
+            $stamp.ComfyUI.Cloned | Should -BeTrue
+            Test-Path -LiteralPath "$comfyDir/.git/local-ai-clone.json", "$comfyDir/.venv/local-ai-install.json" -PathType Leaf | Should -Be @($true, $true)
+            Test-Path -LiteralPath "$comfyDir/models/.local-ai-download" | Should -BeFalse
+
+            $output = Invoke-LocalAI -Verb start -NoBrowser -Root $root -LockName $lockName 3>&1 6>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*Images:*http://127.0.0.1:$comfyPort*through http://127.0.0.1:$gatePort, which unloads local-chat from Ollama before each image*"
+            $output[-1] | Should -Be 0
+            $state = Read-LocalAIState -Path $paths.State
+            $state.Services.ComfyUI.Path | Should -BeExactly "$comfyDir/.venv/bin/python"
+            $state.Services.ImageGate.Port | Should -Be $gatePort
+            foreach ($name in 'ComfyUI', 'ImageGate') {
+                $state.Services[$name].LinuxStart | Should -Not -BeNullOrEmpty
+                Invoke-ModuleFunction 'Get-RecordedProcessState' @{ Record = $state.Services[$name] } | Should -Be 'match'
+            }
+
+            $status = Invoke-LocalAI -Verb status -Json -Root $root -LockName $lockName 6>&1
+            $report = ConvertFrom-Json -InputObject ([string]$status[0])
+            foreach ($name in 'ComfyUI', 'ImageGate') { @($report.services.services | Where-Object { $_.name -eq $name })[0].state | Should -Be 'running' }
+
+            $output = Invoke-LocalAI -Verb stop -Root $root -LockName $lockName 6>&1
+            $output[-1] | Should -Be 0
+            @((Read-LocalAIState -Path $paths.State).Services.Keys).Count | Should -Be 0
+
+            # uninstall removes the venv it made and keeps the checkout with the checkpoint.
+            Mock Confirm-LocalAIAction -ModuleName LocalAI -MockWith { $true }
+            Mock Get-UvTool -ModuleName LocalAI -MockWith { @{ Version = '0.12.4'; Python = '3.12.10'; Path = $webUI } }
+            $output = Invoke-LocalAI -Verb uninstall -Root $root -LockName $lockName 6>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*ComfyUI's venv $comfyDir/.venv, which install created*"
+            $text | Should -BeLike "*Your data stays:*ComfyUI with its models in $comfyDir[, ]*"
+            Test-Path -LiteralPath "$comfyDir/.venv" | Should -BeFalse
+            Test-Path -LiteralPath "$comfyDir/models/checkpoints/DreamShaperXL_Lightning.safetensors" -PathType Leaf | Should -BeTrue
+        }
+
+        It 'moves ComfyUI to a new pin with update, and its venv with it' {
+            $output = Invoke-LocalAI -Verb install -Root $root -LockName $lockName 3>&1 6>&1
+            $output[-1] | Should -Be 0
+            # The next ComfyUI release.
+            [IO.File]::WriteAllText((Join-Path $origin 'requirements.txt'), "torch`ntorchvision`naiohttp`npillow`n")
+            foreach ($step in @(@('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-q', '-a', '-m', 'Next'), @('tag', 'v0.42.6'))) {
+                & git -C $origin @step
+                if ($LASTEXITCODE -ne 0) { throw "git $($step -join ' ') failed" }
+            }
+            $next = (& git -C $origin rev-parse HEAD).Trim()
+            $text = [IO.File]::ReadAllText($paths.Settings).Replace("Ref = 'v0.42.5'; Commit = '$commit'", "Ref = 'v0.42.6'; Commit = '$next'")
+            [IO.File]::WriteAllText($paths.Settings, $text)
+            Mock Confirm-LocalAIAction -ModuleName LocalAI -MockWith { $true }
+            Mock Get-UvTool -ModuleName LocalAI -MockWith { @{ Version = '0.12.4'; Python = '3.12.10'; Path = $webUI } }
+
+            $output = Invoke-LocalAI -Verb update -Root $root -LockName $lockName 3>&1 6>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*Update plan:*ComfyUI:*-> v0.42.6*Moving ComfyUI in $comfyDir from $commit to v0.42.6...*"
+            $output[-1] | Should -Be 0
+            (& git -C $comfyDir rev-parse HEAD).Trim() | Should -Be $next
+            $stamp = Read-LocalAIState -Path $paths.InstallStamp
+            $stamp.ComfyUI.Commit | Should -Be $next
+            $stamp.ComfyUI.Ref | Should -Be 'v0.42.6'
+            # update stops the stack it started for the check, as none ran before.
+            @((Read-LocalAIState -Path $paths.State).Services.Keys).Count | Should -Be 0
+        }
+
+        It 'leaves images out with a warning when the NVIDIA driver is too old for the CUDA of the pinned torch' {
+            [IO.File]::WriteAllText((Join-Path $driverBin 'version'), "570.10`n")
+            $output = Invoke-LocalAI -Verb install -Root $root -LockName $lockName 3>&1 6>&1
+            ($output -join "`n") | Should -BeLike ('*Images are not set up: The NVIDIA driver 570.10 is too old for the CUDA 13.0 of ComfyUI.TorchBackend cu130, ' +
+                'which needs 580.65.06 or newer. Update the driver from your distribution*')
+            $output[-1] | Should -Be 2
+            # The venv is made, but nothing is installed into it.
+            (Read-LocalAIState -Path "$comfyDir/.venv/local-ai-install.json").Keys | Should -Be @('CreatedVenv')
+        }
+
+        It 'names the venv python and ComfyUI.Dir as Linux spells them' {
+            Invoke-ModuleFunction 'Get-LocalAIVenvPython' @{ Venv = '/test-home/ComfyUI/.venv' } | Should -BeExactly '/test-home/ComfyUI/.venv/bin/python'
+            Invoke-ModuleFunction 'Get-ComfyUIDir' @{ Settings = @{ ComfyUI = @{ Dir = '/test-home/ComfyUI/' } } } | Should -BeExactly '/test-home/ComfyUI'
+            Invoke-ModuleFunction 'Get-ComfyUIDir' @{ Settings = @{ ComfyUI = @{ Dir = '/' } } } | Should -BeExactly '/'
         }
     }
 }

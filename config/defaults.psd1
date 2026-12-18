@@ -424,9 +424,11 @@
     # unset, and %XDG_CONFIG_HOME% likewise for ~/.config.
     Linux     = @{
         OpenWebUI = @{ DataDir = '%XDG_DATA_HOME%/open-webui' }
-        # Images do not run on Linux yet; chat does.
-        Images    = @{ Enabled = $false }
-        ComfyUI   = @{ Dir = '%HOME%/ComfyUI' }
+        # On Linux the pinned torch takes NVIDIA's CUDA libraries as packages of their own, at the versions it pins, so the
+        # venv is larger: the files of the 103 wheels uv resolves for v0.42.5 on Linux (6917146297 bytes, read from each
+        # wheel's file list), plus what a used Windows venv held beyond its wheels' files (57602246), the depth-1 clone
+        # (64339404) and a uv-managed Python 3.13.18 for Linux (91607160).
+        ComfyUI   = @{ Dir = '%HOME%/ComfyUI'; InstallBytes = 7130695107 }
         Shortcuts = @{ Folder = '%XDG_DATA_HOME%/applications/local-ai' }
     }
 }

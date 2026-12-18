@@ -2293,10 +2293,11 @@ Describe 'Install-ComfyUI' {
 
         # Lay out a .venv in $Dir as uv makes it, on Python $Version in the folder $BaseHome.
         function Write-TestVenv([string]$Dir, [string]$Version, [string]$BaseHome = 'C:\Python') {
-            $scripts = Join-Path $Dir '.venv\Scripts'
-            $null = New-Item -ItemType Directory -Force -Path $scripts
-            [IO.File]::WriteAllText((Join-Path $scripts 'python.exe'), 'program')
-            [IO.File]::WriteAllText((Join-Path $Dir '.venv\pyvenv.cfg'), "home = $BaseHome`nimplementation = CPython`nuv = 0.13.6`nversion_info = $Version`ninclude-system-site-packages = false`n")
+            # Scripts\python.exe on Windows, bin/python on Linux.
+            $program = Invoke-ModuleFunction 'Get-LocalAIVenvPython' @{ Venv = (Join-Path $Dir '.venv') }
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path $program -Parent)
+            [IO.File]::WriteAllText($program, 'program')
+            [IO.File]::WriteAllText((Join-Path (Join-Path $Dir '.venv') 'pyvenv.cfg'), "home = $BaseHome`nimplementation = CPython`nuv = 0.13.6`nversion_info = $Version`ninclude-system-site-packages = false`n")
         }
 
         # Lay out a ComfyUI checkout in $Dir (.git and requirements.txt), with a .venv on Python $Version in the folder $BaseHome when $Version is given.
@@ -2311,7 +2312,7 @@ Describe 'Install-ComfyUI' {
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $dir = Join-Path $root 'ComfyUI'
         $venv = Join-Path $dir '.venv'
-        $python = Join-Path $venv 'Scripts\python.exe'
+        $python = Invoke-ModuleFunction 'Get-LocalAIVenvPython' @{ Venv = $venv }
         $marker = Join-Path $venv 'local-ai-install.json'
         $constraints = Write-TestFile ((Split-Path $root -Leaf) + '\constraints.txt') "# Pins.`ntorch==2.14.1`ntorchvision==0.29.1`n"
         $clone = "$dir.local-ai-clone"
@@ -2323,6 +2324,8 @@ Describe 'Install-ComfyUI' {
         $world = @{ Head = $pin; Build = $cuda.Clone() }
         Mock Get-Command -ModuleName LocalAI -ParameterFilter { @('git', 'uv') -contains $Name } -MockWith { [pscustomobject]@{ Name = "$Name.exe" } }
         Mock Test-FreeSpace -ModuleName LocalAI
+        # On Linux, the driver is new enough for cu130.
+        Mock Assert-LinuxNvidiaDriver -ModuleName LocalAI -MockWith { '590.10.01' }
         # No process runs from the venv.
         Mock Get-Process -ModuleName LocalAI
         # git clone writes the checkout into the folder it is given, the last argument.
@@ -2586,7 +2589,7 @@ Describe 'Install-ComfyUI' {
     It 'refuses a .venv without python.exe, deleting nothing' {
         Write-TestCheckout -Dir $dir
         $null = Write-TestFile ((Split-Path $root -Leaf) + '\ComfyUI\.venv\pyvenv.cfg') 'version_info = 3.13.14'
-        { Install-ComfyUI -Settings $settings -RepoRoot $TestDrive 6>$null } | Should -Throw -ExpectedMessage "*$venv exists but has no Scripts\python.exe*Move it away*"
+        { Install-ComfyUI -Settings $settings -RepoRoot $TestDrive 6>$null } | Should -Throw -ExpectedMessage "*$venv exists but has no $($python.Substring($venv.Length + 1))*Move it away*"
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $FilePath -eq 'uv' }
         Test-Path -LiteralPath (Join-Path $venv 'pyvenv.cfg') | Should -BeTrue
     }

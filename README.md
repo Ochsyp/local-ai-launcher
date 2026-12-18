@@ -137,23 +137,28 @@ To change a setting, put it in `%LOCALAPPDATA%\local-ai\settings.psd1`; see
 
 ## On Linux
 
-On Linux the launcher runs chat: Ollama, `local-chat` and Open WebUI, from a git clone, with
-`install`, `start`, `stop`, `status`, `update` and `uninstall`. Images, the file tools and
-`shortcuts` come in later versions; with images or the file tools turned on, `install` and
-`start` leave them out with a warning.
+On Linux the launcher runs chat and images from a git clone: Ollama, `local-chat`, Open WebUI,
+and ComfyUI with the image gate. It does so with `install`, `start`, `stop`, `status`, `update`
+and `uninstall`. The file tools and `shortcuts` come in later versions; with the file tools
+turned on, `install` and `start` leave them out with a warning.
 
 You need:
 
 - PowerShell 7 (`pwsh`), from your distribution or from Microsoft;
 - `git`, `tar`, `zstd` and `setsid` (part of util-linux), from your distribution;
-- the NVIDIA driver, for chat on the GPU;
-- free disk space as in [What you need](#what-you-need), plus about 5 GB for Ollama.
+- the NVIDIA driver, for chat on the GPU, and version 580 or newer for images;
+- free disk space as in [What you need](#what-you-need), plus about 5 GB for Ollama and about
+  2.6 GB more for ComfyUI's environment.
 
 No step needs root. `install` downloads the pinned uv and Ollama into
 `~/.local/share/local-ai/tools` and checks each against its SHA-256 before it unpacks it.
 It then removes the earlier versions it downloaded there, unless a program still runs from one.
 uv puts Open WebUI in `~/.local/share/uv` and `~/.local/bin`; Ollama keeps the model in
 `~/.ollama`.
+
+ComfyUI, its environment and the image checkpoint go in `~/ComfyUI`. On Linux, PyTorch takes
+NVIDIA's CUDA libraries into that environment as packages of their own, at the versions PyTorch
+pins; see [Images](docs/services.md#images).
 
 ```sh
 git clone https://github.com/Ochsyp/local-ai-launcher.git

@@ -9,6 +9,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- Images on Linux: `install`, `start`, `stop`, `status`, `update` and `uninstall` handle ComfyUI
+  and the image gate there too. `install` checks that the NVIDIA driver is new enough for the
+  CUDA of the pinned PyTorch, and takes `git` from the distribution.
 - `update` and `uninstall` on Linux. `update` brings uv and Ollama to their pins, and goes back
   to the old Ollama when the new one does not answer. `uninstall` removes the uv and Ollama that
   `install` downloaded.

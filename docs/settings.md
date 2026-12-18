@@ -60,7 +60,7 @@ It makes later starts use the local copy of the model only:
 | `OpenWebUI.InheritEnvironment` | `@()` | More variable names that Open WebUI inherits from the window that runs `start`, such as `HTTPS_PROXY`; see [The services' environment](#the-services-environment). |
 | `OpenWebUI.DataDir` | `'%LOCALAPPDATA%\open-webui'` | Open WebUI's data folder. |
 | `OpenWebUI.ExcludeNewer`, `HfCli.ExcludeNewer` | a UTC time | Open WebUI's and the `hf` CLI's dependencies install as they stood at this time; see [ExcludeNewer](#excludenewer) below the table. |
-| `ComfyUI.Dir` | `'%USERPROFILE%\ComfyUI'` | The ComfyUI checkout, at most 133 characters. |
+| `ComfyUI.Dir` | `'%USERPROFILE%\ComfyUI'` | The ComfyUI checkout, at most 133 characters on Windows. On Linux `~/ComfyUI`. |
 | `ComfyUI.InheritEnvironment` | `@()` | More variable names that ComfyUI, not the image gate, inherits from the window that runs `start`; see [The services' environment](#the-services-environment). |
 | `Update.KeepBackups` | 3 | How many of its own Open WebUI backups `update` keeps; see [The parts](updates.md#the-parts). |
 | `Launcher.CheckForUpdates` | `$true` | Whether `start` checks for a newer launcher; see [The launcher](updates.md#the-launcher). |
