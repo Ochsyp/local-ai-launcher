@@ -119,9 +119,16 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
             } finally {
                 $client.Dispose()
             }
-            # A reused PID starts at another time, and another program is not the recorded one.
+            # The wall clock may move after the start, which moves StartTicks but not the kernel's start time.
+            $record.LinuxStart | Should -Match '\A[0-9a-f-]{36}/\d+\z'
             $moved = $record.Clone()
             $moved.StartTicks = $record.StartTicks - [TimeSpan]::TicksPerMinute
+            Invoke-ModuleFunction 'Get-RecordedProcessState' @{ Record = $moved } | Should -Be 'match'
+            # A reused PID starts at another moment; a record without LinuxStart compares StartTicks instead.
+            $reused = $record.Clone()
+            $reused.LinuxStart = $record.LinuxStart -replace '/\d+\z', '/1'
+            Invoke-ModuleFunction 'Get-RecordedProcessState' @{ Record = $reused } | Should -Be 'other'
+            $moved.Remove('LinuxStart')
             Invoke-ModuleFunction 'Get-RecordedProcessState' @{ Record = $moved } | Should -Be 'other'
             $other = $record.Clone()
             $other.Path = '/usr/bin/other-program'
@@ -193,6 +200,7 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
         $source = Join-Path $TestDrive 'source'
         $null = New-Item -ItemType Directory -Force -Path (Join-Path $source 'bin'), (Join-Path $source 'lib/ollama')
         [IO.File]::WriteAllText((Join-Path $source 'bin/ollama'), "#!/bin/sh`necho fake`n")
+        & chmod +x (Join-Path $source 'bin/ollama')
         [IO.File]::WriteAllText((Join-Path $source 'lib/ollama/libtest.so'), 'library')
         $archive = Join-Path $TestDrive 'ollama-linux-amd64.tar.gz'
         & tar -czf $archive -C $source bin lib
@@ -230,6 +238,22 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
         { Invoke-ModuleFunction 'Install-LocalAITool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>$null } |
             Should -Throw -ExpectedMessage '*holds no usr/bin/ollama; check Tools.Ollama.Bin.*'
         @(Get-ChildItem -LiteralPath $paths.Tools -Force).Count | Should -Be 0
+    }
+
+    It 'finds the program in a Bin folder that was on PATH before install created it' {
+        $saved = $env:PATH
+        try {
+            $settings.Tools.Uv = @{ Version = '0.13.17'; Bin = 'uv-x86_64-unknown-linux-gnu' }
+            $env:PATH = '/usr/bin:/bin'
+            Invoke-ModuleFunction 'Add-LocalAIToolPath' @{ Settings = $settings; Paths = $paths }
+            $program = Join-Path $paths.Tools 'ollama-0.40.23/bin/ollama'
+            @(Get-Command -Name 'ollama' -CommandType Application -ErrorAction SilentlyContinue).Source | Should -Not -Contain $program
+            $where = Invoke-ModuleFunction 'Install-LocalAITool' @{ Settings = $settings; Paths = $paths; Name = 'Ollama' } 6>$null
+            $where.Program | Should -BeExactly $program
+            @(Get-Command -Name 'ollama' -CommandType Application -ErrorAction SilentlyContinue)[0].Source | Should -BeExactly $program
+        } finally {
+            $env:PATH = $saved
+        }
     }
 
     It 'puts the Bin folders of the pinned tools first on PATH, once' {
@@ -315,6 +339,8 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
         $state.Ollama.App.Path | Should -BeExactly $ollama
         $state.Ollama.App.Port | Should -Be $ollamaPort
         $state.Services.OpenWebUI.Path | Should -BeExactly $webUI
+        $state.Ollama.App.LinuxStart | Should -Not -BeNullOrEmpty
+        $state.Services.OpenWebUI.LinuxStart | Should -Not -BeNullOrEmpty
         Invoke-ModuleFunction 'Get-RecordedProcessState' @{ Record = $state.Ollama.App } | Should -Be 'match'
         @(Invoke-ModuleFunction 'Get-ListenerAddress' @{ Port = $ollamaPort }) | Should -Be @('127.0.0.1')
 

@@ -946,9 +946,10 @@ function Resolve-OllamaUrl {
 
 # Linux processes and sockets, read from /proc where Windows has CIM and Get-NetTCPConnection.
 
-# Return what /proc says of the Linux process $Id as @{ Id; ParentId; Group; Path; Arguments }: Group is its process group, Path the program
-# /proc/<id>/exe names ($null when that cannot be read, as for another user's process) and Arguments its command line. $null when no such
-# process runs, also when it has ended and only waits for its parent to collect its exit code (a zombie). Reads only.
+# Return what /proc says of the Linux process $Id as @{ Id; ParentId; Group; Start; Path; Arguments }: Group is its process group, Start its
+# start as '<boot id>/<clock ticks after boot>', which no change of the wall clock moves, Path the program /proc/<id>/exe names ($null when that
+# cannot be read, as for another user's process) and Arguments its command line. $null when no such process runs, also when it has ended and only
+# waits for its parent to collect its exit code (a zombie). Reads only.
 function Get-LinuxProcessInfo {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -960,7 +961,11 @@ function Get-LinuxProcessInfo {
     # Field 2, the program's name, sits in parentheses and may hold spaces or ')' itself, so the fields after it are counted from the last ')'.
     $fields = $stat.Substring($stat.LastIndexOf(')') + 2).Split(' ')
     if (@('Z', 'X', 'x') -ccontains $fields[0]) { return $null }
-    $info = @{ Id = $Id; ParentId = [int]$fields[1]; Group = [int]$fields[2]; Path = $null; Arguments = @() }
+    # Field 22, the start time in clock ticks after boot, is unique for a PID within one boot.
+    $boot = $null
+    try { $boot = [IO.File]::ReadAllText('/proc/sys/kernel/random/boot_id').Trim() } catch { $boot = $null }
+    $start = if ($boot -and $fields.Count -gt 19) { "$boot/$($fields[19])" } else { $null }
+    $info = @{ Id = $Id; ParentId = [int]$fields[1]; Group = [int]$fields[2]; Start = $start; Path = $null; Arguments = @() }
     try { $info.Path = [IO.FileInfo]::new("$folder/exe").LinkTarget } catch { $info.Path = $null }
     try {
         $info.Arguments = @([IO.File]::ReadAllText("$folder/cmdline").Split([char]0, [StringSplitOptions]::RemoveEmptyEntries))
@@ -1159,7 +1164,8 @@ function Get-LoopbackClient {
 # ticks) from $Record.Path (any case); 'unreadable' when that PID started then but this window cannot read its
 # path or start time, as with an elevated process; else 'other': no such process, a reused PID or no record.
 # On Linux the path counts when /proc names it as the program or as one of its arguments (exact case), as an
-# interpreter runs a script, and 'unreadable' means /proc shows neither.
+# interpreter runs a script, and 'unreadable' means /proc shows neither. A record with LinuxStart (Get-LinuxProcessInfo's
+# Start) must match it exactly instead of StartTicks, since Linux derives StartTicks from the wall clock as it is now.
 function Get-RecordedProcessState {
     [CmdletBinding()]
     [OutputType([string])]
@@ -1174,9 +1180,13 @@ function Get-RecordedProcessState {
     try { $ticks = $process.StartTime.ToUniversalTime().Ticks } catch { $ticks = $null }
     if (-not (Test-LocalAIWindows)) {
         # /proc gives the start time of every process, and its PID stays the same through setsid and an interpreter's exec. A zombie has ended.
-        if ($null -eq $ticks -or [math]::Abs($ticks - [long]$Record.StartTicks) -ge [TimeSpan]::TicksPerSecond) { return 'other' }
         $info = Get-LinuxProcessInfo -Id $id
         if (-not $info) { return 'other' }
+        if ($Record.LinuxStart) {
+            if ([string]$info.Start -cne [string]$Record.LinuxStart) { return 'other' }
+        } elseif ($null -eq $ticks -or [math]::Abs($ticks - [long]$Record.StartTicks) -ge [TimeSpan]::TicksPerSecond) {
+            return 'other'
+        }
         $recorded = [string]$Record.Path
         if ([string]$info.Path -ceq $recorded -or @($info.Arguments) -ccontains $recorded) { return 'match' }
         if (-not $info.Path -and @($info.Arguments).Count -eq 0) { return 'unreadable' }
@@ -1694,7 +1704,7 @@ function Wait-OllamaServer {
                 try { $holder = Get-PortOwner -Port $uri.Port } catch { $holder = $null }
                 $blocked = if ($holder) { 'held' } else { $null }
             }
-            $holderText = if (-not $holder) { '' } elseif ($holder.Name) { "$($holder.Name) (PID $($holder.Id))" } else { "a program (PID $($holder.Id))" }
+            $holderText = if (-not $holder) { '' } elseif ($holder.Name) { "$($holder.Name) (PID $($holder.Id))" } elseif ($holder.Id -eq 0) { "another user's program" } else { "a program (PID $($holder.Id))" }
             if ($blocked -and $blocked -ne $was) {
                 $why = switch ($blocked) {
                     'upgrade' { 'while its installer, OllamaSetup.exe, runs; waiting for the upgrade...' }
@@ -1719,7 +1729,8 @@ function Wait-OllamaServer {
                     try {
                         $served = Start-OllamaServe -Url $Url -Paths $Paths -How $How -Keep $Keep
                     } catch {
-                        $startError = $_.Exception.Message
+                        # Nothing else starts Ollama on Linux, so waiting longer would not help.
+                        throw "Ollama does not answer at $Url ($reason), and 'ollama serve' could not be started: $($_.Exception.Message)"
                     }
                     continue
                 }
@@ -1759,13 +1770,14 @@ function Wait-OllamaServer {
                     "start $appName for it; start Ollama there, or point Ollama.Url at this PC, then try again.")
             }
             if ($blocked -eq 'held') {
-                $name = if ($holder.Name) { $holder.Name } else { 'a program' }
                 $where = if ($holder.Path) { ", $($holder.Path)" } else { '' }
-                throw ("Ollama did not answer at $Url/api/version within $TimeoutSeconds s ($reason), and $name (PID $($holder.Id)$where) holds port " +
+                # On Linux PID 0 stands for a process of another user, such as a system service.
+                $name = if ($holder.Name) { "$($holder.Name) (PID $($holder.Id)$where)" } elseif ($holder.Id -eq 0) { "another user's program" } else { "a program (PID $($holder.Id)$where)" }
+                throw ("Ollama did not answer at $Url/api/version within $TimeoutSeconds s ($reason), and $name holds port " +
                     "$($uri.Port), so local-ai did not start $appName. Close that program, or point Ollama.Url at the Ollama server, then try again.")
             }
             if (-not $onWindows) {
-                $also = if ($startError) { " Starting 'ollama serve' failed: $startError" } else { '' }
+                $also = ''
                 if ($served) {
                     # Without a record in state.json, stop would never end it.
                     $null = Stop-LocalAIService -Name 'Ollama' -Record $served.Record
@@ -1833,7 +1845,8 @@ function Test-LoopbackHostName {
 
 # Linux: start 'ollama serve', the ollama program on PATH, for the server at the loopback $Url with Start-LocalAIService: OLLAMA_HOST names $Url's port
 # on 127.0.0.1 whatever this terminal sets, and its output goes to ollama.log and ollama.err.log in $Paths.Logs, rotated keeping $Keep. Returns
-# @{ Record; Process; ErrLog }: Record, for state.json's Ollama.App, holds Pid, StartTicks, Path, Port, StartedTicks and How. Throws when it cannot start.
+# @{ Record; Process; ErrLog }: Record, for state.json's Ollama.App, holds Pid, StartTicks, LinuxStart, Path, Port, StartedTicks and How. Throws when
+# it cannot start.
 function Start-OllamaServe {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Called by the install and start verbs, which offer no -WhatIf.')]
@@ -1862,6 +1875,7 @@ function Start-OllamaServe {
     $since = [DateTime]::UtcNow.AddSeconds(-1).Ticks
     $started = Start-LocalAIService -Service $service -Keep $Keep
     $record = @{ Pid = $started.Pid; StartTicks = $started.StartTicks; Path = $started.Path; Port = $port; StartedTicks = $since; How = $How }
+    if ($started.LinuxStart) { $record['LinuxStart'] = $started.LinuxStart }
     return @{ Record = $record; Process = $started.Process; ErrLog = $service.ErrLog }
 }
 
@@ -4452,7 +4466,8 @@ function Get-LocalAIService {
 # OutLog and ErrLog, then hands it to setsid. setsid gives it a session and process group of its own, so neither Ctrl+C in this terminal nor
 # closing the terminal reaches it, and stop ends the group it leads with the programs it starts. A process this one starts leads no group, so
 # setsid runs the program in place and it keeps the PID returned. The program gets this process's variables less $Remove, plus $Set.
-# Returns Pid, StartTicks (UTC), Path (FilePath), Port, OutLog, ErrLog, Process; throws when setsid is missing or the start fails.
+# Returns Pid, StartTicks (UTC), LinuxStart (Get-LinuxProcessInfo's Start), Path (FilePath), Port, OutLog, ErrLog, Process; throws when setsid is
+# missing or the start fails.
 function Start-LinuxService {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Called by the install and start verbs, which offer no -WhatIf.')]
@@ -4480,9 +4495,11 @@ function Start-LinuxService {
     } catch {
         throw "Cannot start $($Service.Name) ('$($Service.FilePath)'): $($_.Exception.GetBaseException().Message)"
     }
+    $info = Get-LinuxProcessInfo -Id $process.Id
     return @{
         Pid        = $process.Id
         StartTicks = $process.StartTime.ToUniversalTime().Ticks
+        LinuxStart = if ($info) { $info.Start } else { $null }
         Path       = [string]$Service.FilePath
         Port       = $Service.Port
         OutLog     = $Service.OutLog
@@ -4824,6 +4841,7 @@ function Use-LocalAIService {
     $launched = Start-LocalAIService -Service $Service -Keep $Keep
     $record = @{}
     foreach ($key in 'Pid', 'StartTicks', 'Path', 'Port', 'OutLog', 'ErrLog') { $record[$key] = $launched[$key] }
+    if ($launched['LinuxStart']) { $record['LinuxStart'] = $launched['LinuxStart'] }
     $record['EnvironmentSha256'] = Get-LocalAIEnvironmentHash -Environment $Service.Environment -InheritEnvironment $Service.InheritEnvironment
     if ($Service.ConfigSha256) { $record['ConfigSha256'] = $Service.ConfigSha256 }
     # Registered before the save, so the caller can still stop it when the save fails.
