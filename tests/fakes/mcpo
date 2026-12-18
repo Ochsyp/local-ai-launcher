@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+# A stand-in for mcpo in tests\LocalAI.Linux.Tests.ps1: '--host <h> --port <p> --api-key <key> ... --config <file>'
+# starts the one server of mcpo.json, 'files', with its stdin a pipe, as mcpo does, and serves it as mcpo 0.0.20 does:
+# GET /files/openapi.json names secure-filesystem-server at the version of the package.json above the server's
+# script, with a route for each read tool the config does not hide (and the write tools without --read-only), and
+# POST /files/list_allowed_directories lists the config's folder. Both want the key as a Bearer token.
+import json
+import os
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+READ = ["read_text_file", "read_media_file", "read_multiple_files", "list_directory", "list_directory_with_sizes", "directory_tree",
+        "search_files", "get_file_info", "list_allowed_directories", "read_file"]
+WRITE = ["write_file", "edit_file", "create_directory", "move_file", "append_file", "copy_file"]
+
+arguments = sys.argv[1:]
+
+
+def value(flag):
+    return arguments[arguments.index(flag) + 1]
+
+
+with open(value("--config")) as file:
+    server = json.load(file)["mcpServers"]["files"]
+script, folder = server["args"][0], server["args"][-1]
+with open(os.path.join(os.path.dirname(os.path.dirname(script)), "package.json")) as file:
+    version = json.load(file)["version"]
+tools = READ + ([] if "--read-only" in server["args"] else WRITE)
+routes = [name for name in tools if name not in server.get("disabledTools", [])]
+child = subprocess.Popen([server["command"]] + server["args"], stdin=subprocess.PIPE)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def answer(self, body):
+        if self.headers.get("Authorization") != "Bearer " + value("--api-key"):
+            self.send_error(401)
+            return
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path != "/files/openapi.json":
+            self.send_error(404)
+            return
+        self.answer({"info": {"title": "secure-filesystem-server", "version": version}, "paths": {"/" + name: {} for name in routes}})
+
+    def do_POST(self):
+        if self.path != "/files/list_allowed_directories":
+            self.send_error(404)
+            return
+        self.answer("Allowed directories:\n" + folder)
+
+    def log_message(self, *args):
+        pass
+
+
+HTTPServer((value("--host"), int(value("--port"))), Handler).serve_forever()

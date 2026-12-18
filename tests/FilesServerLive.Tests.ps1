@@ -103,6 +103,24 @@ Describe 'Get-LiveFailureText' {
     }
 }
 
+Describe 'Invoke-LiveDownload' {
+    It 'tries a failed download again and then names it' {
+        $script:tries = 0
+        $failure = { Invoke-LiveDownload -What 'Installing mcpo' -DelaySeconds 0 -Action { $script:tries++; throw "'uv tool install mcpo' failed with exit code 2." } } |
+            Should -Throw -ExpectedMessage 'Installing mcpo failed 3 times*' -PassThru
+        $failure.Exception.Data['LiveKind'] | Should -Be 'Download'
+        $script:tries | Should -Be 3
+    }
+
+    It 'stops at once when tar cannot unpack an archive' {
+        $script:tries = 0
+        $failure = { Invoke-LiveDownload -What 'Downloading Node.js' -DelaySeconds 0 -Action { $script:tries++; throw "'tar -x -f node.tar.gz -C staging' failed with exit code 2." } } |
+            Should -Throw -ExpectedMessage "'tar -x*" -PassThru
+        $failure.Exception.Data['LiveKind'] | Should -Be 'Setup'
+        $script:tries | Should -Be 1
+    }
+}
+
 Describe 'Invoke-LiveCheck against a stand-in for mcpo' -Tag 'Windows' {
     BeforeAll {
         # A compiled stand-in, since a PowerShell one costs seconds per start on a CI runner. It answers with
@@ -357,15 +375,49 @@ public static class McpoStandIn {
 }
 
 Describe 'files-server-live.ps1 outside CI' {
-    It 'exits 2 and installs nothing' -Tag 'Windows' {
+    It 'exits 2 and installs nothing' {
         $saved = $env:GITHUB_ACTIONS
         try {
             $env:GITHUB_ACTIONS = $null
-            $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $liveScript 2>&1
+            $shell = if ($IsLinux) { Join-Path $PSHOME 'pwsh' } else { 'powershell.exe' }
+            $null = & $shell -NoProfile -ExecutionPolicy Bypass -File $liveScript 2>&1
             $LASTEXITCODE | Should -Be 2
         } finally {
             $env:GITHUB_ACTIONS = $saved
         }
+    }
+}
+
+Describe 'Invoke-LiveCheck on Linux against the stand-ins for mcpo and node' -Tag 'Linux' {
+    BeforeEach {
+        # The stand-ins of tests/fakes, where the launcher's downloads would put them, and the files server's script, whose package.json
+        # names the pinned version as the real one does.
+        $standIns = Join-Path $TestDrive ('stand-ins-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $server = Join-Path $standIns 'server'
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $server 'dist'), (Join-Path $standIns 'uv-bin')
+        [IO.File]::WriteAllText((Join-Path $server 'package.json'), "{ `"version`": `"$serverVersion`" }")
+        [IO.File]::WriteAllText((Join-Path $server 'dist/index.js'), "// The files server's stand-in.`n")
+        foreach ($name in 'mcpo', 'node') {
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot "fakes/$name") -Destination (Join-Path $standIns $name)
+            & chmod +x (Join-Path $standIns $name)
+        }
+        Mock Install-LiveTool { if ($Name -eq 'Node') { @{ Program = (Join-Path $standIns 'node') } } else { @{ Bin = (Join-Path $standIns 'uv-bin') } } }
+        Mock Install-Mcpo { @{ Version = '0.0.20'; Path = (Join-Path $standIns 'mcpo'); Python = '3.12.0'; ToolDir = (Join-Path $standIns 'uv-tools') } }
+        Mock Install-FilesServerPackage { @{ Script = (Join-Path $server 'dist/index.js'); LockSha256 = 'ab'; Node = '24.24.0' } }
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { $script:said.Add([string]$Object) }
+    }
+
+    It 'passes, restarts mcpo for a new folder, and leaves no process and no folder behind' {
+        $work = Join-Path $TestDrive ('work-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $pathBefore = $env:PATH
+        $code = Invoke-LiveCheck -RepoRoot $repoRoot -WorkRoot $work -StartTimeoutSeconds 30 -StopTimeoutSeconds 10
+        $script:said[$script:said.Count - 1] | Should -BeLike 'LIVE CHECK: passed. mcpo serves server-filesystem*start restarted it for a new folder*'
+        $code | Should -Be 0
+        Should -Invoke Install-LiveTool -Times 2 -Exactly
+        Test-Path -LiteralPath $work | Should -BeFalse
+        $env:PATH | Should -BeExactly $pathBefore
+        @(Get-Process | Where-Object { "$($_.Path) $($_.CommandLine)".Contains($standIns) }) | Should -BeNullOrEmpty
     }
 }
 

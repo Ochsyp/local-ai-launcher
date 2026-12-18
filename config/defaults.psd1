@@ -246,9 +246,10 @@
     # Read-only file tools: mcpo serving @modelcontextprotocol/server-filesystem to Open WebUI, which
     # offers them to the model through native function calling.
     Files     = @{
-        # The only folder the tools may read, as a full path on a drive letter; empty turns them off and
-        # needs no Node.js. Use a dedicated folder that only you write to and that holds nothing secret:
-        # the model may quote any file in it. A short path such as C:\AI-Files works best, since the server
+        # The only folder the tools may read, as a full path on a drive letter (on Linux one that starts
+        # with /); empty turns them off and needs no Node.js. Use a dedicated folder that only you
+        # write to and that holds nothing secret: the model may quote any file in it. A short path
+        # such as C:\AI-Files works best, since the server
         # gets the folder spelled as on disk and repeats its full path on every search result line.
         # start refuses a drive root, %USERPROFILE% or a folder above it, a path through a link, a folder
         # inside or around %LOCALAPPDATA%\local-ai, this repository, uv's tool folder, OpenWebUI.DataDir or
@@ -260,6 +261,9 @@
         # ends in a dot or a space. search_files skips such names silently, and start refuses a Root whose
         # own path holds one. The server cannot read a file in a folder whose path is longer than 258
         # characters, since Windows does not let it enter such a folder.
+        # On Linux start refuses /, your home folder or a folder above it, a path through a symbolic
+        # link, a folder holding a mount point, and the same folders of the launcher as on Windows;
+        # paths compare with case.
         # read_text_file returns a whole file unless the model asks for its head or tail, so a text file
         # of 300 KB overflows local-chat's 32K context and leaves the answer unusable.
         Root                 = ''
@@ -346,8 +350,9 @@
         }
     }
 
-    # On Linux, where winget does not exist: uv and Ollama, which install downloads from Url into
-    # the tools folder of the data folder, checks against Sha256 and unpacks with tar, without root.
+    # On Linux, where winget does not exist: uv, Ollama and, for the file tools, Node.js, which install
+    # downloads from Url into the tools folder of the data folder, checks against Sha256 and unpacks
+    # with tar, without root.
     # Bin is the folder inside the archive that holds the program; install wants Bytes (the archive)
     # plus UnpackedBytes, plus 10 percent, free. A tool of another Version is unpacked beside it.
     Tools     = @{
@@ -369,6 +374,17 @@
             Bytes         = 1761554062
             UnpackedBytes = 2773199172
             Bin           = 'bin'
+        }
+        # Runs server-filesystem, which needs node 24 or later; npm comes with it. Only an install
+        # with Files.Root set downloads it.
+        Node   = @{
+            Version       = '24.24.0'
+            Url           = 'https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz'
+            # As SHASUMS256.txt of the release lists it.
+            Sha256        = 'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937'
+            Bytes         = 58536341
+            UnpackedBytes = 201911937
+            Bin           = 'node-v24.24.0-linux-x64/bin'
         }
     }
 

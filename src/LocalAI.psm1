@@ -2096,6 +2096,21 @@ function Test-FreeSpace {
     }
 }
 
+# Return the mount points that the mount table $Path (by default this process's /proc/self/mountinfo) lists, as full paths: its fifth field with the
+# octal escapes \040 (space), \011 (tab), \012 (newline) and \134 (backslash) undone. Reads only.
+function Get-LinuxMountPoint {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [string]$Path = '/proc/self/mountinfo'
+    )
+    foreach ($line in [IO.File]::ReadAllLines($Path)) {
+        $fields = $line.Split(' ')
+        if ($fields.Count -lt 5) { continue }
+        [regex]::Replace($fields[4], '\\([0-7]{3})', { param($found) [string][char][Convert]::ToInt32($found.Groups[1].Value, 8) })
+    }
+}
+
 # Return the full Linux path $Path with each symlink in the part that exists followed, as realpath does, and the part that does not exist yet
 # appended as it is; a path that does not start with / comes back unchanged. Stops following after 40 links, as Linux does. Reads only.
 function Resolve-LinuxRealPath {
@@ -2327,15 +2342,25 @@ function Install-ChatModel {
     return $State
 }
 
-# Return the folder of the Linux tool $Name of $Settings.Tools (Uv or Ollama) at its pinned Version, below $Paths.Tools, and Program, the program
-# inside it ('uv' or 'ollama' in the tool's Bin folder). Pure.
+# Return how the texts name the Linux tool $Name: uv, Ollama or Node.js. Pure.
+function Get-LocalAIToolLabel {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama', 'Node')][string]$Name
+    )
+    return @{ Uv = 'uv'; Ollama = 'Ollama'; Node = 'Node.js' }[$Name]
+}
+
+# Return the folder of the Linux tool $Name of $Settings.Tools (Uv, Ollama or Node) at its pinned Version, below $Paths.Tools, and Program, the program
+# inside it ('uv', 'ollama' or 'node' in the tool's Bin folder). Pure.
 function Get-LocalAIToolPath {
     [CmdletBinding()]
     [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)][hashtable]$Settings,
         [Parameter(Mandatory)][hashtable]$Paths,
-        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama', 'Node')][string]$Name
     )
     $tool = $Settings.Tools[$Name]
     $folder = Join-Path $Paths.Tools "$($Name.ToLowerInvariant())-$($tool.Version)"
@@ -2353,7 +2378,7 @@ function Get-LocalAIInstalledTool {
     param(
         [Parameter(Mandatory)][hashtable]$Settings,
         [Parameter(Mandatory)][hashtable]$Paths,
-        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name,
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama', 'Node')][string]$Name,
         [AllowNull()][hashtable]$Stamp
     )
     if (-not [IO.Directory]::Exists($Paths.Tools)) { return $null }
@@ -2450,12 +2475,12 @@ function Install-LocalAITool {
     param(
         [Parameter(Mandatory)][hashtable]$Settings,
         [Parameter(Mandatory)][hashtable]$Paths,
-        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama', 'Node')][string]$Name
     )
     $tool = $Settings.Tools[$Name]
     $where = Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name
     $marker = Join-Path $where.Folder 'local-ai-tool.json'
-    $label = if ($Name -eq 'Uv') { 'uv' } else { 'Ollama' }
+    $label = Get-LocalAIToolLabel -Name $Name
     $where['Version'] = [string]$tool.Version
     $where['Sha256'] = [string]$tool.Sha256
     if (Test-Path -LiteralPath $marker -PathType Leaf) {
@@ -2520,13 +2545,13 @@ function Remove-LocalAIOldTool {
     param(
         [Parameter(Mandatory)][hashtable]$Settings,
         [Parameter(Mandatory)][hashtable]$Paths,
-        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name,
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama', 'Node')][string]$Name,
         [AllowEmptyCollection()][string[]]$Keep
     )
     if (-not [IO.Directory]::Exists($Paths.Tools)) { return }
     # By name, so a Tools path written with a trailing or doubled slash still finds the current folder.
     if (-not $PSBoundParameters.ContainsKey('Keep')) { $Keep = @([IO.Path]::GetFileName((Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name).Folder)) }
-    $label = if ($Name -eq 'Uv') { 'uv' } else { 'Ollama' }
+    $label = Get-LocalAIToolLabel -Name $Name
     $prefix = "$($Name.ToLowerInvariant())-"
     $folders = @(Get-ChildItem -LiteralPath $Paths.Tools -Directory -Force -ErrorAction Stop | Where-Object {
             $_.Name.StartsWith($prefix, [StringComparison]::Ordinal) -and @($Keep) -cnotcontains $_.Name -and -not $_.LinkTarget
@@ -2706,10 +2731,7 @@ function Install-LocalAI {
         Write-LocalAIState -Path $paths.InstallStamp -State $stamp
 
         $filesReady = $false
-        if ($settings.Files.Root -and -not $onWindows) {
-            Write-Warning ("The file tools do not run on Linux yet, so install leaves them out; chat works without them. Set Files.Root = '' in " +
-                'settings.psd1 to stop this warning.') -WarningVariable +warned
-        } elseif ($settings.Files.Root) {
+        if ($settings.Files.Root) {
             try {
                 $stamp['Files'] = Install-FilesServer -Settings $settings -Paths $paths -RepoRoot $Context.RepoRoot -Stamp $stamp -Recorded $recordedFiles `
                     -WarningVariable +warned
@@ -2719,6 +2741,14 @@ function Install-LocalAI {
             } catch {
                 Write-Warning ("The file tools are not set up: $($_.Exception.Message) Chat works without them; fix that, then run " +
                     "'local-ai install' again, or set Files.Root = '' in settings.psd1.") -WarningVariable +warned
+            }
+            # Linux: a Node.js of another version that an earlier install unpacked, now that the files server runs on the pinned one.
+            if (-not $onWindows -and $stamp['Files'] -is [hashtable]) {
+                try {
+                    $null = Remove-LocalAIOldTool -Settings $settings -Paths $paths -Name 'Node' -WarningVariable +warned
+                } catch {
+                    Write-Warning "Cannot look for an older Node.js in $($paths.Tools): $($_.Exception.Message)" -WarningVariable +warned
+                }
             }
         }
 
@@ -3603,8 +3633,8 @@ function Resolve-FolderPath {
 }
 
 # Return mcpo's API key from the file $Path: 64 lowercase hexadecimal characters. With -Create a missing file is made first from
-# 32 random bytes (RNGCryptoServiceProvider), written to a .tmp that only the current user may open and then moved into place, so
-# no other account can read it at any point. Throws naming the file when it is missing or holds anything else; never prints the key.
+# 32 random bytes (RNGCryptoServiceProvider), written to a .tmp that only the current user may open (on Linux mode 600) and then moved
+# into place, so no other account can read it at any point. Throws naming the file when it is missing or holds anything else; never prints the key.
 function Get-FilesKey {
     [CmdletBinding()]
     [OutputType([string])]
@@ -3619,19 +3649,29 @@ function Get-FilesKey {
         try { $random.GetBytes($bytes) } finally { $random.Dispose() }
         # Hex never holds the '"' or '%' that the cmd.exe line of mcpo's start refuses.
         $text = -join @(foreach ($byte in $bytes) { $byte.ToString('x2') })
-        $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
-        $security = New-Object Security.AccessControl.FileSecurity
-        # Protected and without inherited entries, so the folder's permissions do not reach the file.
-        $security.SetAccessRuleProtection($true, $false)
-        $security.SetOwner($user)
-        $security.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule -ArgumentList $user,
-                ([Security.AccessControl.FileSystemRights]::FullControl), ([Security.AccessControl.AccessControlType]::Allow)))
         $temp = "$fullPath.tmp"
         try {
             $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($fullPath))
             if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
-            $stream = New-Object IO.FileStream -ArgumentList $temp, ([IO.FileMode]::CreateNew), ([Security.AccessControl.FileSystemRights]::Write),
-                ([IO.FileShare]::None), 4096, ([IO.FileOptions]::None), $security
+            if (Test-LocalAIWindows) {
+                $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+                $security = New-Object Security.AccessControl.FileSecurity
+                # Protected and without inherited entries, so the folder's permissions do not reach the file.
+                $security.SetAccessRuleProtection($true, $false)
+                $security.SetOwner($user)
+                $security.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule -ArgumentList $user,
+                        ([Security.AccessControl.FileSystemRights]::FullControl), ([Security.AccessControl.AccessControlType]::Allow)))
+                $stream = New-Object IO.FileStream -ArgumentList $temp, ([IO.FileMode]::CreateNew), ([Security.AccessControl.FileSystemRights]::Write),
+                    ([IO.FileShare]::None), 4096, ([IO.FileOptions]::None), $security
+            } else {
+                # The file is created with read and write for its owner alone, so no other account can open it at any point.
+                $options = New-Object IO.FileStreamOptions
+                $options.Mode = [IO.FileMode]::CreateNew
+                $options.Access = [IO.FileAccess]::Write
+                $options.Share = [IO.FileShare]::None
+                $options.UnixCreateMode = [IO.UnixFileMode]'UserRead, UserWrite'
+                $stream = New-Object IO.FileStream -ArgumentList $temp, $options
+            }
             try {
                 $data = [Text.Encoding]::ASCII.GetBytes($text)
                 $stream.Write($data, 0, $data.Length)
@@ -3801,8 +3841,8 @@ function Install-FilesServerPackage {
     $null = $printed[-1] -match '^\s*v(\d+)\.(\d+)\.(\d+)'
     $node = New-Object Version -ArgumentList ([int]$Matches[1]), ([int]$Matches[2]), ([int]$Matches[3])
     if ($needed -and $node -lt $needed) {
-        throw ("Node.js $node at $NodePath is older than the $engines that $name $version needs. Update Node.js, for example with " +
-            "'winget upgrade --id $($Settings.Winget.Packages.Node.Id) -e', then run install again.")
+        $how = if (Test-LocalAIWindows) { "Update Node.js, for example with 'winget upgrade --id $($Settings.Winget.Packages.Node.Id) -e'" } else { 'Pin a newer Node.js in Tools.Node' }
+        throw "Node.js $node at $NodePath is older than the $engines that $name $version needs. $how, then run install again."
     }
 
     $target = $Paths.FilesServer
@@ -3825,7 +3865,10 @@ function Install-FilesServerPackage {
         Write-Host "The files server $version in $target matches the lockfile; nothing to install."
     } else {
         # node.exe runs npm itself: the npm.cmd shim would pass every argument through cmd.exe, and npm.ps1 is no program Invoke-Native runs.
-        $npm = Join-Path (Split-Path $NodePath -Parent) 'node_modules\npm\bin\npm-cli.js'
+        # The Linux archive keeps npm in lib, beside the bin folder that holds node.
+        $npm = if (Test-LocalAIWindows) { Join-Path (Split-Path $NodePath -Parent) 'node_modules\npm\bin\npm-cli.js' } else {
+            [IO.Path]::Combine((Split-Path (Split-Path $NodePath -Parent) -Parent), 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')
+        }
         if (-not (Test-Path -LiteralPath $npm -PathType Leaf)) { throw "There is no npm beside $NodePath ($npm is missing). Reinstall Node.js, then run install again." }
         Test-FreeSpace -Path $target -RequiredBytes $files.ServerInstallBytes
         $null = [IO.Directory]::CreateDirectory($target)
@@ -3847,8 +3890,9 @@ function Install-FilesServerPackage {
 }
 
 # Set up the read-only file tools: Node.js through Install-WingetPackage when node is missing, noting in $Stamp.Node, saved to Paths.InstallStamp
-# at once, whether a launcher install ever put it in; mcpo with Install-Mcpo (judged against $Recorded, the Files entry the stamp held), the files
-# server with Install-FilesServerPackage and files.key with Get-FilesKey -Create. Returns the Files entry for the stamp; throws naming the failed step.
+# at once, whether a launcher install ever put it in (on Linux the pinned Tools.Node through Install-LocalAITool, saved as $Stamp.Tools.Node); mcpo
+# with Install-Mcpo (judged against $Recorded, the Files entry the stamp held), the files server with Install-FilesServerPackage and files.key with
+# Get-FilesKey -Create. Returns the Files entry for the stamp; throws naming the failed step.
 function Install-FilesServer {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -3860,14 +3904,23 @@ function Install-FilesServer {
         [hashtable]$Recorded
     )
     $files = $Settings.Files
-    $nodeInstall = Install-WingetPackage -Package $Settings.Winget.Packages.Node -LogDir $Paths.Logs
-    # Kept across installs and saved before the steps that can fail, so uninstall can tell a Node.js the launcher put in from one that was there before.
-    $byLauncher = $nodeInstall -ne 'present' -or ($Stamp['Node'] -is [hashtable] -and $Stamp['Node'].InstalledByLauncher -eq $true)
-    $Stamp['Node'] = @{ InstalledByLauncher = [bool]$byLauncher }
-    Write-LocalAIState -Path $Paths.InstallStamp -State $Stamp
-    $node = @(Get-Command -Name 'node' -CommandType Application -ErrorAction SilentlyContinue)
-    if ($node.Count -eq 0) { throw 'node is not on PATH after the Node.js install. Open a new window, then run install again.' }
-    $nodePath = [string]$node[0].Path
+    if (Test-LocalAIWindows) {
+        $nodeInstall = Install-WingetPackage -Package $Settings.Winget.Packages.Node -LogDir $Paths.Logs
+        # Kept across installs and saved before the steps that can fail, so uninstall can tell a Node.js the launcher put in from one that was there before.
+        $byLauncher = $nodeInstall -ne 'present' -or ($Stamp['Node'] -is [hashtable] -and $Stamp['Node'].InstalledByLauncher -eq $true)
+        $Stamp['Node'] = @{ InstalledByLauncher = [bool]$byLauncher }
+        Write-LocalAIState -Path $Paths.InstallStamp -State $Stamp
+        $node = @(Get-Command -Name 'node' -CommandType Application -ErrorAction SilentlyContinue)
+        if ($node.Count -eq 0) { throw 'node is not on PATH after the Node.js install. Open a new window, then run install again.' }
+        $nodePath = [string]$node[0].Path
+    } else {
+        # The launcher's own Node.js, beside its uv and Ollama, so a node on PATH stays out of it. Recorded at once, as uninstall removes what it names.
+        $tool = Install-LocalAITool -Settings $Settings -Paths $Paths -Name 'Node'
+        if ($Stamp['Tools'] -isnot [hashtable]) { $Stamp['Tools'] = @{} }
+        $Stamp['Tools']['Node'] = @{ Version = [string]$tool.Version; Sha256 = [string]$tool.Sha256 }
+        Write-LocalAIState -Path $Paths.InstallStamp -State $Stamp
+        $nodePath = $tool.Program
+    }
     $mcpo = Install-Mcpo -Settings $Settings -Recorded $Recorded
     $server = Install-FilesServerPackage -Settings $Settings -Paths $Paths -RepoRoot $RepoRoot -NodePath $nodePath
     $null = Get-FilesKey -Path $Paths.FilesKey -Create
@@ -3892,13 +3945,28 @@ function Install-FilesServer {
 
 # Return @{ Path; Link } for the full folder path $Path: Path with every existing folder on it spelled as on disk, so an 8.3 short name
 # such as PROGRA~1 becomes its long name, and Link the first of those folders that is a junction or symbolic link, else $null. The part
-# below a folder that does not exist or cannot be listed stays as given. Reads only.
+# below a folder that does not exist or cannot be listed stays as given. On Linux, whose names have one spelling, Path is the path made full and
+# Link the first folder on it that is a symbolic link. Reads only.
 function Resolve-OnDiskPath {
     [CmdletBinding()]
     [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)][string]$Path
     )
+    if (-not (Test-LocalAIWindows)) {
+        $full = Resolve-FolderPath -Path $Path
+        $current = ''
+        $link = $null
+        $known = $true
+        foreach ($name in @($full.Split('/') | Where-Object { $_ })) {
+            $current = "$current/$name"
+            # Below a folder this user may not search nothing more can be checked; the rest of the path stays as given.
+            if ($known -and -not $link) {
+                try { if ($null -ne (New-Object IO.DirectoryInfo -ArgumentList $current).LinkTarget) { $link = $current } } catch { $known = $false }
+            }
+        }
+        return @{ Path = $(if ($current) { $current } else { '/' }); Link = $link }
+    }
     $parts = (Resolve-FolderPath -Path $Path).TrimEnd('\').Split('\')
     $current = $parts[0] + '\'
     $link = $null
@@ -3926,13 +3994,53 @@ function Resolve-OnDiskPath {
 
 # Return, for each file in $Path (full paths, also in the \\?\ form), how many of its names (hard links) are not in $Path: 0 when every name is
 # listed, -1 when it cannot be opened. Opens each file without access rights and without following a link, so a file another program holds open
-# is counted too. Compiles the kernel32 binding once per session.
+# is counted too. Compiles the kernel32 binding once per session. On Linux it reads each file's link count, device and inode as Get-Item reports
+# them (UnixStat), and -1 stands for a file it cannot read them of.
 function Get-OutsideLinkCount {
     [CmdletBinding()]
     [OutputType([int[]], [object[]])]
     param(
         [AllowEmptyCollection()][string[]]$Path = @()
     )
+    if (-not (Test-LocalAIWindows)) {
+        $counts = New-Object int[] $Path.Count
+        if ($Path.Count -eq 0) { return , $counts }
+        $stats = New-Object 'System.Collections.Generic.Dictionary[string,object]' -ArgumentList ([StringComparer]::Ordinal)
+        # PowerShell reads '\' in a path as a separator on Linux too, so stat reads the files whose names hold one.
+        $plain = @($Path | Where-Object { -not $_.Contains('\') })
+        if ($plain.Count -gt 0) {
+            foreach ($item in @(Get-Item -LiteralPath $plain -Force -ErrorAction SilentlyContinue)) {
+                if ($item.PSObject.Properties['UnixStat'] -and $item.UnixStat) { $stats[$item.FullName] = $item.UnixStat }
+            }
+        }
+        foreach ($file in @($Path | Where-Object { $_.Contains('\') })) {
+            $said = New-Object System.Collections.Generic.List[string]
+            try {
+                $null = Invoke-Native -FilePath 'stat' -ArgumentList '-c', '%h %d %i', '--', $file -Capture $said
+                $fields = @($said | Where-Object { $_ -match '^\d+ \d+ \d+$' })
+                if ($fields.Count -eq 1) {
+                    $count, $device, $inode = $fields[0].Split(' ')
+                    $stats[$file] = @{ HardlinkCount = [int]$count; DeviceId = $device; Inode = $inode }
+                }
+            } catch {
+                Write-Verbose "stat cannot read $file`: $($_.Exception.Message)"
+            }
+        }
+        $ids = New-Object string[] $Path.Count
+        $listed = New-Object 'System.Collections.Generic.Dictionary[string,int]' -ArgumentList ([StringComparer]::Ordinal)
+        for ($i = 0; $i -lt $Path.Count; $i++) {
+            $counts[$i] = -1
+            $stat = $null
+            if (-not $stats.TryGetValue($Path[$i], [ref]$stat)) { continue }
+            $counts[$i] = [int]$stat.HardlinkCount
+            $ids[$i] = "$($stat.DeviceId):$($stat.Inode)"
+            $seen = 0
+            $null = $listed.TryGetValue($ids[$i], [ref]$seen)
+            $listed[$ids[$i]] = $seen + 1
+        }
+        for ($i = 0; $i -lt $Path.Count; $i++) { if ($ids[$i]) { $counts[$i] -= $listed[$ids[$i]] } }
+        return , $counts
+    }
     if (-not ('LocalAI.FileLinks' -as [type])) {
         Add-Type -Namespace LocalAI -Name FileLinks -MemberDefinition @'
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -3990,6 +4098,8 @@ function Get-FilesServerRefusedName {
 # link and with no name the files server refuses (Get-FilesServerRefusedName). It must be no drive root, not $UserProfile or above it, and not in or
 # around Paths.Root, $RepoRoot, $ToolDir, OpenWebUI.DataDir or ComfyUI.Dir (8.3 names expanded). Within $MaxEntries entries it must hold only folders
 # it can list, no name Files.DenyPatterns matches (any case) and no hard link with a name outside it. Links inside are not followed.
+# On Linux it must be a full path below / through no symbolic link, $UserProfile is $HOME, paths compare with case, and it must hold no mount point
+# (Get-LinuxMountPoint), since a file system or folder mounted inside it is no link the server can refuse.
 function Test-FilesRoot {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -3998,40 +4108,65 @@ function Test-FilesRoot {
         [Parameter(Mandatory)][hashtable]$Paths,
         [string]$RepoRoot,
         [string]$ToolDir,
-        [string]$UserProfile = $env:USERPROFILE,
+        [string]$UserProfile = $(if (Test-LocalAIWindows) { $env:USERPROFILE } else { $env:HOME }),
         [ValidateRange(1, 10000000)][int]$MaxEntries = 100000
     )
+    $onWindows = Test-LocalAIWindows
     $given = [string]$Settings.Files.Root
     $problem = $null
-    # $Inner is $Outer or a folder below it; both are full paths without a trailing '\'.
+    # $Inner is $Outer or a folder below it; both are full paths without a trailing separator. Linux names differ by case.
+    $separator = if ($onWindows) { '\' } else { '/' }
+    $comparison = if ($onWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     $within = {
         param([string]$Inner, [string]$Outer)
-        $Inner.Equals($Outer, [StringComparison]::OrdinalIgnoreCase) -or $Inner.StartsWith("$Outer\", [StringComparison]::OrdinalIgnoreCase)
+        $Inner.Equals($Outer, $comparison) -or $Inner.StartsWith("$Outer$separator", $comparison)
+    }
+    # Up to five entries of $List, sorted, then how many more there are.
+    $list = {
+        param($List)
+        $sorted = @($List | Sort-Object)
+        $more = if ($sorted.Count -gt 5) { " and $($sorted.Count - 5) more" } else { '' }
+        (@($sorted | Select-Object -First 5) -join ', ') + $more
+    }
+    # The path of the folder $Path as it is on disk. On Linux every symbolic link on it is followed, since the home folder or a folder of the
+    # launcher may be reached through one, and Root, which may have none, is compared with where it leads.
+    $real = {
+        param([string]$Path)
+        if ($onWindows) { (Resolve-OnDiskPath -Path $Path).Path } else { Resolve-LinuxRealPath -Path (Resolve-FolderPath -Path $Path) }
     }
     $choose = 'Choose a folder that holds only what the model may read.'
-    if ($given -notmatch '^[A-Za-z]:\\') {
+    $linkKind = if ($onWindows) { 'a junction or symbolic link' } else { 'a symbolic link' }
+    if ($onWindows -and $given -notmatch '^[A-Za-z]:\\') {
         $problem = 'it is not a full path on a drive letter.'
+    } elseif (-not $onWindows -and -not $given.StartsWith('/')) {
+        $problem = "it is not a full path, which starts with '/'."
     } else {
         $root = Resolve-FolderPath -Path $given
         $folder = New-Object IO.DirectoryInfo -ArgumentList $root
-        if ($root.Length -le 3) {
-            $problem = "it is a drive root. $choose"
+        if (($onWindows -and $root.Length -le 3) -or $root -eq '/') {
+            $problem = "it is $(if ($onWindows) { 'a drive root' } else { 'the root folder /' }). $choose"
         } elseif (-not $folder.Exists) {
             $problem = 'it is not an existing folder.'
         } else {
             # The checks below compare paths as written, and the files server serves the folder a link or short name leads to.
             $onDisk = Resolve-OnDiskPath -Path $root
-            # The server refuses every path through such a name, so it would answer no request.
-            $refused = Get-FilesServerRefusedName -Path $onDisk.Path
+            # The server refuses every path through such a name on Windows, so it would answer no request.
+            $refused = if ($onWindows) { Get-FilesServerRefusedName -Path $onDisk.Path } else { $null }
+            $mounts = @()
+            # A file system or folder mounted inside Root is no link, so the server would read it as part of Root.
+            if (-not $onWindows) { $mounts = @(Get-LinuxMountPoint | Where-Object { $_.StartsWith("$($onDisk.Path)/", [StringComparison]::Ordinal) }) }
             if ($onDisk.Link -and $onDisk.Link -eq $onDisk.Path) {
-                $problem = 'it is a link (a junction or symbolic link). Set it to the folder the link leads to.'
+                $problem = "it is a link ($linkKind). Set it to the folder the link leads to."
             } elseif ($onDisk.Link) {
-                $problem = "the folder $($onDisk.Link) on its path is a link (a junction or symbolic link). Set it to the path the link leads to."
+                $problem = "the folder $($onDisk.Link) on its path is a link ($linkKind). Set it to the path the link leads to."
             } elseif ($refused) {
                 $problem = ("the name '$refused' on its path is a Windows device name or ends in a dot or a space, which the files server refuses in every " +
                     'path. Choose a folder whose path has no such name.')
-            } elseif ($UserProfile -and (& $within (Resolve-OnDiskPath -Path $UserProfile).Path $onDisk.Path)) {
-                $problem = "it is %USERPROFILE% or a folder above it. $choose"
+            } elseif ($UserProfile -and (& $within (& $real $UserProfile) $onDisk.Path)) {
+                $problem = "it is $(if ($onWindows) { '%USERPROFILE%' } else { 'your home folder' }) or a folder above it. $choose"
+            } elseif ($mounts.Count -gt 0) {
+                $problem = ("it holds $($mounts.Count) mount point(s), where the file tools would read another file system or a folder mounted in from " +
+                    "elsewhere: $(& $list $mounts). Unmount them, or choose another folder.")
             } else {
                 $own = [ordered]@{
                     "the launcher's folder"     = $Paths.Root
@@ -4043,7 +4178,7 @@ function Test-FilesRoot {
                 }
                 foreach ($label in $own.Keys) {
                     if (-not $own[$label]) { continue }
-                    $other = (Resolve-OnDiskPath -Path ([string]$own[$label])).Path
+                    $other = & $real ([string]$own[$label])
                     if ((& $within $onDisk.Path $other) -or (& $within $other $onDisk.Path)) {
                         $problem = "it is inside or holds $label, $other. $choose"
                         break
@@ -4066,8 +4201,8 @@ function Test-FilesRoot {
             })
         # A walk that does not enter links, so a junction loop or one that leads outside cannot make it run long or look elsewhere.
         # Get-ChildItem -Recurse -Include follows junctions in 5.1, and with -LiteralPath it ignores -Include. The \\?\ form lets 5.1
-        # list folders whose entries lie beyond 260 characters, which the files server reads as well.
-        $prefix = '\\?\' + $root
+        # list folders whose entries lie beyond 260 characters, which the files server reads as well. Linux needs no such form.
+        $prefix = if ($onWindows) { '\\?\' + $root } else { $root }
         $relativeOf = { param([string]$Full) if ($Full.Length -gt $prefix.Length) { $Full.Substring($prefix.Length + 1) } else { '.' } }
         $pending = New-Object 'System.Collections.Generic.Stack[IO.DirectoryInfo]'
         $pending.Push((New-Object IO.DirectoryInfo -ArgumentList $prefix))
@@ -4116,13 +4251,6 @@ function Test-FilesRoot {
                 if ($outside[$i] -gt 0) { $shared.Add($fileNames[$i]) } elseif ($outside[$i] -lt 0) { $uncounted.Add($fileNames[$i]) }
             }
         }
-    }
-    # Up to five entries of $List, sorted, then how many more there are.
-    $list = {
-        param($List)
-        $sorted = @($List | Sort-Object)
-        $more = if ($sorted.Count -gt 5) { " and $($sorted.Count - 5) more" } else { '' }
-        (@($sorted | Select-Object -First 5) -join ', ') + $more
     }
     if (-not $problem -and $hits.Count -gt 0) {
         $problem = ("it holds $($hits.Count) file(s) or folder(s) whose names match Files.DenyPatterns: $(& $list $hits). Move them out of it, " +
@@ -4281,7 +4409,10 @@ function Get-FilesServerVersion {
     $listed = & $fetch "$Url/files/list_allowed_directories" '{}'
     $folders = @(([string]$listed -split '\r?\n') | Select-Object -Skip 1 | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     # A second folder, such as the one a reused mcpo was started for, would widen what the tools read.
-    if ($folders.Count -eq 0 -or @($folders | Where-Object { $_.TrimEnd('\') -ne $Root }).Count -gt 0) {
+    # Linux names differ by case.
+    $windows = Test-LocalAIWindows
+    $other = @($folders | Where-Object { if ($windows) { $_.TrimEnd('\') -ne $Root } else { $_.TrimEnd('/') -cne $Root } })
+    if ($folders.Count -eq 0 -or $other.Count -gt 0) {
         throw "mcpo at $Url serves the folders '$($folders -join "', '")', not Files.Root $Root alone."
     }
     return [string]$info['version']
@@ -4304,7 +4435,8 @@ function Get-FilesStartProblem {
     $files = $Stamp['Files']
     if ($files -isnot [hashtable]) { return "install-stamp.json does not record them. $install" }
     $node = $files['Node']
-    $programs = [ordered]@{ 'mcpo.exe' = $files.McpoPath; 'node.exe' = $(if ($node -is [hashtable]) { $node.Path } else { $null }); 'files server script' = $files.Script }
+    $exe = if (Test-LocalAIWindows) { '.exe' } else { '' }
+    $programs = [ordered]@{ "mcpo$exe" = $files.McpoPath; "node$exe" = $(if ($node -is [hashtable]) { $node.Path } else { $null }); 'files server script' = $files.Script }
     foreach ($what in $programs.Keys) {
         if (-not ($programs[$what] -and (Test-Path -LiteralPath $programs[$what] -PathType Leaf))) {
             return "install-stamp.json names no $what that exists ('$($programs[$what])'). $install"
@@ -4749,9 +4881,12 @@ function Get-LocalAIService {
             WorkingDirectory = Join-Path $Paths.Root 'mcpo'
             Environment      = [ordered]@{}
             # mcpo hands the node server its whole environment, which text the model reads could get it to reveal, so both get only what
-            # Windows, Python and Node.js need to run, and no secret a variable of this window may hold.
-            InheritEnvironment = @('SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'Path', 'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE',
-                'HOMEPATH', 'USERNAME', 'APPDATA', 'LOCALAPPDATA', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE')
+            # Windows, Python and Node.js need to run, and no secret a variable of this window may hold. On Linux: the folders, language and
+            # time zone Get-LocalAIInheritedName names, none secret.
+            InheritEnvironment = $(if (Test-LocalAIWindows) {
+                    @('SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'Path', 'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME',
+                        'APPDATA', 'LOCALAPPDATA', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE')
+                } else { @(Get-LocalAIInheritedName) })
             OutLog           = Join-Path $Paths.Logs 'files.log'
             ErrLog           = $filesErr
             TimeoutSeconds   = $tools.HealthTimeoutSeconds
@@ -5450,10 +5585,7 @@ function Start-LocalAI {
     }
     # Without mcpo, Open WebUI starts with TOOL_SERVER_CONNECTIONS '[]'.
     $files = $null
-    if ($settings.Files.Root -and -not $onWindows) {
-        Write-Warning "The file tools are off for this start: they do not run on Linux yet. Set Files.Root = '' in settings.psd1 to stop this warning." `
-            -WarningVariable +warned
-    } elseif ($settings.Files.Root) {
+    if ($settings.Files.Root) {
         $problem = $null
         try {
             $problem = Get-FilesStartProblem -Settings $settings -Paths $paths -Stamp $stamp -OllamaUrl $url -RepoRoot $Context.RepoRoot -WarningVariable +warned
@@ -6718,10 +6850,13 @@ function Get-StatusPinSection {
         & $add 'degraded' "install-stamp.json records no $What. Run 'local-ai install'."
     }
 
-    # On Linux the launcher's own uv and Ollama, the ones install-stamp.json records as running (Get-LocalAIInstalledTool).
+    # On Linux the launcher's own uv and Ollama, the ones install-stamp.json records as running (Get-LocalAIInstalledTool), and the Node.js of the
+    # file tools once install has set those up.
     if (-not (Test-LocalAIWindows)) {
-        foreach ($name in 'Uv', 'Ollama') {
-            $display = if ($name -eq 'Uv') { 'uv' } else { 'Ollama' }
+        $names = @('Uv', 'Ollama')
+        if ($Settings.Files.Root -and $Stamp['Files'] -is [hashtable]) { $names += 'Node' }
+        foreach ($name in $names) {
+            $display = Get-LocalAIToolLabel -Name $name
             $pin = $Settings.Tools[$name]
             $tool = Get-LocalAIInstalledTool -Settings $Settings -Paths $Paths -Name $name -Stamp $Stamp
             if (-not $tool) {
@@ -7958,14 +8093,16 @@ function Get-ComfyUIUpdatePlan {
 }
 
 # Return the file tools' part of update's plan: @{ Name; Display; Changes; Problem; Note (why update leaves them out) }, from Get-McpoPinDrift against the Files
-# entry of install-stamp.json $Stamp, the mcpo that 'uv tool list' shows, Files.ServerVersion and the hash of Files.ServerPackage's package-lock.json. Reads only.
+# entry of install-stamp.json $Stamp, the mcpo that 'uv tool list' shows, Files.ServerVersion and the hash of Files.ServerPackage's package-lock.json; on
+# Linux, given $Paths, also the launcher's Node.js (Get-LocalAIInstalledTool) against Tools.Node. Reads only.
 function Get-FilesUpdatePlan {
     [CmdletBinding()]
     [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)][hashtable]$Settings,
         [Parameter(Mandatory)][hashtable]$Stamp,
-        [Parameter(Mandatory)][string]$RepoRoot
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [hashtable]$Paths
     )
     $files = $Settings.Files
     $plan = @{ Name = 'Files'; Display = 'File tools'; Changes = New-Object System.Collections.Generic.List[string]; Problem = $null; Note = $null }
@@ -7986,6 +8123,19 @@ function Get-FilesUpdatePlan {
     $lock = Join-Path (Resolve-RepoPath -Path $files.ServerPackage -RepoRoot $RepoRoot) 'package-lock.json'
     $sha = Get-LocalAIFileSha256 -Path $lock
     if ($sha -ne $recorded.LockSha256) { $plan.Changes.Add("files server lockfile $($recorded.LockSha256) -> $sha") }
+    if ($Paths -and -not (Test-LocalAIWindows)) {
+        $node = Get-LocalAIInstalledTool -Settings $Settings -Paths $Paths -Name 'Node' -Stamp $Stamp
+        $pin = $Settings.Tools.Node
+        if (-not $node) {
+            $plan.Changes.Add("Node.js: none in $($Paths.Tools) -> $($pin.Version)")
+        } elseif ($node.Version -ceq [string]$pin.Version -and -not $node.Pinned) {
+            # The new download would replace the folder mcpo runs from, which leaves no way back.
+            $plan.Problem = ("Node.js $($node.Version) runs from another download than Tools.Node.Sha256 pins, in the folder the new one would take. Run " +
+                "'local-ai stop', then 'local-ai install', which downloads it again.")
+        } elseif (-not $node.Pinned) {
+            $plan.Changes.Add("Node.js $($node.Version) -> $($pin.Version)")
+        }
+    }
     return $plan
 }
 
@@ -8528,9 +8678,9 @@ function Get-LocalAIToolUpdatePlan {
         [Parameter(Mandatory)][hashtable]$Settings,
         [Parameter(Mandatory)][hashtable]$Paths,
         [Parameter(Mandatory)][hashtable]$Stamp,
-        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama')][string]$Name
+        [Parameter(Mandatory)][ValidateSet('Uv', 'Ollama', 'Node')][string]$Name
     )
-    $display = if ($Name -eq 'Uv') { 'uv' } else { 'Ollama' }
+    $display = Get-LocalAIToolLabel -Name $Name
     $pin = $Settings.Tools[$Name]
     $installed = Get-LocalAIInstalledTool -Settings $Settings -Paths $Paths -Name $Name -Stamp $Stamp
     $plan = @{ Name = $Name; Display = $display; Changes = @(); Problem = $null; Note = $null; Installed = $installed }
@@ -8631,7 +8781,7 @@ function Get-LocalAIUpdatePlan {
         $comfy = Get-ComfyUIUpdatePlan -Settings $Settings -Stamp $Stamp -RepoRoot $RepoRoot
         $components.Add($comfy)
     }
-    if ($Settings.Files.Root) { $components.Add((Get-FilesUpdatePlan -Settings $Settings -Stamp $Stamp -RepoRoot $RepoRoot)) }
+    if ($Settings.Files.Root) { $components.Add((Get-FilesUpdatePlan -Settings $Settings -Stamp $Stamp -RepoRoot $RepoRoot -Paths $Paths)) }
     $components.Add((Get-ModelUpdatePlan -Settings $Settings -Paths $Paths -Stamp $Stamp -RepoRoot $RepoRoot))
     # The checkpoint lies in ComfyUI.Dir, which install sets up first.
     if ($comfy -and -not $comfy.Note) { $components.Add((Get-CheckpointUpdatePlan -Settings $Settings -Stamp $Stamp -State $State)) }
@@ -8838,7 +8988,7 @@ function Update-LocalAI {
             $done = New-Object System.Collections.Generic.List[string]
             $failure = $null
             $webChange = $null
-            # Linux: the uv and Ollama folders that ran before, which go once the check has passed.
+            # Linux: the uv, Ollama and Node.js folders that ran before, which go once the check has passed.
             $replaced = New-Object System.Collections.Generic.List[hashtable]
             # In the plan's order: Open WebUI after a backup, ComfyUI moved to its tag, the file tools, the model and the checkpoint; then uv, Git, Node.js and
             # Ollama last with winget. The backups are pruned only once the new Open WebUI passed the check below.
@@ -8878,6 +9028,10 @@ function Update-LocalAI {
                             $stamp['Files'] = Install-FilesServer -Settings $settings -Paths $paths -RepoRoot $Context.RepoRoot -Stamp $stamp -Recorded $recorded `
                                 -WarningVariable +warned
                             Write-LocalAIState -Path $paths.InstallStamp -State $stamp
+                            # Install-FilesServer set up the pinned Node.js beside the one mcpo ran on.
+                            if (-not $onWindows -and @($component.Changes | Where-Object { $_ -like 'Node.js*' }).Count -gt 0) {
+                                $replaced.Add(@{ Name = 'Node'; Keep = [IO.Path]::GetFileName((Get-LocalAIToolPath -Settings $settings -Paths $paths -Name 'Node').Folder) })
+                            }
                             $done.Add("File tools: mcpo $($recorded.McpoVersion) -> $($stamp.Files.McpoVersion), files server $($recorded.ServerVersion) -> $($stamp.Files.ServerVersion)")
                         }
                         'Model' {
@@ -9009,7 +9163,7 @@ function Update-LocalAI {
                 $null = Remove-LocalAIOldTool -Settings $settings -Paths $paths -Name $tool.Name -Keep @($tool.Keep) -WarningVariable +warned
             }
             if ($failure -and $replaced.Count -gt 0) {
-                $kept = @($replaced | ForEach-Object { if ($_.Name -eq 'Uv') { 'uv' } else { 'Ollama' } }) -join ' and '
+                $kept = @($replaced | ForEach-Object { Get-LocalAIToolLabel -Name $_.Name }) -join ' and '
                 Write-Host "The $kept that ran before the update stay in $($paths.Tools)."
             }
             if ($rolledBack -and $before.Count -gt 0) {
@@ -9387,13 +9541,14 @@ function Get-LocalAIUninstallPlan {
         if ($exists) { $items.Add($item) }
     }
 
-    # Linux: the uv and Ollama folders install downloaded, which go after the alias and the 'ollama serve' local-ai started, and where uv keeps what stays.
+    # Linux: the uv, Ollama and Node.js folders install downloaded, which go after the alias and the 'ollama serve' local-ai started, and where uv keeps
+    # what stays.
     $toolFolders = New-Object System.Collections.Generic.List[hashtable]
     $uvKeeps = @()
     $skipped = @()
     if (-not $onWindows -and [IO.Directory]::Exists($Paths.Tools)) {
-        foreach ($name in 'Uv', 'Ollama') {
-            $label = if ($name -eq 'Uv') { 'uv' } else { 'Ollama' }
+        foreach ($name in 'Uv', 'Ollama', 'Node') {
+            $label = Get-LocalAIToolLabel -Name $name
             foreach ($entry in @(Get-ChildItem -LiteralPath $Paths.Tools -Directory -Force -ErrorAction Stop | Where-Object {
                         $_.Name.StartsWith("$($name.ToLowerInvariant())-", [StringComparison]::Ordinal) -and -not $_.LinkTarget })) {
                 $recorded = @{}

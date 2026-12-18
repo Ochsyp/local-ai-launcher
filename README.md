@@ -3,8 +3,8 @@
 [![CI](https://github.com/Ochsyp/local-ai-launcher/actions/workflows/ci.yml/badge.svg)](https://github.com/Ochsyp/local-ai-launcher/actions/workflows/ci.yml)
 
 A launcher that installs and runs a private AI stack for chat and images on one Windows PC with
-an NVIDIA GPU. The chats and images stay on that PC. On Linux it runs the chat part so far; see
-[On Linux](#on-linux).
+an NVIDIA GPU. The chats and images stay on that PC. It runs on Linux too, without the Start
+menu shortcuts; see [On Linux](#on-linux).
 
 The stack:
 
@@ -137,21 +137,23 @@ To change a setting, put it in `%LOCALAPPDATA%\local-ai\settings.psd1`; see
 
 ## On Linux
 
-On Linux the launcher runs chat and images from a git clone: Ollama, `local-chat`, Open WebUI,
-and ComfyUI with the image gate. It does so with `install`, `start`, `stop`, `status`, `update`
-and `uninstall`. The file tools and `shortcuts` come in later versions; with the file tools
-turned on, `install` and `start` leave them out with a warning.
+On Linux the launcher runs the whole stack from a git clone: Ollama, `local-chat`, Open WebUI,
+ComfyUI with the image gate, and the file tools. It does so with `install`, `start`, `stop`,
+`status`, `update` and `uninstall`; only `shortcuts` comes in a later version.
 
 You need:
 
 - PowerShell 7 (`pwsh`), from your distribution or from Microsoft;
 - `git`, `tar`, `zstd` and `setsid` (part of util-linux), from your distribution;
 - the NVIDIA driver, for chat on the GPU, and version 580 or newer for images;
-- free disk space as in [What you need](#what-you-need), plus about 5 GB for Ollama and about
-  2.6 GB more for ComfyUI's environment.
+- free disk space as in [What you need](#what-you-need), plus:
+  - about 5 GB for Ollama;
+  - about 2.6 GB more for ComfyUI's environment;
+  - with the file tools, about 0.3 GB for Node.js.
 
-No step needs root. `install` downloads the pinned uv and Ollama into
-`~/.local/share/local-ai/tools` and checks each against its SHA-256 before it unpacks it.
+No step needs root. `install` downloads the pinned uv and Ollama, and Node.js for the file
+tools, into `~/.local/share/local-ai/tools`. It checks each against its SHA-256 before it
+unpacks it.
 It then removes the earlier versions it downloaded there, unless a program still runs from one.
 uv puts Open WebUI in `~/.local/share/uv` and `~/.local/bin`; Ollama keeps the model in
 `~/.ollama`.
@@ -172,8 +174,8 @@ already answers on its port, such as a system service, is used as it is and neve
 Settings go in `~/.config/local-ai/settings.psd1`; the data, logs and state go in
 `~/.local/share/local-ai`. Both follow `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
 
-`update` brings uv and Ollama to their pins too, and `uninstall` removes the ones `install`
-downloaded; see [On Linux](docs/updates.md#on-linux). Update the launcher itself with `git pull`.
+`update` brings uv, Ollama and Node.js to their pins too, and `uninstall` removes the ones
+`install` downloaded; see [On Linux](docs/updates.md#on-linux). Update the launcher itself with `git pull`.
 
 ## What can go wrong
 

@@ -11,13 +11,15 @@ The file tools let the chat model read one folder that you choose. This page say
 ## Turn them on
 
 1. Create a dedicated folder that only you write to and that holds nothing secret. A short
-   path such as `C:\AI-Files` works best.
-2. Set `Files.Root` to it in `settings.psd1`: `Files = @{ Root = 'C:\AI-Files' }`.
+   path such as `C:\AI-Files` works best, on Linux one such as `~/AI-Files`.
+2. Set `Files.Root` to it in `settings.psd1`: `Files = @{ Root = 'C:\AI-Files' }`, on Linux
+   `Files = @{ Root = '%HOME%/AI-Files' }`.
    [How settings work](settings.md#how-settings-work) says how to make that file.
 3. Run `local-ai install`. It installs Node.js, for which Windows asks for administrator
    approval, and mcpo 0.0.20 and
    `@modelcontextprotocol/server-filesystem` 2.4.3 from the lockfile in `config\files-server`,
-   and creates the key file.
+   and creates the key file. On Linux it downloads the pinned Node.js into
+   `~/.local/share/local-ai/tools` instead, without root, and checks its SHA-256.
 4. Run `local-ai start`.
 
 Open WebUI offers them as **Workspace files**: `read_text_file`, `list_directory`,
@@ -50,6 +52,16 @@ The settings check already refuses a `Files.Root` that is not a full path on a d
 - holds a hard link to a file that also has a name outside it, as a `.venv` that uv made does;
 - holds a folder this account cannot list, a file it cannot open to count its names, or more
   than 100000 entries.
+
+On Linux the same check runs with these differences:
+
+- `Files.Root` must be a full path that starts with `/`, and must not be `/`;
+- your home folder takes the place of `%USERPROFILE%`, and `~/.local/share/local-ai` that of
+  `%LOCALAPPDATA%\local-ai`;
+- a symbolic link on its path counts as a link;
+- it must hold no mount point, since a file system or folder mounted inside it is no link the
+  files server could refuse;
+- paths compare with case, and no name is refused as a device name.
 
 The check does not follow links inside the folder. The files server refuses those that lead
 outside it, and on Windows its listing tools refuse any link on the path (see the
@@ -89,7 +101,8 @@ new `Ports.Files` or `files.key`, run `local-ai stop`, then `local-ai start`.
   could not read. A plain name among its exclude patterns, such as `node_modules`, leaves out
   that folder at any depth.
 - **The API key.** The mcpo API key lives in `files.key` (see
-  [Where data lives](reference.md#where-data-lives)), which only your account may open.
+  [Where data lives](reference.md#where-data-lives)), which only your account may open; on
+  Linux it has mode 600.
   - mcpo 0.0.20 takes the key only on its command line, so other programs that run as the same
     user can read it there, as they can in Open WebUI's `TOOL_SERVER_CONNECTIONS`.
   - Open WebUI gets `NO_PROXY` with `127.0.0.1`, `localhost` and `::1` added, so no proxy sees

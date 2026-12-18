@@ -39,7 +39,8 @@ class Handler(BaseHTTPRequestHandler):
             LOADED.clear()
             self.answer({"done": True})
         elif self.path == "/api/show":
-            self.answer({"capabilities": ["completion", "vision"]})
+            # As local-chat reports them.
+            self.answer({"capabilities": ["completion", "vision", "tools", "thinking"]})
         else:
             self.send_error(404)
 
