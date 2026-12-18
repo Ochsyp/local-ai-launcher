@@ -217,8 +217,12 @@ runs from the next start that needs it. When a pin changes only the SHA-256 of t
 that runs, the new download would take that version's folder. So `update` changes nothing and
 says to run `local-ai stop`, then `local-ai install`.
 
+**Node.js.** With the file tools on, `install` downloads the Node.js that `Tools.Node` pins
+into the same folder. `update` brings it to its pin as part of the file tools, and deletes the
+old folder once the check of the stack has passed.
+
 **Uninstall.** After the uv tools, the alias and the `ollama serve` the launcher started,
-`uninstall` deletes the uv and Ollama folders that `install` downloaded. It keeps them when an
+`uninstall` deletes the uv, Ollama and Node.js folders that `install` downloaded. It keeps them when an
 earlier step failed, since the next run needs them. A tool folder whose `local-ai-tool.json`
 does not read stays, and `uninstall` names it. Ollama's models in `~/.ollama` and uv's cache
 and Pythons stay, and `uninstall` says where. There are no shortcuts to remove yet.

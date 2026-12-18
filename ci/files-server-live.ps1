@@ -5,6 +5,8 @@
 # new folder alone. Last it starts mcpo with no hidden tools, and fails unless the server's --read-only
 # alone withholds every tool but those Get-LiveReadOnlyTool lists. Outside CI it exits 2 and installs
 # nothing.
+# On Linux, the last step of ci/system, the launcher's own install code downloads the pinned uv and
+# Node.js (Tools.Uv and Tools.Node) and checks them against their SHA-256, as install does on a PC.
 # Exits 0 when the check passes, else 1.
 
 [CmdletBinding()]
@@ -111,8 +113,9 @@ function Invoke-LiveDownload {
             return (& $Action)
         } catch {
             $message = $_.Exception.Message
-            # The words Invoke-Native throws when uv, npm or pip ends with an error.
-            if ($message -notmatch 'failed with exit code') { throw (Get-LiveFailure -Kind 'Setup' -Message $message) }
+            # The words Invoke-Native throws when uv, npm or pip ends with an error, and the errors of a download that Invoke-WebRequest makes.
+            $web = $_.Exception.GetType().FullName -match 'HttpRequestException|HttpResponseException|WebException'
+            if (-not $web -and $message -notmatch 'failed with exit code') { throw (Get-LiveFailure -Kind 'Setup' -Message $message) }
             if ($try -ge $Tries) { throw (Get-LiveFailure -Kind 'Download' -Message "$What failed $Tries times: $message") }
             Write-Host "$What failed (try $try of $Tries): $message Trying again."
             Start-Sleep -Seconds $DelaySeconds
@@ -135,6 +138,19 @@ function Install-LiveUv {
     $scripts = Join-Path $Prefix 'Scripts'
     if (-not (Test-Path -LiteralPath (Join-Path $scripts 'uv.exe') -PathType Leaf)) { throw "pip left no uv.exe in $scripts." }
     return $scripts
+}
+
+# Linux: download and unpack the tool $Name of Settings.Tools into Paths.Tools with the launcher's Install-LocalAITool, which checks its SHA-256, and
+# return its table (Program, Bin).
+function Install-LiveTool {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)][hashtable]$Paths,
+        [Parameter(Mandatory)][string]$Name
+    )
+    return Invoke-LiveLauncher -Name 'Install-LocalAITool' -Parameters @{ Settings = $Settings; Paths = $Paths; Name = $Name }
 }
 
 # Return the launcher's settings with Files.Root $Root and Ports.Files $Port, through a settings.psd1 as on a PC, so they pass its validation.
@@ -341,9 +357,24 @@ function Clear-LiveFolder {
     }
 }
 
+# Return the running processes as @{ Id; Name; Text (its program and command line) }: from Win32_Process on Windows, else from what
+# Get-Process reads in /proc. Throws when the listing fails.
+function Get-LiveProcess {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param()
+    if ($IsLinux) {
+        foreach ($process in @(Get-Process -ErrorAction Stop)) { @{ Id = $process.Id; Name = $process.ProcessName; Text = "$($process.Path) $($process.CommandLine)" } }
+        return
+    }
+    foreach ($process in @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)) {
+        @{ Id = $process.ProcessId; Name = $process.Name; Text = "$($process.ExecutablePath) $($process.CommandLine)" }
+    }
+}
+
 # Return $true once no process runs from $WorkRoot or names it on its command line, which covers cmd, uv, mcpo, its Python and the
 # node server. A listing that fails is tried again. After $TimeoutSeconds, ends those last seen and returns $false. Leaves out this
-# process, whose own arguments name the folder.
+# process, whose own arguments name the folder. Linux paths compare with case.
 function Wait-LiveProcessEnd {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -356,10 +387,8 @@ function Wait-LiveProcessEnd {
     while ($true) {
         $problem = ''
         try {
-            $all = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)
-            $left = @($all | Where-Object {
-                    $_.ProcessId -ne $PID -and "$($_.ExecutablePath) $($_.CommandLine)".IndexOf($WorkRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0
-                })
+            $comparison = if ($IsLinux) { [StringComparison]::Ordinal } else { [StringComparison]::OrdinalIgnoreCase }
+            $left = @(Get-LiveProcess | Where-Object { $_.Id -ne $PID -and $_.Text.IndexOf($WorkRoot, $comparison) -ge 0 })
             if ($left.Count -eq 0) { return $true }
         } catch {
             $problem = $_.Exception.Message
@@ -368,8 +397,8 @@ function Wait-LiveProcessEnd {
         Start-Sleep -Milliseconds 500
     }
     if ($problem) { Write-Host "Cannot list the running processes: $problem" }
-    if ($left.Count -gt 0) { Write-Host "Still running after the stop: $(@($left | ForEach-Object { "$($_.Name) (PID $($_.ProcessId))" }) -join ', ')." }
-    foreach ($process in $left) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+    if ($left.Count -gt 0) { Write-Host "Still running after the stop: $(@($left | ForEach-Object { "$($_.Name) (PID $($_.Id))" }) -join ', ')." }
+    foreach ($process in $left) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
     return $false
 }
 
@@ -415,7 +444,9 @@ function Invoke-LiveCheck {
         [int]$StartTimeoutSeconds = 60,
         [int]$StopTimeoutSeconds = 10
     )
-    $names = 'LOCALAPPDATA', 'Path', 'UV_CACHE_DIR', 'UV_TOOL_DIR', 'UV_TOOL_BIN_DIR', 'UV_PYTHON_INSTALL_DIR', 'UV_PYTHON_BIN_DIR'
+    # Linux names its data folder by XDG_DATA_HOME, and its program path PATH, with case.
+    $names = if ($IsLinux) { @('XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'PATH') } else { @('LOCALAPPDATA', 'Path') }
+    $names += 'UV_CACHE_DIR', 'UV_TOOL_DIR', 'UV_TOOL_BIN_DIR', 'UV_PYTHON_INSTALL_DIR', 'UV_PYTHON_BIN_DIR'
     $savedVariables = @{}
     foreach ($name in $names) { $savedVariables[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
     # As start's state.json: Use-LocalAIService records each mcpo here, and the stop at the end reads it.
@@ -424,17 +455,30 @@ function Invoke-LiveCheck {
     try {
         $root = Join-Path $WorkRoot 'root'
         $null = [IO.Directory]::CreateDirectory($root)
-        $env:LOCALAPPDATA = Join-Path $WorkRoot 'appdata'
+        if ($IsLinux) {
+            $env:XDG_DATA_HOME = Join-Path $WorkRoot 'data'
+            $env:XDG_CONFIG_HOME = Join-Path $WorkRoot 'config'
+        } else {
+            $env:LOCALAPPDATA = Join-Path $WorkRoot 'appdata'
+        }
         $env:UV_CACHE_DIR = Join-Path $WorkRoot 'uv\cache'
         $env:UV_TOOL_DIR = Join-Path $WorkRoot 'uv\tools'
         $env:UV_TOOL_BIN_DIR = Join-Path $WorkRoot 'uv\bin'
         $env:UV_PYTHON_INSTALL_DIR = Join-Path $WorkRoot 'uv\python'
         $env:UV_PYTHON_BIN_DIR = Join-Path $WorkRoot 'uv\python-bin'
         $paths = Get-LocalAIPaths
-        $node = Get-LiveNodePath -ToolCache $ToolCache
-        $scripts = Invoke-LiveDownload -What 'Installing uv' -Action { Install-LiveUv -RepoRoot $RepoRoot -Prefix (Join-Path $WorkRoot 'uv\package') }
-        $env:Path = "$scripts;$env:Path"
-        $settings = Get-LiveSetting -RepoRoot $RepoRoot -Paths $paths -Root $root -Port (Get-LiveFreePort)
+        if ($IsLinux) {
+            # As install sets them up on a PC: the pinned downloads, unpacked into the launcher's tools folder.
+            $settings = Get-LiveSetting -RepoRoot $RepoRoot -Paths $paths -Root $root -Port (Get-LiveFreePort)
+            $node = (Invoke-LiveDownload -What 'Downloading Node.js' -Action { Install-LiveTool -Settings $settings -Paths $paths -Name 'Node' }).Program
+            $uv = Invoke-LiveDownload -What 'Downloading uv' -Action { Install-LiveTool -Settings $settings -Paths $paths -Name 'Uv' }
+            $env:PATH = "$($uv.Bin)$([IO.Path]::PathSeparator)$env:PATH"
+        } else {
+            $node = Get-LiveNodePath -ToolCache $ToolCache
+            $scripts = Invoke-LiveDownload -What 'Installing uv' -Action { Install-LiveUv -RepoRoot $RepoRoot -Prefix (Join-Path $WorkRoot 'uv\package') }
+            $env:Path = "$scripts;$env:Path"
+            $settings = Get-LiveSetting -RepoRoot $RepoRoot -Paths $paths -Root $root -Port (Get-LiveFreePort)
+        }
         $mcpo = Invoke-LiveDownload -What 'Installing mcpo' -Action { Install-Mcpo -Settings $settings }
         $server = Invoke-LiveDownload -What 'Installing the files server' -Action {
             Install-FilesServerPackage -Settings $settings -Paths $paths -RepoRoot $RepoRoot -NodePath $node
@@ -537,7 +581,7 @@ function Invoke-LiveWithLimit {
         [int]$TimeoutSeconds = 300,
         [int]$StopTimeoutSeconds = 10
     )
-    $startInfo = New-Object Diagnostics.ProcessStartInfo -ArgumentList (Join-Path $PSHOME 'powershell.exe')
+    $startInfo = New-Object Diagnostics.ProcessStartInfo -ArgumentList (Join-Path $PSHOME $(if ($IsLinux) { 'pwsh' } else { 'powershell.exe' }))
     $startInfo.UseShellExecute = $false
     $startInfo.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`" -Worker -WorkRoot `"$WorkRoot`""
     # Process.Start keeps the handle, so the exit code survives a child that ends at once.
@@ -546,10 +590,15 @@ function Invoke-LiveWithLimit {
         if ($process.WaitForExit($TimeoutSeconds * 1000)) { return $process.ExitCode }
         $said = New-Object System.Collections.Generic.List[string]
         try {
-            # 128: the process ended before taskkill reached it. 255: a process of its tree did.
-            $null = Invoke-Native -FilePath 'taskkill' -ArgumentList '/PID', ([string]$process.Id), '/T', '/F' -SuccessCode 0, 128, 255 -Capture $said
+            if ($IsLinux) {
+                # Ends the child and every process it started.
+                $process.Kill($true)
+            } else {
+                # 128: the process ended before taskkill reached it. 255: a process of its tree did.
+                $null = Invoke-Native -FilePath 'taskkill' -ArgumentList '/PID', ([string]$process.Id), '/T', '/F' -SuccessCode 0, 128, 255 -Capture $said
+            }
         } catch {
-            Write-Host "taskkill failed: $($_.Exception.Message) $($said -join ' ')"
+            Write-Host "The stop of the check failed: $($_.Exception.Message) $($said -join ' ')"
         }
         # The child names the folder and uv runs from it, so this also ends what taskkill missed.
         $null = Wait-LiveProcessEnd -WorkRoot $WorkRoot -TimeoutSeconds $StopTimeoutSeconds
@@ -571,7 +620,9 @@ if ($MyInvocation.InvocationName -ne '.') {
     $repository = Split-Path $PSScriptRoot -Parent
     Import-Module (Join-Path $repository 'src\LocalAI.psm1') -Force
     if ($Worker) { exit (Invoke-LiveCheck -RepoRoot $repository -WorkRoot $WorkRoot) }
-    # On the system drive, as the runner's temp path can be an 8.3 name and its D: drive changes file system.
-    $folder = Join-Path "$env:SystemDrive\" ('lai-live-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    # On the system drive, as the runner's temp path can be an 8.3 name and its D: drive changes file system. On Linux in the runner's
+    # temp folder.
+    $base = if ($IsLinux) { [IO.Path]::GetFullPath($(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() })) } else { "$env:SystemDrive\" }
+    $folder = Join-Path $base ('lai-live-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     exit (Invoke-LiveWithLimit -ScriptPath $PSCommandPath -WorkRoot $folder)
 }

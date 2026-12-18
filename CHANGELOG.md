@@ -9,6 +9,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- The file tools on Linux, on a pinned Node.js that `install` downloads, `update` moves and
+  `uninstall` removes. `start` checks `Files.Root` with Linux rules; see
+  [The folder check](docs/file-tools.md#the-folder-check).
+- The live check of the files server runs in Linux CI too, on the Node.js and uv the launcher
+  downloads there.
 - Images on Linux: `install`, `start`, `stop`, `status`, `update` and `uninstall` handle ComfyUI
   and the image gate there too. `install` checks that the NVIDIA driver is new enough for the
   CUDA of the pinned PyTorch, and takes `git` from the distribution.

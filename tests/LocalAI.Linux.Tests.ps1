@@ -395,6 +395,104 @@ Describe 'Invoke-Native with a single argument' {
     }
 }
 
+Describe 'The file tools folder check on Linux' -Tag 'Linux' {
+    BeforeEach {
+        $base = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $homeDir = Join-Path $base 'home'
+        $files = Join-Path $homeDir 'AI-Files'
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $files 'sub'), (Join-Path $base 'other')
+        [IO.File]::WriteAllText((Join-Path $files 'notes.txt'), "notes`n")
+        $paths = Get-LocalAIPaths -Root (Join-Path $base 'data')
+        # The checks of Test-FilesRoot, with Files.Root $Root and no other folder of the launcher.
+        $check = {
+            param([string]$Root, [hashtable]$More = @{})
+            $settings = @{ Files = @{ Root = $Root; DenyPatterns = @('*.key', '.ssh') }; OpenWebUI = @{ DataDir = '' }; ComfyUI = @{ Dir = '' } }
+            foreach ($key in $More.Keys) { $settings[$key] = $More[$key] }
+            $said = @(Invoke-ModuleFunction 'Test-FilesRoot' @{ Settings = $settings; Paths = $paths; UserProfile = $homeDir } 3>&1 6>&1)
+            @{ Served = @($said | Where-Object { $_ -is [bool] }) -contains $true; Text = (@($said | Where-Object { $_ -isnot [bool] }) -join "`n") }
+        }
+        Mock Get-LinuxMountPoint -ModuleName LocalAI -MockWith { '/', '/tmp' }
+    }
+
+    It 'serves a plain folder below the home folder' {
+        (& $check $files).Served | Should -BeTrue
+    }
+
+    It 'refuses <Name>' -ForEach @(
+        @{ Name = 'a relative path'; Root = 'AI-Files'; Text = "*it is not a full path, which starts with '/'.*" }
+        @{ Name = 'the root folder'; Root = '/'; Text = '*it is the root folder /.*' }
+        @{ Name = 'the home folder'; Root = '<home>'; Text = '*it is your home folder or a folder above it.*' }
+        @{ Name = 'a folder above the home folder'; Root = '<base>'; Text = '*it is your home folder or a folder above it.*' }
+        @{ Name = 'a folder that does not exist'; Root = '<home>/missing'; Text = '*it is not an existing folder.*' }
+    ) {
+        $result = & $check $Root.Replace('<home>', $homeDir).Replace('<base>', $base)
+        $result.Served | Should -BeFalse
+        $result.Text | Should -BeLike $Text
+    }
+
+    It 'refuses a folder that is a symbolic link, or has one on its path' {
+        $link = Join-Path $homeDir 'link'
+        & ln -s $files $link
+        try {
+            (& $check $link).Text | Should -BeLike '*it is a link (a symbolic link). Set it to the folder the link leads to.*'
+            (& $check (Join-Path $link 'sub')).Text | Should -BeLike "*the folder $link on its path is a link (a symbolic link).*"
+        } finally {
+            Remove-Item -LiteralPath $link -Force
+        }
+    }
+
+    It 'refuses a folder that holds a mount point, and only one below it' {
+        Mock Get-LinuxMountPoint -ModuleName LocalAI -MockWith { '/', $files, "$files/sub" }
+        $result = & $check $files
+        $result.Served | Should -BeFalse
+        $result.Text | Should -BeLike "*it holds 1 mount point(s), where the file tools would read another file system or a folder mounted in from elsewhere: $files/sub.*"
+        (& $check "$files/sub").Served | Should -BeTrue
+    }
+
+    It 'refuses a hard link to a file with a name outside the folder, and serves one whose names are all inside' {
+        $outside = Join-Path $base 'other/secret.txt'
+        [IO.File]::WriteAllText($outside, "secret`n")
+        & ln $outside (Join-Path $files 'sub/copy.txt')
+        (& $check $files).Text | Should -BeLike '*it holds 1 hard link(s) to files that also have a name outside it, which the file tools would read: sub/copy.txt.*'
+        Remove-Item -LiteralPath $outside
+        & ln (Join-Path $files 'sub/copy.txt') (Join-Path $files 'second.txt')
+        (& $check $files).Served | Should -BeTrue
+        $counts = Invoke-ModuleFunction 'Get-OutsideLinkCount' @{ Path = @((Join-Path $files 'sub/copy.txt'), (Join-Path $files 'missing.txt')) }
+        @($counts) | Should -Be @(1, -1)
+    }
+
+    It 'names a link inside the folder, which it does not follow, and a deny pattern in any case' {
+        & ln -s (Join-Path $base 'other') (Join-Path $files 'out')
+        $result = & $check $files
+        $result.Served | Should -BeTrue
+        $result.Text | Should -BeLike '*Files.Root holds 1 link(s), which the deny check does not follow*: out.*'
+        $null = New-Item -ItemType Directory -Path (Join-Path $files 'sub/.SSH')
+        (& $check $files).Text | Should -BeLike '*whose names match Files.DenyPatterns: sub/.SSH.*'
+    }
+
+    It 'compares the launcher''s folders with case' {
+        $more = @{ OpenWebUI = @{ DataDir = (Join-Path $homeDir 'ai-files') } }
+        (& $check $files $more).Served | Should -BeTrue
+        $more = @{ OpenWebUI = @{ DataDir = (Join-Path $files 'webui') } }
+        (& $check $files $more).Text | Should -BeLike "*it is inside or holds OpenWebUI.DataDir, $files/webui.*"
+    }
+
+    It 'makes the mcpo key file readable by its owner alone' {
+        $key = Invoke-ModuleFunction 'Get-FilesKey' @{ Path = (Join-Path $base 'data/files.key'); Create = $true }
+        $key | Should -Match '^[0-9a-f]{64}$'
+        (Get-Item -LiteralPath (Join-Path $base 'data/files.key')).UnixFileMode | Should -Be ([IO.UnixFileMode]'UserRead, UserWrite')
+        Invoke-ModuleFunction 'Get-FilesKey' @{ Path = (Join-Path $base 'data/files.key') } | Should -BeExactly $key
+    }
+}
+
+Describe 'The Linux mount table' {
+    It 'reads the mount table with its escapes undone' {
+        $table = Join-Path $TestDrive 'mountinfo'
+        [IO.File]::WriteAllText($table, "22 1 0:21 / / rw - ext4 /dev/root rw`n35 22 0:31 / /media/My\040Disk\134x rw - vfat /dev/sdb1 rw`n")
+        @(Invoke-ModuleFunction 'Get-LinuxMountPoint' @{ Path = $table }) | Should -Be @('/', '/media/My Disk\x')
+    }
+}
+
 Describe 'What uninstall -RemoveData may delete on Linux' -Tag 'Linux' {
     BeforeAll {
         $savedHome = $HOME
@@ -802,12 +900,12 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
         @($after.Services.Keys).Count | Should -Be 0
     }
 
-    It 'leaves out the file tools, and images that install did not set up, with a warning each' {
+    It 'leaves out the file tools and images that install did not set up, with a warning each' {
         $text = [IO.File]::ReadAllText($paths.Settings).Replace('Images    = @{ Enabled = $false }', 'Images    = @{ Enabled = $true }').TrimEnd().TrimEnd('}')
         [IO.File]::WriteAllText($paths.Settings, $text + "    Files = @{ Root = '$root' }`n}")
         $output = Invoke-LocalAI -Verb start -NoBrowser -Root $root -LockName $lockName 3>&1 6>&1
         ($output -join "`n") | Should -BeLike "*Images are off for this start, and ComfyUI does not start: install-stamp.json names no ComfyUI python that exists ('').*"
-        ($output -join "`n") | Should -BeLike '*The file tools are off for this start: they do not run on Linux yet.*'
+        ($output -join "`n") | Should -BeLike "*The file tools are off for this start: install-stamp.json does not record them. Run 'local-ai install' to set them up.*"
         $output[-1] | Should -Be 2
         $null = Invoke-LocalAI -Verb stop -Root $root -LockName $lockName 6>$null
     }
@@ -950,6 +1048,126 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
             $output[-1] | Should -Be 1
             Test-Path -LiteralPath $oldFolder | Should -BeTrue
             (Read-LocalAIState -Path $paths.InstallStamp).Tools.Ollama.Version | Should -Be '0.40.11'
+        }
+    }
+
+    Context 'file tools' {
+        BeforeEach {
+            # The launcher's Node.js as install unpacks it, with npm beside it, and mcpo where uv would put it.
+            $nodeFolder = Join-Path $paths.Tools "node-$($pins.Node.Version)"
+            $node = Join-Path $nodeFolder "$($pins.Node.Bin)/node"
+            $npm = Join-Path (Split-Path (Split-Path $node -Parent) -Parent) 'lib/node_modules/npm/bin/npm-cli.js'
+            $mcpo = Join-Path $root 'uv-bin/mcpo'
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path $node -Parent), (Split-Path $npm -Parent)
+            [IO.File]::WriteAllText($npm, "// npm's stand-in; the node stand-in reads only its arguments.`n")
+            foreach ($pair in @(@($node, 'node'), @($mcpo, 'mcpo'))) {
+                Copy-Item -LiteralPath (Join-Path $PSScriptRoot "fakes/$($pair[1])") -Destination $pair[0]
+                & chmod +x $pair[0]
+            }
+            Write-LocalAIState -Path (Join-Path $nodeFolder 'local-ai-tool.json') -State @{ Name = 'Node'; Version = $pins.Node.Version; Sha256 = $pins.Node.Sha256
+                Bin = $pins.Node.Bin }
+            # The folder the tools serve, outside the launcher's own.
+            $served = Join-Path $TestDrive "files-$([guid]::NewGuid().ToString('N'))"
+            $null = New-Item -ItemType Directory -Force -Path $served
+            [IO.File]::WriteAllText((Join-Path $served 'notes.txt'), "A file the model may read.`n")
+            do { $filesPort = Get-FreeTestPort } while (@($ollamaPort, $webPort) -contains $filesPort)
+            $text = [IO.File]::ReadAllText($paths.Settings).Replace("Ports     = @{ OpenWebUI = $webPort }", "Ports     = @{ OpenWebUI = $webPort; Files = $filesPort }")
+            [IO.File]::WriteAllText($paths.Settings, $text.TrimEnd().TrimEnd('}') + "    Files     = @{ Root = '$served' }`n}")
+            # install's other steps, which need downloads.
+            Mock Test-ChatModelSpace -ModuleName LocalAI -MockWith { }
+            Mock Install-ChatModel -ModuleName LocalAI -MockWith { $State.Model = @{ Alias = 'local-chat' }; $State }
+            Mock Install-OpenWebUI -ModuleName LocalAI -MockWith { @{ Version = '0.12.4'; Path = $webUI; Python = '3.12.10'; ToolDir = (Join-Path $root 'uv-tools') } }
+            Mock Install-Mcpo -ModuleName LocalAI -MockWith { @{ Version = '0.0.20'; Path = $mcpo; Python = '3.12.10'; ToolDir = (Join-Path $root 'uv-tools') } }
+            Mock Install-WingetPackage -ModuleName LocalAI -MockWith { throw 'winget is not on Linux' }
+            Mock Get-UvTool -ModuleName LocalAI -ParameterFilter { $Name -eq 'mcpo' } -MockWith { @{ Version = '0.0.20'; Python = '3.12.10'; Path = $mcpo } }
+        }
+
+        It 'installs them on the launcher''s Node.js, starts mcpo with the files server, reports it, and stops both' {
+            $output = Invoke-LocalAI -Verb install -Root $root -LockName $lockName 3>&1 6>&1
+            ($output -join "`n") | Should -BeLike "*Installing the files server $($defaults.Files.ServerVersion) into $($paths.FilesServer) with npm ci...*"
+            $output[-1] | Should -Be 0
+            Should -Invoke Install-WingetPackage -ModuleName LocalAI -Times 0 -Exactly
+            $stamp = Read-LocalAIState -Path $paths.InstallStamp
+            $stamp.Files.Node.Path | Should -BeExactly $node
+            $stamp.Files.Node.Version | Should -Be '24.24.0'
+            $stamp.Tools.Node.Version | Should -Be $pins.Node.Version
+            $stamp.Files.Script | Should -BeExactly (Join-Path $paths.FilesServer 'node_modules/@modelcontextprotocol/server-filesystem/dist/index.js')
+            (Get-Item -LiteralPath $paths.FilesKey).UnixFileMode | Should -Be ([IO.UnixFileMode]'UserRead, UserWrite')
+
+            $output = Invoke-LocalAI -Verb start -NoBrowser -Root $root -LockName $lockName 3>&1 6>&1
+            $output[-1] | Should -Be 0
+            $state = Read-LocalAIState -Path $paths.State
+            $state.Services.Files.Path | Should -BeExactly $mcpo
+            $state.Services.Files.Port | Should -Be $filesPort
+            Invoke-ModuleFunction 'Get-RecordedProcessState' @{ Record = $state.Services.Files } | Should -Be 'match'
+            $config = Read-LocalAIState -Path $paths.McpoConfig
+            $config.mcpServers.files.command | Should -BeExactly $node
+            @($config.mcpServers.files.args) | Should -Be @($stamp.Files.Script, '--read-only', $served)
+            # The node server runs as mcpo's child, with what mcpo hands it of this window's variables.
+            $child = @(Get-Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($stamp.Files.Script) })
+            $child.Count | Should -Be 1
+
+            $status = Invoke-LocalAI -Verb status -Json -Root $root -LockName $lockName 6>&1
+            $report = ConvertFrom-Json -InputObject ([string]$status[0])
+            @($report.services.services | Where-Object { $_.name -eq 'Files' })[0].state | Should -Be 'running'
+            $report.files.served | Should -BeTrue
+            # The model's pins differ, as install's stand-in records no digests.
+            @($report.pins.drift | ForEach-Object { $_.setting } | Where-Object { $_ -notlike 'Model.*' }) | Should -Be @()
+
+            $output = Invoke-LocalAI -Verb stop -Root $root -LockName $lockName 6>&1
+            $output[-1] | Should -Be 0
+            @((Read-LocalAIState -Path $paths.State).Services.Keys).Count | Should -Be 0
+            $child[0].WaitForExit(5000) | Should -BeTrue
+        }
+
+        It 'does not start mcpo for a folder that holds a hard link to a file outside it, and starts chat' {
+            $null = Invoke-LocalAI -Verb install -Root $root -LockName $lockName 3>$null 6>$null
+            $outside = Join-Path $TestDrive "outside-$([guid]::NewGuid().ToString('N')).txt"
+            [IO.File]::WriteAllText($outside, "Not for the model.`n")
+            & ln $outside (Join-Path $served 'linked.txt')
+            $output = Invoke-LocalAI -Verb start -NoBrowser -Root $root -LockName $lockName 3>&1 6>&1
+            ($output -join "`n") | Should -BeLike "*Files.Root '$served' is not served, so the file tools are off: it holds 1 hard link(s) to files that also have a name outside it*linked.txt*"
+            $output[-1] | Should -Be 2
+            $state = Read-LocalAIState -Path $paths.State
+            $state.Services.Keys | Should -Not -Contain 'Files'
+            $state.Services.Keys | Should -Contain 'OpenWebUI'
+            $null = Invoke-LocalAI -Verb stop -Root $root -LockName $lockName 6>$null
+        }
+
+        It 'brings Node.js to its pin with update, and removes the old one once the check has passed' {
+            $null = Invoke-LocalAI -Verb install -Root $root -LockName $lockName 3>$null 6>$null
+            # The Node.js of an earlier pin, recorded as the one that runs.
+            $oldNode = Join-Path $paths.Tools 'node-24.9.0'
+            $null = New-Item -ItemType Directory -Force -Path (Join-Path $oldNode 'bin')
+            Copy-Item -LiteralPath $node -Destination (Join-Path $oldNode 'bin/node')
+            Write-LocalAIState -Path (Join-Path $oldNode 'local-ai-tool.json') -State @{ Name = 'Node'; Version = '24.9.0'; Sha256 = 'sha-old'; Bin = 'bin' }
+            $stamp = Read-LocalAIState -Path $paths.InstallStamp
+            $stamp.Tools.Node = @{ Version = '24.9.0'; Sha256 = 'sha-old' }
+            Write-LocalAIState -Path $paths.InstallStamp -State $stamp
+            Mock Confirm-LocalAIAction -ModuleName LocalAI -MockWith { $true }
+            Mock Get-UvTool -ModuleName LocalAI -ParameterFilter { $Name -ne 'mcpo' } -MockWith { @{ Version = '0.12.4'; Python = '3.12.10'; Path = $webUI } }
+            $section = Invoke-ModuleFunction 'Get-StatusPinSection' @{ Settings = (Get-LocalAISettings -DefaultsPath (Join-Path $PSScriptRoot '../config/defaults.psd1') `
+                        -UserPath $paths.Settings); Paths = $paths; Stamp = $stamp; RepoRoot = (Join-Path $PSScriptRoot '..') }
+            @($section.Lines | ForEach-Object { $_.text }) | Should -Contain "Node.js 24.9.0 runs, but Tools.Node.Version pins $($pins.Node.Version). Run 'local-ai update'."
+
+            $output = Invoke-LocalAI -Verb update -Root $root -LockName $lockName 3>&1 6>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*Update plan:*File tools: Node.js 24.9.0 -> $($pins.Node.Version)*Removed Node.js 24.9.0 from $oldNode.*"
+            $output[-1] | Should -Be 0
+            Test-Path -LiteralPath $oldNode | Should -BeFalse
+            (Read-LocalAIState -Path $paths.InstallStamp).Tools.Node.Version | Should -Be $pins.Node.Version
+        }
+
+        It 'removes the Node.js it downloaded with uninstall' {
+            $null = Invoke-LocalAI -Verb install -Root $root -LockName $lockName 3>$null 6>$null
+            Mock Confirm-LocalAIAction -ModuleName LocalAI -MockWith { $true }
+            Mock Get-UvTool -ModuleName LocalAI -ParameterFilter { $Name -ne 'mcpo' } -MockWith { @{ Version = '0.12.4'; Python = '3.12.10'; Path = $webUI } }
+            $output = Invoke-LocalAI -Verb uninstall -Root $root -LockName $lockName 6>&1
+            $text = $output -join "`n"
+            $text | Should -BeLike "*Uninstall removes:*Node.js $($pins.Node.Version) in $nodeFolder, which install downloaded*Removed Node.js $($pins.Node.Version) from $nodeFolder.*"
+            $output[-1] | Should -Be 0
+            Test-Path -LiteralPath $nodeFolder | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path $served 'notes.txt') | Should -BeTrue
         }
     }
 

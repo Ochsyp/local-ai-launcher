@@ -215,7 +215,7 @@ Describe 'Get-FilesServerVersion' {
         }
     }
 
-    It 'accepts the root listed in other case and in both spellings the server stores' {
+    It 'accepts the root listed in other case and in both spellings the server stores' -Tag 'Windows' {
         $answer.Listed = "Allowed directories:`nd:\ai-folder`nD:\AI-Folder"
         Get-FilesServerVersion -Url $url -Key $key -Version '2.0.1' -Tools $tools -Root $root | Should -Be '2.0.1'
     }

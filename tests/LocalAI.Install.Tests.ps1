@@ -1787,8 +1787,14 @@ Describe 'Install-FilesServerPackage' {
             Files  = @{ ServerVersion = $pinned; ServerPackage = 'config\files-server'; ServerInstallBytes = 21617057 }
             Winget = @{ Packages = @{ Node = @{ Id = 'OpenJS.NodeJS.LTS'; Command = 'node'; Scope = 'machine' } } }
         }
-        $node = Write-TestFile "$leaf\nodejs\node.exe" 'program'
-        $npm = Write-TestFile "$leaf\nodejs\node_modules\npm\bin\npm-cli.js" 'npm'
+        # As the Windows installer and the Linux archive lay them out.
+        if ($IsLinux) {
+            $node = Write-TestFile "$leaf/nodejs/bin/node" 'program'
+            $npm = Write-TestFile "$leaf/nodejs/lib/node_modules/npm/bin/npm-cli.js" 'npm'
+        } else {
+            $node = Write-TestFile "$leaf\nodejs\node.exe" 'program'
+            $npm = Write-TestFile "$leaf\nodejs\node_modules\npm\bin\npm-cli.js" 'npm'
+        }
         $target = $paths.FilesServer
         $module = Join-Path $target 'node_modules\@modelcontextprotocol\server-filesystem'
         $runs = @{ NodeVersion = 'v24.22.1'; Installs = $pinned; Copied = @() }
@@ -1857,7 +1863,7 @@ Describe 'Install-FilesServerPackage' {
 
     It 'throws before npm when <Case>' -ForEach @(
         @{ Case = 'Files.ServerVersion differs from the package.json pin'; Change = 'setting'; Message = "*package.json pins @modelcontextprotocol/server-filesystem 'PINNED', but Files.ServerVersion is '2.0.0'. Make them agree*" }
-        @{ Case = 'node is older than the server needs'; Change = 'old node'; Message = '*Node.js 22.11.0 at *node.exe is older than the >=24 that @modelcontextprotocol/server-filesystem PINNED needs*winget upgrade --id OpenJS.NodeJS.LTS -e*' }
+        @{ Case = 'node is older than the server needs'; Change = 'old node'; Message = '*Node.js 22.11.0 at *node* is older than the >=24 that @modelcontextprotocol/server-filesystem PINNED needs*NODEFIX*' }
         @{ Case = 'node prints no version'; Change = 'no version'; Message = "*--version' printed no version*" }
         @{ Case = 'there is no npm beside node'; Change = 'no npm'; Message = '*There is no npm beside*npm-cli.js is missing*' }
         @{ Case = 'the lockfile locks another version'; Change = 'lock'; Message = '*package-lock.json does not lock @modelcontextprotocol/server-filesystem PINNED. Regenerate it*' }
@@ -1873,7 +1879,9 @@ Describe 'Install-FilesServerPackage' {
                 $null = Write-TestFile "$leaf\package\package-lock.json" '{"lockfileVersion": 3, "packages": {"node_modules/@modelcontextprotocol/server-filesystem": {"version": "2.0.0"}}}'
             }
         }
-        { Install-FilesServerPackage -Settings $settings -Paths $paths -RepoRoot $repoRoot -NodePath $node 6>$null } | Should -Throw -ExpectedMessage $Message.Replace('PINNED', $pinned)
+        $fix = if ($IsLinux) { 'Pin a newer Node.js in Tools.Node' } else { 'winget upgrade --id OpenJS.NodeJS.LTS -e' }
+        { Install-FilesServerPackage -Settings $settings -Paths $paths -RepoRoot $repoRoot -NodePath $node 6>$null } |
+            Should -Throw -ExpectedMessage $Message.Replace('PINNED', $pinned).Replace('NODEFIX', $fix)
         Should -Invoke Invoke-Native -ModuleName LocalAI -Times 0 -Exactly -ParameterFilter { $ArgumentList[1] -eq 'ci' }
     }
 
@@ -1954,7 +1962,8 @@ Describe 'Get-FilesKey' {
     }
 }
 
-Describe 'Install-FilesServer' {
+# Windows: Node.js comes through winget. The Linux tests cover the launcher's own Node.js there.
+Describe 'Install-FilesServer' -Tag 'Windows' {
     BeforeEach {
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $paths = Get-LocalAIPaths -Root $root
