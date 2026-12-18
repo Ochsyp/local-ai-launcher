@@ -1,11 +1,30 @@
 #!/usr/bin/env python3
 # A stand-in for uv in tests\LocalAI.Linux.Tests.ps1: 'cache dir', 'python dir' and 'tool dir' print a folder,
-# 'tool uninstall <name>' succeeds, and 'tool list' lists no tool. It downloads and installs nothing.
+# 'tool uninstall <name>' succeeds, and 'tool list' lists no tool. 'venv ... <folder>' makes a venv whose
+# python is a copy of the file FAKE_VENV_PYTHON names, and 'pip install' succeeds. Run as uvx, 'hf download <repo>
+# <file> ... --local-dir <folder>' writes FAKE_HF_CONTENT to that file. It downloads and installs nothing.
 import os
+import shutil
 import sys
 
 arguments = sys.argv[1:]
-if arguments == ["cache", "dir"]:
+if os.path.basename(sys.argv[0]) == "uvx":
+    if "download" not in arguments:
+        sys.exit(2)
+    where = arguments.index("download")
+    folder = arguments[arguments.index("--local-dir") + 1]
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, arguments[where + 2]), "w") as file:
+        file.write(os.environ.get("FAKE_HF_CONTENT", ""))
+elif arguments[:1] == ["venv"]:
+    venv = arguments[-1]
+    os.makedirs(os.path.join(venv, "bin"))
+    shutil.copy(os.environ["FAKE_VENV_PYTHON"], os.path.join(venv, "bin", "python"))
+    with open(os.path.join(venv, "pyvenv.cfg"), "w") as file:
+        file.write("home = /test-home/.local/share/uv/python/cpython-3.13.5-linux-x86_64-gnu/bin\nversion_info = 3.13.5\n")
+elif arguments[:2] == ["pip", "install"]:
+    print("Installed 0 packages", file=sys.stderr)
+elif arguments == ["cache", "dir"]:
     print("/test-home/.cache/uv")
 elif arguments == ["python", "dir"]:
     print("/test-home/.local/share/uv/python")

@@ -105,6 +105,15 @@ Open WebUI's image button then renders 1024x1024 images in 6 steps through Comfy
 - The workflow ends in a preview node, which ComfyUI keeps only in its temp folder until its
   next start.
 
+On Linux, `git` and the NVIDIA driver come from your distribution; `install` installs neither.
+The pinned PyTorch build for CUDA 13.0 brings NVIDIA's CUDA libraries, cuDNN and NCCL as
+packages of their own, at the versions that PyTorch pins. That makes ComfyUI's environment about
+2.6 GB larger than on Windows.
+
+CUDA 13.0 needs the NVIDIA driver 580 or newer. Before `install` puts PyTorch in, it asks
+`nvidia-smi` for the driver version and stops the image step when the driver is older; chat
+still works.
+
 ### The image gate
 
 An image is slow while `local-chat` holds the GPU's memory. So Open WebUI sends images to the

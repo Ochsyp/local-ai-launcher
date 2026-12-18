@@ -161,6 +161,6 @@ Nothing is written inside this repository, or inside the folder of a release ver
 | Open WebUI's database, uploads and secret key | `%LOCALAPPDATA%\open-webui` (`OpenWebUI.DataDir`) |
 | Open WebUI and mcpo | uv's tool folder (`uv tool dir`) |
 | Open WebUI's embedding model, downloaded at its first start | `%USERPROFILE%\.cache\huggingface` |
-| ComfyUI, its `.venv` and the checkpoint | `%USERPROFILE%\ComfyUI` (`ComfyUI.Dir`) |
+| ComfyUI, its `.venv` and the checkpoint | `%USERPROFILE%\ComfyUI` (`ComfyUI.Dir`), on Linux `~/ComfyUI` |
 | The chat model | Ollama's store (`OLLAMA_MODELS`, else `%USERPROFILE%\.ollama\models`) |
 | Start menu shortcuts | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI` |

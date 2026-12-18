@@ -2723,13 +2723,10 @@ function Install-LocalAI {
         }
 
         $imagesReady = $false
-        if ($settings.Images.Enabled -and -not $onWindows) {
-            Write-Warning ('Images do not run on Linux yet, so install leaves ComfyUI out; chat works without it. Set Images.Enabled = $false in ' +
-                'settings.psd1 to stop this warning.') -WarningVariable +warned
-        } elseif ($settings.Images.Enabled) {
+        if ($settings.Images.Enabled) {
             try {
-                # ComfyUI is a git checkout.
-                $null = Install-WingetPackage -Package $settings.Winget.Packages.Git -LogDir $paths.Logs -WarningVariable +warned
+                # ComfyUI is a git checkout. On Linux git comes from the distribution, which Install-ComfyUI checks for.
+                if ($onWindows) { $null = Install-WingetPackage -Package $settings.Winget.Packages.Git -LogDir $paths.Logs -WarningVariable +warned }
                 $comfy = Install-ComfyUI -Settings $settings -RepoRoot $Context.RepoRoot -WarningVariable +warned
                 $stamp['ComfyUI'] = @{
                     Dir           = $comfy.Dir
@@ -3090,6 +3087,65 @@ function Get-VenvBasePython {
     return @{ Home = $folder; Version = $version; Minor = $minor; Store = $folder -match '(?:^|\\)WindowsApps(?:\\|\z)' }
 }
 
+# Return the Python program of the venv $Venv: Scripts\python.exe on Windows, bin/python on Linux. Pure.
+function Get-LocalAIVenvPython {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Venv
+    )
+    if (Test-LocalAIWindows) { return [IO.Path]::Combine($Venv, 'Scripts', 'python.exe') }
+    return [IO.Path]::Combine($Venv, 'bin', 'python')
+}
+
+# Return ComfyUI.Dir of $Settings as a full path without a trailing separator, as install, start, status, update and uninstall compare it. Pure.
+function Get-ComfyUIDir {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Settings
+    )
+    $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath([string]$Settings.ComfyUI.Dir)
+    # A trailing separator would put the clone folder inside Dir instead of beside it.
+    if (Test-LocalAIWindows) {
+        if ($dir.Length -gt 3) { $dir = $dir.TrimEnd('\') }
+    } elseif ($dir.Length -gt 1) {
+        $dir = $dir.TrimEnd('/')
+    }
+    return $dir
+}
+
+# Linux: throw unless the NVIDIA driver, as nvidia-smi reports it, is new enough for the CUDA that the torch backend $Backend names (cu130: CUDA 13.0,
+# which needs driver 580.65.06 or newer, as NVIDIA's CUDA 13.0 release notes list it). Another backend is not checked. The driver comes from the
+# distribution; the launcher installs none. Returns the driver version, or $null when nothing was checked.
+function Assert-LinuxNvidiaDriver {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Backend
+    )
+    $minimum = @{ cu130 = '580.65.06' }[$Backend]
+    if (-not $minimum) { return $null }
+    $fix = 'Install the NVIDIA driver from your distribution, then run install again; the launcher installs no driver.'
+    if (-not (Get-Command -Name 'nvidia-smi' -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw "Images need the NVIDIA driver, and nvidia-smi, which comes with it, is not on PATH. $fix"
+    }
+    $said = New-Object System.Collections.Generic.List[string]
+    try {
+        $null = Invoke-Native -FilePath 'nvidia-smi' -ArgumentList '--query-gpu=driver_version', '--format=csv,noheader' -Capture $said
+    } catch {
+        throw "nvidia-smi found no working NVIDIA driver: $($_.Exception.Message) It said: $(@($said | Where-Object { $_.Trim() }) -join ' ') $fix"
+    }
+    $versions = @($said | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d+(\.\d+)+\z' })
+    if ($versions.Count -eq 0) { throw "nvidia-smi reported no driver version: $($said -join ' ') $fix" }
+    $driver = $versions[0]
+    if ([version]$driver -lt [version]$minimum) {
+        throw ("The NVIDIA driver $driver is too old for the CUDA 13.0 of ComfyUI.TorchBackend $Backend, which needs $minimum or newer. Update the driver " +
+            'from your distribution, then run install again.')
+    }
+    return $driver
+}
+
 # Return what to do when ComfyUI's venv $Venv runs on the Microsoft Store Python, else $null. The launcher makes no such venv and does not replace
 # one, so install, start, status and update all give this one message. Reads only.
 function Get-ComfyUIStoreVenvProblem {
@@ -3119,11 +3175,11 @@ function Get-ComfyUIStartProblem {
     $install = "Run 'local-ai install' to set it up."
     $comfyUI = $Stamp['ComfyUI']
     if ($comfyUI -isnot [hashtable] -or -not ($comfyUI.Python -and (Test-Path -LiteralPath $comfyUI.Python -PathType Leaf))) {
-        return "install-stamp.json names no ComfyUI python.exe that exists ('$($comfyUI.Python)'). $install"
+        return "install-stamp.json names no ComfyUI $(Split-Path -Leaf (Get-LocalAIVenvPython -Venv 'venv')) that exists ('$($comfyUI.Python)'). $install"
     }
-    $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Settings.ComfyUI.Dir)
-    if ($dir.Length -gt 3) { $dir = $dir.TrimEnd('\') }
-    if ([string]$comfyUI.Dir -ne $dir) {
+    $dir = Get-ComfyUIDir -Settings $Settings
+    # Windows compares folder names without case, Linux with it.
+    if ($(if (Test-LocalAIWindows) { [string]$comfyUI.Dir -ne $dir } else { [string]$comfyUI.Dir -cne $dir })) {
         return "install set up ComfyUI in '$($comfyUI.Dir)', but ComfyUI.Dir is '$dir'. $install"
     }
     $store = Get-ComfyUIStoreVenvProblem -Venv (Join-Path $dir '.venv')
@@ -3133,7 +3189,7 @@ function Get-ComfyUIStartProblem {
     if ($checked -isnot [hashtable] -or $checked.File -cne $images.File -or $checked.Sha256 -ne $images.Sha256) {
         return "install has not checked $($images.File) against Images.Sha256 yet. $install"
     }
-    $target = Join-Path $dir "models\checkpoints\$($images.File)"
+    $target = [IO.Path]::Combine($dir, 'models', 'checkpoints', $images.File)
     $file = Get-Item -LiteralPath $target -ErrorAction SilentlyContinue
     $seen = $null
     if ($images.Sha256) {
@@ -3147,7 +3203,7 @@ function Get-ComfyUIStartProblem {
     # A checkout moved by hand may need other packages than the venv holds.
     $requirements = Join-Path $dir 'requirements.txt'
     $marker = @{}
-    try { $marker = Read-LocalAIState -Path (Join-Path $dir '.venv\local-ai-install.json') } catch { $marker = @{} }
+    try { $marker = Read-LocalAIState -Path ([IO.Path]::Combine($dir, '.venv', 'local-ai-install.json')) } catch { $marker = @{} }
     $sha = if (Test-Path -LiteralPath $requirements -PathType Leaf) {
         (Get-FileHash -LiteralPath $requirements -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
     } else { '' }
@@ -3212,16 +3268,15 @@ function Install-ComfyUI {
     $comfy = $Settings.ComfyUI
     foreach ($program in 'git', 'uv') {
         if (-not (Get-Command -Name $program -CommandType Application -ErrorAction SilentlyContinue)) {
-            throw "Installing ComfyUI needs $program, which is not on PATH."
+            $from = if ($program -eq 'git' -and -not (Test-LocalAIWindows)) { ' Install it from your distribution, then run install again.' } else { '' }
+            throw "Installing ComfyUI needs $program, which is not on PATH.$from"
         }
     }
     if ($comfy.Python -notmatch '^(\d+)\.(\d+)') { throw "ComfyUI.Python '$($comfy.Python)' must name a Python version such as '3.13'." }
     $wanted = "$($Matches[1]).$($Matches[2])"
-    $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($comfy.Dir)
-    # A trailing '\' would put the clone folder inside Dir instead of beside it.
-    if ($dir.Length -gt 3) { $dir = $dir.TrimEnd('\') }
+    $dir = Get-ComfyUIDir -Settings $Settings
     $venv = Join-Path $dir '.venv'
-    $python = Join-Path $venv 'Scripts\python.exe'
+    $python = Get-LocalAIVenvPython -Venv $venv
 
     if (Test-Path -LiteralPath $dir -PathType Leaf) { throw "ComfyUI.Dir '$dir' is a file, not a folder." }
     $empty = -not (Test-Path -LiteralPath $dir) -or @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop | Select-Object -First 1).Count -eq 0
@@ -3248,7 +3303,7 @@ function Install-ComfyUI {
             }
             # Inside .git, which git neither tracks nor copies, so the mark stays with this checkout only: uninstall -RemoveData deletes a
             # checkout install cloned, never one it adopted.
-            Write-LocalAIState -Path (Join-Path $clone '.git\local-ai-clone.json') -State @{ Kind = 'local-ai-clone'; Repo = $comfy.Repo; Ref = $comfy.Ref; Commit = $commit }
+            Write-LocalAIState -Path ([IO.Path]::Combine($clone, '.git', 'local-ai-clone.json')) -State @{ Kind = 'local-ai-clone'; Repo = $comfy.Repo; Ref = $comfy.Ref; Commit = $commit }
             # Delete refuses a folder that is not empty; on one drive the move is a rename.
             if (Test-Path -LiteralPath $dir) { [IO.Directory]::Delete($dir) }
             [IO.Directory]::Move($clone, $dir)
@@ -3262,7 +3317,7 @@ function Install-ComfyUI {
         $commit = Get-GitHead -Dir $dir
     }
     $cloneMark = @{}
-    try { $cloneMark = Read-LocalAIState -Path (Join-Path $dir '.git\local-ai-clone.json') } catch { $cloneMark = @{} }
+    try { $cloneMark = Read-LocalAIState -Path ([IO.Path]::Combine($dir, '.git', 'local-ai-clone.json')) } catch { $cloneMark = @{} }
     $cloned = $cloneMark['Kind'] -eq 'local-ai-clone'
     $pinned = $commit -eq $comfy.Commit
     if ($pinned) {
@@ -3274,7 +3329,7 @@ function Install-ComfyUI {
 
     if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
         if (Test-Path -LiteralPath $venv) {
-            throw "$venv exists but has no Scripts\python.exe, so it is not a usable venv. Move it away, then run install again."
+            throw "$venv exists but has no $($python.Substring($venv.Length + 1)), so it is not a usable venv. Move it away, then run install again."
         }
         Write-Host "Creating $venv on a uv-managed Python $($comfy.Python)..."
         $null = Invoke-Native -FilePath 'uv' -ArgumentList 'venv', '--python', $comfy.Python, '--managed-python', $venv -Console
@@ -3318,6 +3373,11 @@ function Install-ComfyUI {
         if ($busy.Count -gt 0) {
             throw ("ComfyUI or the image gate runs from $venv (PID $(@($busy | ForEach-Object { $_.Id }) -join ', ')), so uv cannot replace its " +
                 "files. Run 'local-ai stop', or close the ComfyUI another program started, then run install again.")
+        }
+        # On Linux torch takes NVIDIA's CUDA libraries as packages of its own, which run only on a new enough driver.
+        if (-not (Test-LocalAIWindows)) {
+            $driver = Assert-LinuxNvidiaDriver -Backend $comfy.TorchBackend
+            if ($driver) { Write-Host "The NVIDIA driver $driver is new enough for $($comfy.TorchBackend)." }
         }
         # uv changes only packages that do not satisfy a requirement, so a venv install found in place keeps what fits.
         Write-Host "Installing ComfyUI's requirements into $venv with uv..."
@@ -3396,11 +3456,11 @@ function Install-ImageModel {
     )
     $images = $Settings.Images
     $size = [long]$images.Size
-    $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Settings.ComfyUI.Dir)
-    $folder = Join-Path $dir 'models\checkpoints'
+    $dir = Get-ComfyUIDir -Settings $Settings
+    $folder = [IO.Path]::Combine($dir, 'models', 'checkpoints')
     $target = Join-Path $folder $images.File
-    # Beside models\checkpoints, whose subfolders ComfyUI lists too, and on its drive, so the move only renames.
-    $staging = Join-Path $dir 'models\.local-ai-download'
+    # Beside models/checkpoints, whose subfolders ComfyUI lists too, and on its drive, so the move only renames.
+    $staging = [IO.Path]::Combine($dir, 'models', '.local-ai-download')
     $present = Test-Path -LiteralPath $target -PathType Leaf
     if ($present) {
         $path = $target
@@ -5374,10 +5434,7 @@ function Start-LocalAI {
     # Without ComfyUI, Open WebUI starts with images off, so its image button does not point at a ComfyUI that is not there.
     $comfyUI = $null
     $workflow = $null
-    if ($settings.Images.Enabled -and -not $onWindows) {
-        Write-Warning 'Images are off for this start: they do not run on Linux yet. Set Images.Enabled = $false in settings.psd1 to stop this warning.' `
-            -WarningVariable +warned
-    } elseif ($settings.Images.Enabled) {
+    if ($settings.Images.Enabled) {
         try {
             $workflow = Get-ImageWorkflow -Settings $settings -RepoRoot $Context.RepoRoot
             $problem = Get-ComfyUIStartProblem -Settings $settings -Stamp $stamp -State $state -WarningVariable +warned
@@ -6088,7 +6145,7 @@ function Get-LocalAIServicePlan {
         $comfyUI = $Stamp['ComfyUI']
         if ($comfyUI -isnot [hashtable] -or -not $comfyUI.Python) {
             # GetFullPath and Combine, unlike the provider and Join-Path, accept a drive letter that is not present at the moment.
-            $comfyUI = @{ Python = [IO.Path]::Combine([IO.Path]::GetFullPath([string]$Settings.ComfyUI.Dir), '.venv\Scripts\python.exe'); Commit = $null }
+            $comfyUI = @{ Python = (Get-LocalAIVenvPython -Venv ([IO.Path]::Combine([IO.Path]::GetFullPath([string]$Settings.ComfyUI.Dir), '.venv'))); Commit = $null }
         }
         # Only Open WebUI's image keys take it.
         $workflow = @{ Workflow = ''; Nodes = '' }
@@ -7815,7 +7872,7 @@ function Get-ComfyUIPinDrift {
         ExcludeNewer       = $comfy.ExcludeNewer
     }
     $marker = @{}
-    try { $marker = Read-LocalAIState -Path ([IO.Path]::Combine($Dir, '.venv\local-ai-install.json')) } catch { $marker = @{} }
+    try { $marker = Read-LocalAIState -Path ([IO.Path]::Combine($Dir, '.venv', 'local-ai-install.json')) } catch { $marker = @{} }
     $stale = @(foreach ($key in $wanted.Keys) { if ($marker[$key] -ne $wanted[$key]) { $key } })
     if ($stale.Count -gt 0) {
         @{ Setting = 'ComfyUI.Constraints'; Pinned = 'requirements.txt, ComfyUI.Constraints, ComfyUI.TorchBackend and ComfyUI.ExcludeNewer'; Installed = "another $($stale -join ', ')"
@@ -7845,8 +7902,7 @@ function Get-ComfyUIUpdatePlan {
     $comfy = $Settings.ComfyUI
     $plan = @{ Name = 'ComfyUI'; Display = 'ComfyUI'; Changes = New-Object System.Collections.Generic.List[string]; Problem = $null; Note = $null; Migrate = $false
         Dir = $null; Checkout = $null }
-    $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($comfy.Dir)
-    if ($dir.Length -gt 3) { $dir = $dir.TrimEnd('\') }
+    $dir = Get-ComfyUIDir -Settings $Settings
     $plan.Dir = $dir
     $recorded = $Stamp['ComfyUI']
     # uninstall keeps only Dir and Cloned of an entry whose venv it removed.
@@ -7854,7 +7910,8 @@ function Get-ComfyUIUpdatePlan {
         $plan.Note = "install has not set up ComfyUI, so update leaves it out. Run 'local-ai install', which sets it up."
         return $plan
     }
-    if ([string]$recorded.Dir -ne $dir) {
+    # Windows compares folder names without case, Linux with it.
+    if ($(if (Test-LocalAIWindows) { [string]$recorded.Dir -ne $dir } else { [string]$recorded.Dir -cne $dir })) {
         $plan.Note = "install set up ComfyUI in '$($recorded.Dir)', but ComfyUI.Dir is '$dir', so update leaves it out. Run 'local-ai install', which sets it up there."
         return $plan
     }
@@ -7964,7 +8021,7 @@ function Get-ModelUpdatePlan {
 }
 
 # Return the image checkpoint's part of update's plan: @{ Name; Display; Changes; Problem; Note }, with a change when install-stamp.json $Stamp checked another
-# Images.File or Images.Sha256, or the file in ComfyUI.Dir\models\checkpoints is missing, or its length or write time differs from what state.json $State recorded
+# Images.File or Images.Sha256, or the file in models/checkpoints of ComfyUI.Dir is missing, or its length or write time differs from what state.json $State recorded
 # when it was hashed. Reads only.
 function Get-CheckpointUpdatePlan {
     [CmdletBinding()]
@@ -7976,8 +8033,7 @@ function Get-CheckpointUpdatePlan {
     )
     $images = $Settings.Images
     $plan = @{ Name = 'Checkpoint'; Display = 'Checkpoint'; Changes = New-Object System.Collections.Generic.List[string]; Problem = $null; Note = $null }
-    $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Settings.ComfyUI.Dir)
-    $target = Join-Path $dir "models\checkpoints\$($images.File)"
+    $target = [IO.Path]::Combine((Get-ComfyUIDir -Settings $Settings), 'models', 'checkpoints', $images.File)
     $file = Get-Item -LiteralPath $target -ErrorAction SilentlyContinue
     $download = "downloaded from $($images.Repo) ($(Format-LocalAISize -Bytes ([long]$images.Size)))"
     $checked = $Stamp['Images']
@@ -8420,7 +8476,7 @@ function Update-ComfyUICheckout {
         $origin = if ($before.Origin) { "origin $($before.Origin)" } else { 'no origin' }
         # The marker still names the old checkout's requirements, which would let install and start take the venv uv may have changed as up to date;
         # without its requirements hash they take it as stale.
-        $markerPath = [IO.Path]::Combine($dir, '.venv\local-ai-install.json')
+        $markerPath = [IO.Path]::Combine($dir, '.venv', 'local-ai-install.json')
         try {
             if ([IO.File]::Exists($markerPath)) {
                 $marker = Read-LocalAIState -Path $markerPath
@@ -9292,11 +9348,12 @@ function Get-LocalAIUninstallPlan {
 
     $comfyDirs = New-Object System.Collections.Generic.List[string]
     $recorded = if ($Stamp['ComfyUI'] -is [hashtable]) { [string]$Stamp['ComfyUI'].Dir } else { '' }
-    $recordedDir = if ($recorded -match '^[A-Za-z]:\\') { Resolve-FolderPath -Path $recorded } else { '' }
+    $recordedDir = if (Test-LocalAIFullPath -Path $recorded) { Resolve-FolderPath -Path $recorded } else { '' }
+    $sameDir = if ($onWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     foreach ($candidate in @($recorded, [string]$Settings.ComfyUI.Dir)) {
-        if ($candidate -match '^[A-Za-z]:\\') {
+        if (Test-LocalAIFullPath -Path $candidate) {
             $dir = Resolve-FolderPath -Path $candidate
-            if (@($comfyDirs | Where-Object { $_ -eq $dir }).Count -eq 0) { $comfyDirs.Add($dir) }
+            if (@($comfyDirs | Where-Object { $_.Equals($dir, $sameDir) }).Count -eq 0) { $comfyDirs.Add($dir) }
         }
     }
     foreach ($dir in $comfyDirs) {
@@ -9307,13 +9364,13 @@ function Get-LocalAIUninstallPlan {
             try { $marker = Read-LocalAIState -Path $markerPath } catch { $marker = @{} }
             if ($marker['CreatedVenv'] -eq $true) {
                 # The venv of the checkout $Stamp records belongs to its ComfyUI entry, which then names a python.exe that is gone.
-                $owner = if ($recordedDir -and $dir.Equals($recordedDir, [StringComparison]::OrdinalIgnoreCase)) { 'ComfyUI' } else { $null }
+                $owner = if ($recordedDir -and $dir.Equals($recordedDir, $sameDir)) { 'ComfyUI' } else { $null }
                 $items.Add(@{ Kind = 'Folder'; Path = $venv; Text = "ComfyUI's venv $venv, which install created"; Stamp = $owner })
             } elseif ([IO.File]::Exists($markerPath)) {
                 $kept.Add("ComfyUI's venv ${venv}: install found it in place, as another program left it, and only installed into it. Delete it yourself once nothing needs it.")
             }
         }
-        foreach ($leftover in @(($dir + '.local-ai-clone'), [IO.Path]::Combine($dir, 'models\.local-ai-download'))) {
+        foreach ($leftover in @(($dir + '.local-ai-clone'), [IO.Path]::Combine($dir, 'models', '.local-ai-download'))) {
             if ([IO.Directory]::Exists($leftover)) { $items.Add(@{ Kind = 'Folder'; Path = $leftover; Text = "$leftover, which an interrupted install left" }) }
         }
     }
@@ -9435,23 +9492,25 @@ function Get-LocalAIDataPlan {
         $candidates.Add(@{ Path = $settingsData; Text = $dataText; Root = $false; Problem = $problem })
     }
 
-    # Only a checkout that $Stamp records as cloned and whose .git\local-ai-clone.json still marks it.
+    # Only a checkout that $Stamp records as cloned and whose .git/local-ai-clone.json still marks it.
     $entry = if ($Stamp['ComfyUI'] -is [hashtable]) { $Stamp['ComfyUI'] } else { @{} }
     $clone = $null
-    if ([string]$entry.Dir -match '^[A-Za-z]:\\' -and $entry.Cloned -eq $true) {
+    if ((Test-LocalAIFullPath -Path ([string]$entry.Dir)) -and $entry.Cloned -eq $true) {
         $dir = Resolve-FolderPath -Path ([string]$entry.Dir)
         $mark = @{}
-        try { $mark = Read-LocalAIState -Path (Join-Path $dir '.git\local-ai-clone.json') } catch { $mark = @{} }
+        try { $mark = Read-LocalAIState -Path ([IO.Path]::Combine($dir, '.git', 'local-ai-clone.json')) } catch { $mark = @{} }
         # A checkout put there by hand since then has no such mark.
         if ($mark['Kind'] -eq 'local-ai-clone') { $clone = $dir }
     }
     $seen = New-Object System.Collections.Generic.List[string]
     foreach ($candidate in @([string]$entry.Dir, [string]$Settings.ComfyUI.Dir)) {
-        if ($candidate -notmatch '^[A-Za-z]:\\') { continue }
+        if (-not (Test-LocalAIFullPath -Path $candidate)) { continue }
         $dir = Resolve-FolderPath -Path $candidate
-        if (@($seen | Where-Object { $_ -eq $dir }).Count -gt 0 -or -not [IO.Directory]::Exists($dir)) { continue }
+        # Windows compares folder names without case, Linux with it.
+        $same = if ($onWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+        if (@($seen | Where-Object { $_.Equals($dir, $same) }).Count -gt 0 -or -not [IO.Directory]::Exists($dir)) { continue }
         $seen.Add($dir)
-        if ($dir -eq $clone) {
+        if ($clone -and $dir.Equals($clone, $same)) {
             $candidates.Add(@{ Path = $dir; Text = 'ComfyUI, which install cloned, with its venv, models, output, input, user settings and custom nodes'; Root = $false })
         } else {
             $kept.Add("ComfyUI in ${dir}: install did not clone this checkout, so it stays with its models and output.")
@@ -9565,9 +9624,8 @@ function Uninstall-LocalAI {
         $dataDir = [string]$settings.OpenWebUI.DataDir
         if (-not $userLoaded) { $dataDir = if ($stamp['OpenWebUI'] -is [hashtable]) { [string]$stamp['OpenWebUI'].DataDir } else { '' } }
         if ($dataDir -and [IO.Directory]::Exists($dataDir)) { $left.Add("Open WebUI's in $dataDir") }
-        # Images, and with them ComfyUI, do not run on Linux yet, so install sets up none there.
-        $comfyDir = if ($onWindows) { [string]$settings.ComfyUI.Dir } else { '' }
-        if ($comfyDir -and [IO.Directory]::Exists($comfyDir)) { $left.Add("ComfyUI with its models in $comfyDir") }
+        $comfyDir = [string]$settings.ComfyUI.Dir
+        if ((Test-LocalAIFullPath -Path $comfyDir) -and [IO.Directory]::Exists($comfyDir)) { $left.Add("ComfyUI with its models in $(Resolve-FolderPath -Path $comfyDir)") }
         $configRoot = Split-Path -Parent $paths.Settings
         if (-not $onWindows -and $configRoot -cne $paths.Root) {
             if ([IO.Directory]::Exists($configRoot)) { $left.Add("the launcher's settings in $configRoot") }
