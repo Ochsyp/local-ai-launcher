@@ -2055,9 +2055,11 @@ function Test-FreeSpace {
     $neededGB = ($needed / 1GB).ToString('0.0', $culture)
     $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     if (-not (Test-LocalAIWindows)) {
+        # A symlinked folder, such as ~/.local/share on a data disk, lies on the file system its target is on.
+        $realPath = Resolve-LinuxRealPath -Path $fullPath
         $mounts = @([IO.DriveInfo]::GetDrives() | Where-Object {
                 $mount = $_.RootDirectory.FullName.TrimEnd('/')
-                $fullPath -ceq $mount -or $fullPath.StartsWith("$mount/", [StringComparison]::Ordinal)
+                $realPath -ceq $mount -or $realPath.StartsWith("$mount/", [StringComparison]::Ordinal)
             } | Sort-Object { $_.RootDirectory.FullName.Length } -Descending)
         $free = $null
         if ($mounts.Count -gt 0) { try { $free = [long]$mounts[0].AvailableFreeSpace } catch { $free = $null } }
@@ -2082,6 +2084,46 @@ function Test-FreeSpace {
         throw ("Drive {0}: has {1} GB free, but '{2}' needs {3} GB ({4} GB plus 10 percent headroom). Free up space on {0}:, then try again." -f
             $letter, ($free / 1GB).ToString('0.0', $culture), $fullPath, $neededGB, ($RequiredBytes / 1GB).ToString('0.0', $culture))
     }
+}
+
+# Return the full Linux path $Path with each symlink in the part that exists followed, as realpath does, and the part that does not exist yet
+# appended as it is. Stops following after 40 links, as Linux does. Reads only.
+function Resolve-LinuxRealPath {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Path
+    )
+    $pending = New-Object System.Collections.Generic.List[string]
+    $pending.AddRange([string[]]@($Path.Split('/') | Where-Object { $_ -and $_ -ne '.' }))
+    $resolved = ''
+    $links = 0
+    while ($pending.Count -gt 0) {
+        $part = $pending[0]
+        $pending.RemoveAt(0)
+        if ($part -eq '..') {
+            $resolved = $resolved.Substring(0, [math]::Max(0, $resolved.LastIndexOf('/')))
+            continue
+        }
+        $candidate = "$resolved/$part"
+        $info = New-Object IO.FileInfo -ArgumentList $candidate
+        $target = if ($links -lt 40) { $info.LinkTarget } else { $null }
+        if ($target) {
+            $links++
+            if ($target.StartsWith('/')) { $resolved = '' }
+            $pending.InsertRange(0, [string[]]@($target.Split('/') | Where-Object { $_ -and $_ -ne '.' }))
+            continue
+        }
+        if (-not [IO.Directory]::Exists($candidate) -and -not $info.Exists) {
+            $pending.Insert(0, $part)
+            break
+        }
+        $resolved = $candidate
+    }
+    $rest = @($pending) -join '/'
+    if ($rest) { return "$resolved/$rest" }
+    if ($resolved) { return $resolved }
+    return '/'
 }
 
 # Return $true when $Blobs (from Get-OllamaModelBlob) are the weights and the vision projector that
