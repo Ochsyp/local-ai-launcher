@@ -194,6 +194,16 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
     }
 }
 
+Describe 'Invoke-Native with a single argument' {
+    It 'passes it whole, on Windows and on Linux' {
+        # $IsLinux does not exist in Windows PowerShell 5.1, so there it reads as $false.
+        $call = if ($IsLinux) { @{ FilePath = 'uname'; ArgumentList = @('-s'); Expected = 'Linux' } } else { @{ FilePath = 'where.exe'; ArgumentList = @('cmd'); Expected = '*\cmd.exe' } }
+        $lines = New-Object System.Collections.Generic.List[string]
+        Invoke-ModuleFunction 'Invoke-Native' @{ FilePath = $call.FilePath; ArgumentList = $call.ArgumentList; Capture = $lines } | Should -Be 0
+        $lines[0] | Should -BeLike $call.Expected
+    }
+}
+
 Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
     BeforeAll {
         # An archive laid out as Ollama's: bin/ollama and a library beside it.

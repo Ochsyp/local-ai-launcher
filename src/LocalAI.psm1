@@ -674,7 +674,8 @@ function Invoke-Native {
     $capturing = $null -ne $Capture
     # PowerShell 7 on Linux passes each argument as it is, so only Windows needs them quoted.
     $onWindows = Test-LocalAIWindows
-    $passed = if ($onWindows) { @(foreach ($argument in $ArgumentList) { ConvertTo-NativeArgument -Argument $argument -Quote:$Console }) } else { @($ArgumentList) }
+    # @() around the if: an if statement unrolls an array of one into a single string, which @passed below would not splat as an array.
+    $passed = @(if ($onWindows) { foreach ($argument in $ArgumentList) { ConvertTo-NativeArgument -Argument $argument -Quote:$Console } } else { $ArgumentList })
     # The host decodes child output with the console's OEM code page unless told otherwise.
     $savedEncoding = $null
     try {
