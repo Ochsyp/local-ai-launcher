@@ -324,7 +324,9 @@ function Write-TestLauncherInstall([string[]]$Tags = @('v1.0.0'), [string]$Curre
     $root = Join-Path $local 'Programs\local-ai-launcher'
     foreach ($tag in $Tags) { $null = Write-TestReleaseFolder -Path (Join-Path $root "versions\$tag") -Tag $tag }
     $null = New-Item -ItemType Directory -Force -Path (Join-Path $root 'versions')
-    if ($Current) { [IO.File]::WriteAllText((Join-Path $root 'current'), "$Current`r`n") }
+    # As Set-LauncherCurrent writes it: CRLF on Windows, LF on Linux.
+    $end = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { "`r`n" } else { "`n" }
+    if ($Current) { [IO.File]::WriteAllText((Join-Path $root 'current'), "$Current$end") }
     if ($Shim) { [IO.File]::WriteAllText((Join-Path $root 'local-ai.cmd'), (InModuleScope LocalAI { Get-LauncherShimText }), [Text.Encoding]::ASCII) }
     return @{ LocalAppData = $local; Root = $root; Versions = (Join-Path $root 'versions') }
 }

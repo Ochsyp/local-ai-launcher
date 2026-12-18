@@ -3,7 +3,7 @@
 This page covers what the README's [Get it](../README.md#get-it) leaves out:
 
 - [Install from a release](#install-from-a-release): what `install.ps1` checks, its options,
-  when it refuses, and the one-line install.
+  when it refuses, the one-line install, and what differs [on Linux](#on-linux).
 - [Install from a git clone](#install-from-a-git-clone), for contributors.
 - [Where to run it](#where-to-run-it), and where not.
 - [Releases](#releases): what a release holds, and how to check one.
@@ -81,6 +81,25 @@ To pass options, make a script block of it:
 The address names one release, so it always gets the same `install.ps1`. The script still
 installs the latest release unless you pass `-Tag`.
 
+### On Linux
+
+`install.ps1` runs in PowerShell 7 on Linux too, with `-Tag` and `-AddToPath`, from release
+1.3.0 on. The README's [On Linux](../README.md#on-linux) has the steps.
+
+- It checks and stages the release as on Windows, in `~/.local/share/local-ai-launcher`, or
+  below `XDG_DATA_HOME` when that is set.
+- That version writes the shim `local-ai` and the file `current` there. The shim runs only the
+  version that `current` names, which must be a tag `vX.Y.Z`, from its own folder.
+- `-AddToPath` links `~/.local/bin/local-ai` to the shim. Most distributions put that folder on
+  `PATH`, and `install.ps1` warns when the `PATH` of its window lacks it.
+- A `local-ai` that is in `~/.local/bin` already, such as a link to a git clone, stays.
+  `-AddToPath` then fails, saying that the launcher is installed but not linked.
+- It refuses `-Shortcuts`, since the launcher makes no menu entries on Linux yet, and any
+  release before 1.3.0.
+
+The one-line install works in `pwsh` as well, with an address of release 1.3.0 or newer and
+without `-Shortcuts`.
+
 ## Install from a git clone
 
 For contributors.
@@ -94,6 +113,8 @@ For contributors.
 
 2. Open a console window or Windows Terminal in the repository folder, and run
    `.\local-ai.cmd install` there. To update the launcher's code, run `git pull` on `main`.
+
+On Linux, run `./local-ai install` in the clone instead.
 
 ## Where to run it
 
@@ -123,8 +144,8 @@ files:
 | `install.ps1` | the zip's `src\install.ps1`, which installs a release; see [Install from a release](#install-from-a-release) |
 | `SHA256SUMS` | the SHA-256 of the zip and of `install.ps1` |
 
-The zip's folder holds `local-ai.cmd`, `src`, `config`, `docs`, `VERSION`, the README, the
-CHANGELOG, LICENSE and SECURITY.md. `docs` leaves out `docs\writing.md` and
+The zip's folder holds `local-ai.cmd`, `local-ai`, `src`, `config`, `docs`, `VERSION`, the
+README, the CHANGELOG, LICENSE and SECURITY.md. `docs` leaves out `docs\writing.md` and
 `docs\release-contract.md`, which are for contributors. It also holds the manifest
 `local-ai-release.json`, which lists the SHA-256 of every other file. The tests, CI and the
 other development files stay in the repository.
@@ -154,6 +175,8 @@ version in place of `X.Y.Z`; this prints `True` when they match:
 $zip = 'local-ai-launcher-X.Y.Z.zip'
 (Get-Content .\SHA256SUMS) -contains ((Get-FileHash -Algorithm SHA256 ".\$zip").Hash.ToLowerInvariant() + "  $zip")
 ```
+
+On Linux, `sha256sum --check --ignore-missing SHA256SUMS` checks each download in the folder.
 
 The GitHub CLI also checks where the zip came from, and that the release is the one GitHub
 attested. Run each of these, with the version in place of `X.Y.Z`; each must end without an

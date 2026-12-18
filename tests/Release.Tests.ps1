@@ -103,6 +103,7 @@ BeforeAll {
     # A small launcher: its runtime files, with LF or CRLF in the working tree, and development files that export-ignore leaves out.
     $runtimeFiles = @{
         'local-ai.cmd'                     = "@echo off`nexit /b 0`n"
+        'local-ai'                         = "#!/bin/sh`nexec pwsh -File src/local-ai.ps1 `"`$@`"`n"
         'src/local-ai.ps1'                 = "param()`r`nImport-Module LocalAI`r`n"
         'src/LocalAI.psm1'                 = "function Get-Test { 1 }`n"
         'src/install.ps1'                  = "& { 'install' }`n"
@@ -127,6 +128,7 @@ BeforeAll {
     # How the zip holds each runtime file: CRLF in the cmd and PowerShell files, LF in the others, whatever the working tree held.
     $zippedFiles = @{
         'local-ai.cmd'                     = "@echo off`r`nexit /b 0`r`n"
+        'local-ai'                         = "#!/bin/sh`nexec pwsh -File src/local-ai.ps1 `"`$@`"`n"
         'src/local-ai.ps1'                 = "param()`r`nImport-Module LocalAI`r`n"
         'src/LocalAI.psm1'                 = "function Get-Test { 1 }`r`n"
         'src/install.ps1'                  = "& { 'install' }`r`n"
@@ -259,7 +261,7 @@ Describe 'New-ReleaseZip and Assert-ReleaseZip' {
         $build.Version | Should -BeExactly '1.2.3'
         $build.Commit | Should -BeExactly $commit
         $build.Sha256 | Should -BeExactly (Get-FileHash -LiteralPath $build.Path -Algorithm SHA256).Hash.ToLowerInvariant()
-        $build.Files | Should -Be 14
+        $build.Files | Should -Be 15
         @($entries.Keys | Where-Object { -not $_.StartsWith($prefix, [StringComparison]::Ordinal) }) | Should -BeNullOrEmpty
         $entries.Contains($prefix) | Should -BeTrue
     }
@@ -545,13 +547,13 @@ Describe 'This repository' {
                 -not ($marked.Contains($file) -or @($folders | Where-Object { $marked.Contains($_) }).Count -gt 0)
             })
         $runtime = @($tracked | Where-Object {
-                $_ -ceq 'local-ai.cmd' -or $_.StartsWith('src/', [StringComparison]::Ordinal) -or $_.StartsWith('config/', [StringComparison]::Ordinal) -or
+                $_ -ceq 'local-ai.cmd' -or $_ -ceq 'local-ai' -or $_.StartsWith('src/', [StringComparison]::Ordinal) -or $_.StartsWith('config/', [StringComparison]::Ordinal) -or
                 @('README.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', 'VERSION') -ccontains $_ -or
                 # The user's docs pages ship; the writing rules and the release contract are for contributors.
                 ($_.StartsWith('docs/', [StringComparison]::Ordinal) -and @('docs/writing.md', 'docs/release-contract.md') -cnotcontains $_)
             })
         $exported | Should -Be $runtime
-        foreach ($required in 'local-ai.cmd', 'src/local-ai.ps1', 'src/LocalAI.psm1', 'src/image_gate.py', 'config/defaults.psd1', 'README.md',
+        foreach ($required in 'local-ai.cmd', 'local-ai', 'src/local-ai.ps1', 'src/LocalAI.psm1', 'src/image_gate.py', 'config/defaults.psd1', 'README.md',
             'CHANGELOG.md', 'LICENSE', 'SECURITY.md') {
             $exported | Should -Contain $required
         }

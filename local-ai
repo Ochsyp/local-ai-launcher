@@ -1,7 +1,9 @@
 #!/bin/sh
-# Run the launcher on Linux from this folder, as local-ai.cmd does on Windows:
-#   ./local-ai [install|start|stop|status] [-NoBrowser] [-Json]
-# A link to this file, such as one in ~/.local/bin, works too.
+# Run the launcher on Linux from this folder, a git checkout or a release's versions/vX.Y.Z, as
+# local-ai.cmd does on Windows:
+#   ./local-ai [install|start|stop|status|update|uninstall] [-NoBrowser] [-Json]
+# A link to this file, such as one in ~/.local/bin, works too. The shim of a release install runs
+# it with sh, as a zip keeps no execute bit.
 here=$(dirname -- "$(readlink -f -- "$0")") || exit 1
 if ! command -v pwsh >/dev/null 2>&1; then
     echo "local-ai needs PowerShell 7 (pwsh). Install it from your distribution or from Microsoft, then try again." >&2

@@ -19,14 +19,14 @@ $script:ManifestName = 'local-ai-release.json'
 # What .gitattributes marks export-ignore, folders with a trailing '/'. tests\Release.Tests.ps1 checks that the two agree.
 $script:DevPaths = @('.github/', '.githooks/', 'ci/', 'tests/', '.editorconfig', '.gitattributes', '.gitignore', '.gitleaksignore', '.shellcheckrc',
     'PSScriptAnalyzerSettings.psd1', 'CONTRIBUTING.md', 'docs/writing.md',
-    'docs/release-contract.md', 'local-ai')
+    'docs/release-contract.md')
 # The extensions .gitattributes gives CRLF and those it marks binary. Every other file of a release has LF line ends only.
 $script:CrlfExtensions = @('.ps1', '.psm1', '.psd1', '.cmd', '.bat')
 $script:BinaryExtensions = @('.ico', '.lnk', '.gguf', '.safetensors')
 # The bootstrap that installs a release, which every release also attaches on its own as the asset install.ps1.
 $script:InstallScriptPath = 'src/install.ps1'
 # Files every release holds, so an export-ignore line that reaches too far fails the check.
-$script:RequiredFiles = @('local-ai.cmd', 'src/local-ai.ps1', 'src/LocalAI.psm1', $script:InstallScriptPath, 'config/defaults.psd1', 'README.md', 'LICENSE')
+$script:RequiredFiles = @('local-ai.cmd', 'local-ai', 'src/local-ai.ps1', 'src/LocalAI.psm1', $script:InstallScriptPath, 'config/defaults.psd1', 'README.md', 'LICENSE')
 # The limits every installed launcher and install.ps1 apply to a release, in Test-LauncherRelease and Expand-LauncherArchive of src\LocalAI.psm1: the bytes of
 # the zip, its entries, and the bytes of its files once extracted.
 $script:ReleaseLimits = @{ ZipBytes = 64MB; Entries = 10000; ExtractedBytes = 256MB }

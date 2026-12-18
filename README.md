@@ -137,8 +137,8 @@ To change a setting, put it in `%LOCALAPPDATA%\local-ai\settings.psd1`; see
 
 ## On Linux
 
-On Linux the launcher runs the whole stack from a git clone: Ollama, `local-chat`, Open WebUI,
-ComfyUI with the image gate, and the file tools. It does so with `install`, `start`, `stop`,
+On Linux the launcher runs the whole stack from a release install or a git clone: Ollama,
+`local-chat`, Open WebUI, ComfyUI with the image gate, and the file tools. It does so with `install`, `start`, `stop`,
 `status`, `update` and `uninstall`; only `shortcuts` comes in a later version.
 
 You need:
@@ -162,6 +162,21 @@ ComfyUI, its environment and the image checkpoint go in `~/ComfyUI`. On Linux, P
 NVIDIA's CUDA libraries into that environment as packages of their own, at the versions PyTorch
 pins; see [Images](docs/services.md#images).
 
+Release 1.3.0 and newer install on Linux too. To install the latest release, download
+`install.ps1` and `SHA256SUMS` from it, check the script, and run it:
+
+```sh
+curl -fsSLO https://github.com/Ochsyp/local-ai-launcher/releases/latest/download/install.ps1
+curl -fsSLO https://github.com/Ochsyp/local-ai-launcher/releases/latest/download/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+pwsh -NoProfile -File ./install.ps1 -AddToPath
+local-ai install
+local-ai start
+```
+
+The launcher goes into `~/.local/share/local-ai-launcher`, and `-AddToPath` links `local-ai` in
+`~/.local/bin`; see [On Linux](docs/install.md#on-linux). From a git clone instead:
+
 ```sh
 git clone https://github.com/Ochsyp/local-ai-launcher.git
 cd local-ai-launcher
@@ -175,7 +190,8 @@ Settings go in `~/.config/local-ai/settings.psd1`; the data, logs and state go i
 `~/.local/share/local-ai`. Both follow `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
 
 `update` brings uv, Ollama and Node.js to their pins too, and `uninstall` removes the ones
-`install` downloaded; see [On Linux](docs/updates.md#on-linux). Update the launcher itself with `git pull`.
+`install` downloaded; see [On Linux](docs/updates.md#on-linux). A release install updates itself
+with `update`, as on Windows; update a git clone with `git pull`.
 
 ## What can go wrong
 
@@ -211,7 +227,7 @@ Settings go in `~/.config/local-ai/settings.psd1`; the data, logs and state go i
 
 ```text
 local-ai.cmd       entry point; runs src\local-ai.ps1 in Windows PowerShell 5.1
-local-ai           entry point on Linux; runs src/local-ai.ps1 in PowerShell 7, from a git clone
+local-ai           entry point on Linux; runs src/local-ai.ps1 in PowerShell 7
 src\               the module LocalAI.psm1, its verb parser and the image gate; install.ps1
                    installs a release and holds a copy of the module's release functions
 config\            defaults.psd1 with every setting and pin, the local-chat Modelfile,

@@ -156,7 +156,7 @@ Nothing is written inside this repository, or inside the folder of a release ver
 
 | Data | Location |
 |---|---|
-| A release install: `local-ai.cmd`, `current` and the versions in `versions` | `%LOCALAPPDATA%\Programs\local-ai-launcher` |
+| A release install: `local-ai.cmd`, `current` and the versions in `versions` | `%LOCALAPPDATA%\Programs\local-ai-launcher`, on Linux `~/.local/share/local-ai-launcher` with the shim `local-ai` |
 | Launcher settings, `state.json`, `install-stamp.json`, logs, backups, `files.key`, the files server | `%LOCALAPPDATA%\local-ai` |
 | Open WebUI's database, uploads and secret key | `%LOCALAPPDATA%\open-webui` (`OpenWebUI.DataDir`) |
 | Open WebUI and mcpo | uv's tool folder (`uv tool dir`) |
