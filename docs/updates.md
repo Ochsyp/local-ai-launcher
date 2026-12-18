@@ -200,8 +200,9 @@ It never deletes:
 ## On Linux
 
 A release install updates itself on Linux as [The launcher](#the-launcher) says, and
-`update -Rollback` goes back as on Windows. The new version runs in the same `pwsh`, and there
-are no Start menu shortcuts to bring up to date. A git clone leaves its own code to `git pull`.
+`update -Rollback` goes back as on Windows. The new version runs in the same `pwsh`, and
+`update` brings this install's menu entries up to date as it does the Start menu shortcuts. A
+git clone leaves its own code to `git pull`.
 `-Tools` does not apply on Linux.
 
 **uv and Ollama.** `install` downloads them into `~/.local/share/local-ai/tools` and records the
@@ -227,7 +228,8 @@ old folder once the check of the stack has passed.
 `uninstall` deletes the uv, Ollama and Node.js folders that `install` downloaded. It keeps them when an
 earlier step failed, since the next run needs them. A tool folder whose `local-ai-tool.json`
 does not read stays, and `uninstall` names it. Ollama's models in `~/.ollama` and uv's cache
-and Pythons stay, and `uninstall` says where. There are no shortcuts to remove yet.
+and Pythons stay, and `uninstall` says where. It removes the launcher's menu entries as it does
+the Start menu shortcuts on Windows.
 
 For a release install, `uninstall` then deletes the link `~/.local/bin/local-ai` when it leads
 to the launcher's shim, and the launcher's folder at once. Linux lets it delete the files of the

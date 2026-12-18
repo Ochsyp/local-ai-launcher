@@ -7,11 +7,11 @@
 # release, or the release -Tag vX.Y.Z. It checks the release as local-ai update does, puts it into
 # versions\<tag>, and has that version's own LocalAI.psm1 write the shim local-ai.cmd, on Linux
 # local-ai, and the file current. -AddToPath adds the folder to the user's Path, on Linux the link
-# ~/.local/bin/local-ai to the shim, and -Shortcuts creates the Start menu shortcuts, on Windows
-# only. Every release attaches this file as its asset install.ps1. Run it as a file, or from the
-# web as docs\install.md shows:
+# ~/.local/bin/local-ai to the shim, and -Shortcuts creates the Start menu shortcuts, on Linux the
+# menu entries. Every release attaches this file as its asset install.ps1. Run it as a file, or
+# from the web as docs\install.md shows:
 #   powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 [-Tag vX.Y.Z] [-AddToPath] [-Shortcuts]
-#   pwsh -NoProfile -File ./install.ps1 [-Tag vX.Y.Z] [-AddToPath]          (Linux, PowerShell 7)
+#   pwsh -NoProfile -File ./install.ps1 [-Tag vX.Y.Z] [-AddToPath] [-Shortcuts]   (Linux, PowerShell 7)
 #   irm https://github.com/Ochsyp/local-ai-launcher/releases/download/vX.Y.Z/install.ps1 | iex
 #   & ([scriptblock]::Create((irm <that address>))) -Tag vX.Y.Z -AddToPath
 # Because it may run under iex, it never calls exit, which would close the window, never reads its
@@ -988,9 +988,6 @@ function Resolve-LinuxRealPath {
             throw "install.ps1 needs Windows PowerShell 5.1 or later, but this is PowerShell $running. Nothing was changed."
         }
         if ($onLinux -and $running.Major -lt 7) { throw "install.ps1 needs PowerShell 7 on Linux, but this is PowerShell $running. Nothing was changed." }
-        if ($onLinux -and $Shortcuts) {
-            throw '-Shortcuts creates Start menu shortcuts, which the launcher makes on Windows only so far. Nothing was changed; run install.ps1 without it.'
-        }
 
         if ($onWindows) {
             # Probe both, as local-ai does for its verbs: the container redirects the known folder even while %LOCALAPPDATA% names another one.
@@ -1103,7 +1100,8 @@ function Resolve-LinuxRealPath {
         }
 
         if ($Shortcuts) {
-            Write-Host 'Creating the Start menu shortcuts with local-ai shortcuts.'
+            $what = if ($onWindows) { 'the Start menu shortcuts' } else { 'the menu entries' }
+            Write-Host "Creating $what with local-ai shortcuts."
             & $shim shortcuts
             $result = $LASTEXITCODE
             if ($result -eq 2) {

@@ -1287,10 +1287,19 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $shell = Get-FakeShell -Store $store -Saves $saves
         Mock Get-WScriptShell -ModuleName LocalAI -MockWith { $shell }
         Mock Get-OllamaIcon -ModuleName LocalAI
-        # Put the Start Local AI shortcut that an earlier 'local-ai shortcuts' made into Shortcuts.Folder, running $Target, by default the shim of the install.
+        # Put the Start Local AI shortcut that an earlier 'local-ai shortcuts' made into Shortcuts.Folder, running $Target, by default the shim of the install;
+        # on Linux the menu entry local-ai-start.desktop.
+        $onWindows = Invoke-ModuleFunction 'Test-LocalAIWindows'
+        $shortcutKind = if ($onWindows) { 'Start menu shortcuts' } else { 'menu entries' }
         $addStart = {
-            param([string]$Target = (Join-Path $install.Root 'local-ai.cmd'))
+            param([string]$Target = (Join-Path $install.Root $(if ($onWindows) { 'local-ai.cmd' } else { 'local-ai' })))
             $null = New-Item -ItemType Directory -Force -Path $shortcutFolder
+            if (-not $onWindows) {
+                $text = Invoke-ModuleFunction 'Get-LocalAIDesktopEntryText' @{ Title = 'Start Local AI'; Description = 'Start'; Target = $Target; Verb = 'start'
+                    WorkFolder = (Split-Path $Target -Parent) }
+                [IO.File]::WriteAllText((Join-Path $shortcutFolder 'local-ai-start.desktop'), $text)
+                return
+            }
             $start = Join-Path $shortcutFolder 'Start Local AI.lnk'
             [IO.File]::WriteAllText($start, 'lnk')
             $store[$start] = @{ TargetPath = $Target; Arguments = 'start' }
@@ -1494,7 +1503,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.0.0$currentEnd"
     }
 
-    It 'gives an install whose Start menu folder holds the shortcuts of an earlier version Update Local AI, for the shim of the install folder' {
+    It 'gives an install whose Start menu folder holds the shortcuts of an earlier version Update Local AI, for the shim of the install folder' -Tag 'Windows' {
         [IO.File]::WriteAllText((Join-Path $install.Root 'local-ai.cmd'), 'shim')
         # The shortcuts an earlier version made: this version's Start, Stop and Status, without Update Local AI.
         $null = Set-LocalAIShortcut -Context @{ Settings = $settings; Paths = $paths; RepoRoot = $context.RepoRoot; InstallRoot = $install.Root; Remove = $false } 6>$null
@@ -1517,7 +1526,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         @{ Case = 'parts change'; Setup = {} }
         @{ Case = 'only the launcher changes'; Setup = { $world.Plan.Components = @(@{ Name = 'Model'; Display = 'Model'; Changes = @(); Problem = $null; Note = $null }) } }
         @{ Case = 'install has not set up the parts yet'; Setup = { Remove-Item -LiteralPath $paths.InstallStamp } }
-    ) {
+    ) -Tag 'Windows' {
         . $Setup
         [IO.File]::WriteAllText((Join-Path $install.Root 'local-ai.cmd'), 'shim')
         # ComfyUI's start drops this argument with a warning. The shortcut descriptions plan that start too, and their warning is neither printed nor counted.
@@ -1530,7 +1539,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $store[(Join-Path $shortcutFolder 'Update Local AI.lnk')].Arguments | Should -BeExactly 'update'
     }
 
-    It 'leaves Start menu shortcuts that run a git clone as they are, without a word' {
+    It 'leaves Start menu shortcuts that run a git clone as they are, without a word' -Tag 'Windows' {
         [IO.File]::WriteAllText((Join-Path $install.Root 'local-ai.cmd'), 'shim')
         $clone = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Force -Path (Join-Path $clone '.git')
@@ -1579,7 +1588,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(0)
         @($calls | Where-Object { $_ -like 'shortcuts*' }) | Should -Be @('shortcuts at v1.1.0')
-        $run.Printed | Should -BeLike "*Bringing the launcher's Start menu shortcuts up to date...`n$Next"
+        $run.Printed | Should -BeLike "*Bringing the launcher's $shortcutKind up to date...`n$Next"
     }
 
     It 'warns, keeps the new version and returns 2 when the shortcuts cannot be brought up to date, when <Case>' -ForEach @(
@@ -1594,7 +1603,7 @@ Describe 'Update-LocalAI with -ActivateLauncher' {
         Mock Set-LocalAIShortcut -ModuleName LocalAI -MockWith { throw 'Access to the path is denied.' }
         $run = Invoke-UpdateVerb -Context $context
         $run.Code | Should -Be @(2)
-        $run.Warnings | Should -BeExactly "Could not bring the Start menu shortcuts up to date: Access to the path is denied. Run 'local-ai shortcuts' to try again."
+        $run.Warnings | Should -BeExactly "Could not bring the $shortcutKind up to date: Access to the path is denied. Run 'local-ai shortcuts' to try again."
         $run.Printed | Should -BeLike "*$Last"
         [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
     }
@@ -1915,13 +1924,13 @@ Describe 'Get-LauncherStatus' {
     It 'is degraded when current names no version' {
         Remove-Item -LiteralPath (Join-Path $install.Root 'current')
         $status = Get-TestStatus -RepoRoot $active -State (Get-TestState) -Settings $settings
-        $runs = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { 'local-ai.cmd and the Start menu shortcuts' } else { 'local-ai' }
+        $runs = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { 'local-ai.cmd and the Start menu shortcuts' } else { 'local-ai and the menu entries' }
         Select-TestLine $status 'degraded' | Should -Be @("The file current in $($install.Root) names no launcher version, so its $runs cannot start the launcher. Run install.ps1 again.")
     }
 
     It 'notes a run of another version than current names' {
         $status = Get-TestStatus -RepoRoot (Join-Path $install.Versions 'v1.0.0') -State (Get-TestState -Previous '') -Settings $settings
-        $runs = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { "local-ai.cmd in $($install.Root) and the Start menu shortcuts" } else { "local-ai in $($install.Root)" }
+        $runs = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { "local-ai.cmd in $($install.Root) and the Start menu shortcuts" } else { "local-ai in $($install.Root) and the menu entries" }
         Select-TestLine $status 'info' | Should -Contain "This run is v1.0.0 from $(Join-Path $install.Versions 'v1.0.0'), but current names v1.1.0, which $runs run."
     }
 
@@ -3108,10 +3117,12 @@ Describe 'The release install on Linux' -Tag 'Linux' {
             Test-Path -LiteralPath $destShim | Should -BeTrue
         }
 
-        It 'refuses -Shortcuts, which Linux does not have yet, before it asks GitHub' {
-            { & $install @{ Shortcuts = $true } } | Should -Throw -ExpectedMessage '-Shortcuts creates Start menu shortcuts, which the launcher makes on Windows only so far. Nothing was changed*'
-            Should -Invoke Get-LauncherRelease -Times 0 -Exactly
-            Test-Path -LiteralPath $dest | Should -BeFalse
+        It '-Shortcuts runs local-ai shortcuts of the installed version through its shim' {
+            $printed = & $install @{ Shortcuts = $true }
+            $printed | Should -Contain 'Creating the menu entries with local-ai shortcuts.'
+            # The stand-in local-ai of the release says which version runs.
+            $printed | Should -Contain 'VERSION v1.3.0'
+            $printed | Should -Contain "The launcher v1.3.0 is installed in $dest."
         }
 
         It 'names status as the next step when install-stamp.json in the data folder records the parts' {

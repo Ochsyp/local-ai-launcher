@@ -134,8 +134,10 @@ From 1.3.0 on, a release install on Linux lives in `~/.local/share/local-ai-laun
 
 - The shim finds its own folder through a link too. `install.ps1 -AddToPath` links
   `~/.local/bin/local-ai` to it, and `uninstall` removes only a link that leads there.
-- `Install-LocalAILauncher` writes this shim in place of `local-ai.cmd`, and there is no verb
-  `shortcuts` yet.
+- `Install-LocalAILauncher` writes this shim in place of `local-ai.cmd`.
+- The verb `shortcuts` writes the menu entries `local-ai-<verb>.desktop`. Each names the
+  `local-ai` it runs in the key `X-LocalAI-Target`, which `update` of a later version reads to
+  find the entries of this install.
 - `state.json` lies in `~/.local/share/local-ai`, which follows `XDG_DATA_HOME` too.
 
 ## state.json

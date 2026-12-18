@@ -9,6 +9,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- On Linux, `shortcuts` and `install.ps1 -Shortcuts` make menu entries, which `update` and
+  `uninstall` handle; see [Start menu shortcuts](docs/reference.md#start-menu-shortcuts).
+  `systemd-inhibit` keeps the PC awake during `install` and `update`; `status` checks Linux.
 - Install from a release on Linux: `install.ps1` runs in PowerShell 7, and `update`, `-Rollback`
   and `uninstall` handle that install; see [On Linux](docs/install.md#on-linux). The release zip
   now holds `local-ai`.

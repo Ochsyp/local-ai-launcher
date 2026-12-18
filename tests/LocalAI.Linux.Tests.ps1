@@ -1350,3 +1350,297 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
         }
     }
 }
+
+Describe 'Menu entries, keep-awake and doctor checks on Linux' -Tag 'Linux' {
+    BeforeAll {
+        $repoRoot = Split-Path $PSScriptRoot -Parent
+
+        # Read the Exec value of a desktop entry as a menu does: first the escapes of a string value, then the quoted arguments, then %% as %.
+        function ConvertFrom-TestDesktopExec([string]$Value) {
+            $text = [regex]::Replace($Value, '\\(.)', { param($m) $m.Groups[1].Value })
+            $arguments = New-Object System.Collections.Generic.List[string]
+            $current = $null
+            $quoted = $false
+            for ($i = 0; $i -lt $text.Length; $i++) {
+                $c = $text[$i]
+                if ($quoted) {
+                    if ($c -eq '\') { $i++; $current += $text[$i] } elseif ($c -eq '"') { $quoted = $false } else { $current += $c }
+                } elseif ($c -eq '"') {
+                    $quoted = $true
+                    if ($null -eq $current) { $current = '' }
+                } elseif ($c -eq ' ') {
+                    if ($null -ne $current) { $arguments.Add($current); $current = $null }
+                } else {
+                    $current += $c
+                }
+            }
+            if ($null -ne $current) { $arguments.Add($current) }
+            return @($arguments | ForEach-Object { $_.Replace('%%', '%') })
+        }
+
+        # Run the Exec line of the entry text $Text with $Answer as its input, and return @{ Code; Out }.
+        function Invoke-TestDesktopExec([string]$Text, [string]$Answer = "`n") {
+            $exec = @(($Text -split "`n") | Where-Object { $_.StartsWith('Exec=') })[0].Substring(5)
+            $words = ConvertFrom-TestDesktopExec $exec
+            $info = New-Object Diagnostics.ProcessStartInfo -ArgumentList $words[0]
+            foreach ($word in $words[1..($words.Count - 1)]) { $info.ArgumentList.Add($word) }
+            $info.UseShellExecute = $false
+            $info.RedirectStandardInput = $true
+            $info.RedirectStandardOutput = $true
+            $info.RedirectStandardError = $true
+            $process = [Diagnostics.Process]::Start($info)
+            # An entry that does not wait may have ended before it reads, which closes its input.
+            try { $process.StandardInput.Write($Answer); $process.StandardInput.Close() } catch [IO.IOException] { Write-Verbose 'The entry read no answer.' }
+            $out = $process.StandardOutput.ReadToEndAsync()
+            $err = $process.StandardError.ReadToEndAsync()
+            if (-not $process.WaitForExit(20000)) { $process.Kill($true); throw 'The entry did not end.' }
+            return @{ Code = $process.ExitCode; Out = $out.Result + $err.Result }
+        }
+    }
+
+    Context 'menu entries' {
+        BeforeEach {
+            $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $paths = Get-LocalAIPaths -Root $root
+            $settings = Get-LocalAISettings -DefaultsPath (Join-Path $repoRoot 'config/defaults.psd1')
+            $folder = Join-Path $root 'applications/local-ai'
+            $settings.Shortcuts.Folder = $folder
+            $settings.ComfyUI.Dir = Join-Path $root 'ComfyUI'
+            $settings.Ollama.Url = 'http://127.0.0.1:11434'
+            # Not the launcher's install folder of this PC.
+            $installRoot = Join-Path $root 'local-ai-launcher'
+            $context = @{ Verb = 'shortcuts'; Paths = $paths; Settings = $settings; RepoRoot = $repoRoot; InstallRoot = $installRoot; Remove = $false }
+        }
+
+        It 'names the four entries by verb, each with its title, and leaves out the Ollama app' {
+            $specs = @(Invoke-ModuleFunction 'Get-LocalAIShortcutSpec' @{ Settings = $settings; Paths = $paths })
+            @($specs | ForEach-Object { $_.Name }) | Should -Be @('local-ai-start.desktop', 'local-ai-stop.desktop', 'local-ai-status.desktop', 'local-ai-update.desktop')
+            @($specs | ForEach-Object { $_.Title }) | Should -Be @('Start Local AI', 'Stop Local AI', 'Status Local AI', 'Update Local AI')
+            $specs[1].Description | Should -Not -BeLike '*Ollama app*'
+        }
+
+        It 'quotes an Exec argument as the Desktop Entry Specification asks' {
+            Invoke-ModuleFunction 'ConvertTo-DesktopExecArgument' @{ Text = 'a "b" `c` $d \e 5%' } | Should -BeExactly '"a \\"b\\" \\`c\\` \\$d \\\\e 5%%"'
+            ConvertFrom-TestDesktopExec (Invoke-ModuleFunction 'ConvertTo-DesktopExecArgument' @{ Text = 'a "b" `c` $d \e 5%' }) | Should -BeExactly 'a "b" `c` $d \e 5%'
+        }
+
+        It 'runs local-ai with the verb through a path of quotes, dollars and backslashes, and waits for Enter after <Verb> only when <Why>' -ForEach @(
+            @{ Verb = 'start'; Exit = 0; Waits = $false; Why = 'it fails' }
+            @{ Verb = 'start'; Exit = 4; Waits = $true; Why = 'it fails' }
+            @{ Verb = 'status'; Exit = 0; Waits = $true; Why = 'always' }
+            @{ Verb = 'update'; Exit = 0; Waits = $true; Why = 'always' }
+        ) {
+            $work = Join-Path $TestDrive "odd `"name`" `$HOME \x 100% $([guid]::NewGuid().ToString('N'))"
+            $null = New-Item -ItemType Directory -Force -Path $work
+            $target = Join-Path $work 'local-ai'
+            # No execute bit: the entry runs it through sh.
+            [IO.File]::WriteAllText($target, "echo `"ran `$1 in `$(pwd)`"`nexit $Exit`n")
+            $text = Invoke-ModuleFunction 'Get-LocalAIDesktopEntryText' @{ Title = 'Start Local AI'; Description = 'Start it'; Target = $target; Verb = $Verb
+                WorkFolder = $work }
+            $run = Invoke-TestDesktopExec -Text $text
+            $run.Code | Should -Be $Exit
+            $run.Out | Should -BeLike "ran $Verb in *"
+            if ($Waits) { $run.Out | Should -BeLike '*Press Enter to close this window.*' } else { $run.Out | Should -Not -BeLike '*Press Enter*' }
+            $text | Should -BeLike "*`nTerminal=true`n*"
+            Invoke-ModuleFunction 'Get-LocalAIDesktopEntryTarget' @{ Path = (Write-TestFile 'entry.desktop' $text) } | Should -BeExactly $target
+        }
+
+        It 'refuses a text with a line break, which would end the entry' {
+            { Invoke-ModuleFunction 'Get-LocalAIDesktopEntryText' @{ Title = "a`nExec=rm"; Description = 'd'; Target = '/x/local-ai'; Verb = 'start'; WorkFolder = '/x' } } |
+                Should -Throw -ExpectedMessage '*cannot hold the line break*'
+        }
+
+        It 'writes the entries for a git checkout, leaves them alone the next time, and -Remove deletes them with the folder' {
+            $run = Invoke-ShortcutVerb -Context $context
+            $run.Code | Should -Be @(0)
+            foreach ($verb in 'start', 'stop', 'status', 'update') {
+                $path = Join-Path $folder "local-ai-$verb.desktop"
+                $text = [IO.File]::ReadAllText($path)
+                $text | Should -BeLike "*`nExec=sh -c *`"$(Join-Path $repoRoot 'local-ai')`" $verb`n*"
+                $text | Should -BeLike "*`nPath=$repoRoot`n*"
+                Invoke-ModuleFunction 'Get-LocalAIDesktopEntryTarget' @{ Path = $path } | Should -BeExactly (Join-Path $repoRoot 'local-ai')
+            }
+            $run.Printed | Should -BeLike "*Created $(Join-Path $folder 'local-ai-start.desktop').*The menu folder $folder holds Start, Stop, Status and Update Local AI.*"
+            $again = Invoke-ShortcutVerb -Context $context
+            $again.Printed | Should -BeLike "*$(Join-Path $folder 'local-ai-update.desktop') is up to date.*"
+            [IO.File]::WriteAllText((Join-Path $folder 'other.desktop'), 'other')
+            $context.Remove = $true
+            $removed = Invoke-ShortcutVerb -Context $context
+            $removed.Printed | Should -BeLike "*Removed $(Join-Path $folder 'local-ai-start.desktop').*Kept $folder, which holds other files.*"
+            Remove-Item -LiteralPath (Join-Path $folder 'other.desktop')
+            $null = Invoke-ShortcutVerb -Context $context
+            Test-Path -LiteralPath $folder | Should -BeFalse
+        }
+
+        It 'points the entries of a release install at the shim in the install folder, and replaces those of a git checkout' {
+            $null = Invoke-ShortcutVerb -Context $context
+            $null = Write-TestReleaseFolder -Path (Join-Path $installRoot 'versions/v1.3.0') -Tag 'v1.3.0'
+            [IO.File]::WriteAllText((Join-Path $installRoot 'local-ai'), 'shim')
+            $context.RepoRoot = Join-Path $installRoot 'versions/v1.3.0'
+            $run = Invoke-ShortcutVerb -Context $context
+            $shim = Join-Path $installRoot 'local-ai'
+            $run.Printed | Should -BeLike "*Replaced $(Join-Path $folder 'local-ai-start.desktop'), which ran $(Join-Path $repoRoot 'local-ai').*"
+            $text = [IO.File]::ReadAllText((Join-Path $folder 'local-ai-status.desktop'))
+            $text | Should -BeLike "*`"$shim`" status`n*"
+            $text | Should -BeLike "*`nPath=$installRoot`n*"
+        }
+
+        It 'throws when local-ai is not in the folder the entries would run' {
+            $context.RepoRoot = Join-Path $root 'empty'
+            $null = New-Item -ItemType Directory -Force -Path $context.RepoRoot
+            { Invoke-ModuleFunction 'Set-LocalAIShortcut' @{ Context = $context } 6>$null } | Should -Throw -ExpectedMessage "Cannot find $(Join-Path $context.RepoRoot 'local-ai'), which the menu entries run."
+            Test-Path -LiteralPath $folder | Should -BeFalse
+        }
+
+        It 'brings the entries of this release install up to date, and leaves those of a git checkout alone' {
+            $null = Write-TestReleaseFolder -Path (Join-Path $installRoot 'versions/v1.3.0') -Tag 'v1.3.0'
+            [IO.File]::WriteAllText((Join-Path $installRoot 'local-ai'), 'shim')
+            $update = @{ Settings = $settings; Paths = $paths; RepoRoot = (Join-Path $installRoot 'versions/v1.3.0'); InstallRoot = $installRoot }
+            # None yet: none come.
+            Invoke-ModuleFunction 'Update-LocalAIShortcut' @{ Context = $update } 6>$null | Should -BeNullOrEmpty
+            Test-Path -LiteralPath $folder | Should -BeFalse
+            # The git checkout's: they stay.
+            $null = Invoke-ShortcutVerb -Context $context
+            $null = Invoke-ModuleFunction 'Update-LocalAIShortcut' @{ Context = $update } 6>$null
+            Invoke-ModuleFunction 'Get-LocalAIDesktopEntryTarget' @{ Path = (Join-Path $folder 'local-ai-start.desktop') } | Should -BeExactly (Join-Path $repoRoot 'local-ai')
+            # This install's, without Update Local AI: it comes.
+            $context.RepoRoot = $update.RepoRoot
+            $null = Invoke-ShortcutVerb -Context $context
+            Remove-Item -LiteralPath (Join-Path $folder 'local-ai-update.desktop')
+            $printed = @(Invoke-ModuleFunction 'Update-LocalAIShortcut' @{ Context = $update } 6>&1 | ForEach-Object { "$_" })
+            $printed | Should -Contain "Bringing the launcher's menu entries up to date..."
+            Invoke-ModuleFunction 'Get-LocalAIDesktopEntryTarget' @{ Path = (Join-Path $folder 'local-ai-update.desktop') } | Should -BeExactly (Join-Path $installRoot 'local-ai')
+        }
+
+        It 'has uninstall list the entries there are, and say why it keeps them when the folder is not a full path' {
+            $null = Invoke-ShortcutVerb -Context $context
+            Remove-Item -LiteralPath (Join-Path $folder 'local-ai-stop.desktop')
+            $plan = Invoke-ModuleFunction 'Get-LocalAIUninstallPlan' @{ Settings = $settings; Paths = $paths; Stamp = @{}; State = @{} }
+            $item = @($plan.Items | Where-Object { $_.Kind -eq 'Shortcuts' })
+            $item.Count | Should -Be 1
+            $item[0].Text | Should -BeExactly "the menu entries local-ai-start.desktop, local-ai-status.desktop, local-ai-update.desktop in $folder"
+            $settings.Shortcuts.Folder = 'applications/local-ai'
+            $plan = Invoke-ModuleFunction 'Get-LocalAIUninstallPlan' @{ Settings = $settings; Paths = $paths; Stamp = @{}; State = @{} }
+            @($plan.Items | Where-Object { $_.Kind -eq 'Shortcuts' }).Count | Should -Be 0
+            $plan.Kept | Should -Contain "the shortcuts: Shortcuts.Folder 'applications/local-ai' is not a full path."
+        }
+    }
+
+    Context 'keep-awake' {
+        BeforeEach {
+            # A stand-in under a name of its own, so that the real systemd-inhibit never keeps this PC awake: it writes its arguments, then runs the
+            # program it was given, as systemd-inhibit does.
+            $fakeBin = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $null = New-Item -ItemType Directory -Force -Path $fakeBin
+            $log = Join-Path $fakeBin 'arguments.txt'
+            [IO.File]::WriteAllText((Join-Path $fakeBin 'local-ai-test-inhibit'), (
+                    "#!/bin/sh`nprintf '%s\n' `"`$@`" >>'$log'`nwhile [ `$# -gt 0 ]; do case `"`$1`" in --*) shift ;; *) break ;; esac; done`nexec `"`$@`"`n"))
+            & chmod +x (Join-Path $fakeBin 'local-ai-test-inhibit')
+            $savedPath = $env:PATH
+            $env:PATH = "$fakeBin$([IO.Path]::PathSeparator)$env:PATH"
+            & (Get-Module LocalAI) { $script:LocalAIKeepAwakeCommand = 'local-ai-test-inhibit' }
+        }
+
+        AfterEach {
+            Set-LocalAIKeepAwake -Enabled $false
+            & (Get-Module LocalAI) { $script:LocalAIKeepAwakeCommand = 'local-ai-test-no-keep-awake' }
+            $env:PATH = $savedPath
+        }
+
+        It 'holds an idle and sleep block for as long as this process runs, starts it once, and ends it on -Enabled $false' {
+            Set-LocalAIKeepAwake -Enabled $true
+            Set-LocalAIKeepAwake -Enabled $true
+            $process = & (Get-Module LocalAI) { $script:LocalAIKeepAwake }
+            $process | Should -Not -BeNullOrEmpty
+            $deadline = [DateTime]::UtcNow.AddSeconds(10)
+            while (-not (Test-Path -LiteralPath $log) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
+            $lines = @([IO.File]::ReadAllLines($log))
+            $lines[0..3] | Should -Be @('--what=idle:sleep', '--who=Local AI launcher', '--why=local-ai install or update is running', '--mode=block')
+            $lines[-1] | Should -BeExactly ([string]$PID)
+            @($lines | Where-Object { $_ -eq '--mode=block' }).Count | Should -Be 1
+            $process.HasExited | Should -BeFalse
+            $processId = $process.Id
+            Set-LocalAIKeepAwake -Enabled $false
+            & (Get-Module LocalAI) { $script:LocalAIKeepAwake } | Should -BeNullOrEmpty
+            # Gone, and with it the loop it ran, which names this process.
+            Test-Path -LiteralPath "/proc/$processId" | Should -BeFalse
+            $loops = @(Get-ChildItem -LiteralPath '/proc' -Directory | Where-Object { $_.Name -match '^\d+$' } | Where-Object {
+                    try { [IO.File]::ReadAllText("/proc/$($_.Name)/cmdline").Contains("kill -0") -and [IO.File]::ReadAllText("/proc/$($_.Name)/cmdline").EndsWith("`0$PID`0") } catch { $false }
+                })
+            $loops.Count | Should -Be 0
+        }
+
+        It 'does nothing without the program on PATH, and -WhatIf starts nothing' {
+            & (Get-Module LocalAI) { $script:LocalAIKeepAwakeCommand = 'local-ai-test-no-keep-awake' }
+            Set-LocalAIKeepAwake -Enabled $true
+            & (Get-Module LocalAI) { $script:LocalAIKeepAwake } | Should -BeNullOrEmpty
+            & (Get-Module LocalAI) { $script:LocalAIKeepAwakeCommand = 'local-ai-test-inhibit' }
+            Set-LocalAIKeepAwake -Enabled $true -WhatIf
+            & (Get-Module LocalAI) { $script:LocalAIKeepAwake } | Should -BeNullOrEmpty
+            Test-Path -LiteralPath $log | Should -BeFalse
+        }
+    }
+
+    Context 'doctor checks' {
+        BeforeEach {
+            $settings = Get-LocalAISettings -DefaultsPath (Join-Path $repoRoot 'config/defaults.psd1')
+            $settings.Images.Enabled = $true
+            $settings.Images.UnloadChat = $true
+            $meminfo = Write-TestFile "proc-$([guid]::NewGuid().ToString('N'))/meminfo" ("MemTotal:       32768000 kB`nMemFree:         1000 kB`n" +
+                "SwapTotal:       8388608 kB`nCommitLimit:    16777216 kB`n")
+            $overcommitFile = Write-TestFile "proc-$([guid]::NewGuid().ToString('N'))/overcommit_memory" "2`n"
+        }
+
+        It 'reads memory, swap, the commit limit and the overcommit mode' {
+            $memory = Invoke-ModuleFunction 'Get-LinuxMemoryStatus' @{ MeminfoPath = $meminfo; OvercommitPath = $overcommitFile }
+            $memory.TotalBytes | Should -Be (32768000L * 1024)
+            $memory.SwapBytes | Should -Be 8GB
+            $memory.CommitLimitBytes | Should -Be 16GB
+            $memory.Overcommit | Should -Be 2
+            [IO.File]::WriteAllText($meminfo, "MemTotal: 1 kB`n")
+            { Invoke-ModuleFunction 'Get-LinuxMemoryStatus' @{ MeminfoPath = $meminfo; OvercommitPath = $overcommitFile } } | Should -Throw -ExpectedMessage '*names no SwapTotal*'
+        }
+
+        It 'gives advice when strict overcommit leaves less than 20 GB for the reload of Images.UnloadChat, and none <Case>' -ForEach @(
+            @{ Case = 'by default'; Overcommit = 0; Limit = 16GB; Unload = $true; Advice = $false }
+            @{ Case = 'with a larger commit limit'; Overcommit = 2; Limit = 24GB; Unload = $true; Advice = $false }
+            @{ Case = 'without UnloadChat'; Overcommit = 2; Limit = 16GB; Unload = $false; Advice = $false }
+            @{ Case = 'unless it is strict and small'; Overcommit = 2; Limit = 16GB; Unload = $true; Advice = $true }
+        ) {
+            $settings.Images.UnloadChat = $Unload
+            Mock Get-LinuxMemoryStatus -ModuleName LocalAI -MockWith { @{ TotalBytes = 32GB; SwapBytes = 0; CommitLimitBytes = $Limit; Overcommit = $Overcommit } }.GetNewClosure()
+            $section = Invoke-ModuleFunction 'Get-StatusDoctorSection' @{ Settings = $settings; RepoRoot = $repoRoot }
+            $section.Data.memory.overcommit | Should -Be $Overcommit
+            @($section.Lines | Where-Object { $_.text -like 'Memory 32.0 GB, swap 0 KB; vm.overcommit_memory*' }).Count | Should -Be 1
+            @($section.Lines | Where-Object { $_.level -eq 'advice' -and $_.text -like '*vm.overcommit_memory 2*' }).Count | Should -Be ([int]$Advice)
+        }
+
+        It 'names the local-ai that runs by its name and where its link leads, and the program that keeps the PC awake' {
+            $bin = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $null = New-Item -ItemType Directory -Force -Path $bin
+            $null = [IO.File]::CreateSymbolicLink((Join-Path $bin 'local-ai'), (Join-Path $repoRoot 'local-ai'))
+            [IO.File]::WriteAllText((Join-Path $bin 'local-ai-test-inhibit'), "#!/bin/sh`n")
+            & chmod +x (Join-Path $bin 'local-ai-test-inhibit')
+            $savedPath = $env:PATH
+            try {
+                $env:PATH = $bin
+                & (Get-Module LocalAI) { $script:LocalAIKeepAwakeCommand = 'local-ai-test-inhibit' }
+                $section = Invoke-ModuleFunction 'Get-StatusDoctorSection' @{ Settings = $settings; RepoRoot = $repoRoot }
+                $env:PATH = Join-Path $TestDrive 'nothing-here'
+                & (Get-Module LocalAI) { $script:LocalAIKeepAwakeCommand = 'local-ai-test-no-keep-awake' }
+                $bare = Invoke-ModuleFunction 'Get-StatusDoctorSection' @{ Settings = $settings; RepoRoot = $repoRoot }
+            } finally {
+                $env:PATH = $savedPath
+                & (Get-Module LocalAI) { $script:LocalAIKeepAwakeCommand = 'local-ai-test-no-keep-awake' }
+                Invoke-TestLinkRemoval (Join-Path $bin 'local-ai')
+            }
+            $section.Data.localAiCommand.target | Should -BeExactly (Join-Path $repoRoot 'local-ai')
+            @($section.Lines.text) | Should -Contain "local-ai runs $(Join-Path $bin 'local-ai') by its name, which leads to $(Join-Path $repoRoot 'local-ai')."
+            @($section.Lines.text) | Should -Contain "install and update keep this PC from going idle or to sleep through $(Join-Path $bin 'local-ai-test-inhibit')."
+            $bare.Data.localAiCommand | Should -BeNullOrEmpty
+            $bare.Data.keepAwake | Should -BeNullOrEmpty
+            @($bare.Lines | Where-Object { $_.text -like 'No local-ai is on PATH*' }).Count | Should -Be 1
+            @($bare.Lines | Where-Object { $_.text -like 'systemd-inhibit is not on PATH*' }).Count | Should -Be 1
+        }
+    }
+}

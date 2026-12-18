@@ -409,7 +409,8 @@
         # Local AI, which run local-ai.cmd; install creates none. The verb replaces other shortcuts
         # of those names in this folder, and -Remove deletes those four names only. update rewrites
         # them when it makes another launcher version active and this folder holds the Start Local
-        # AI of that release install. A full path on a drive letter.
+        # AI of that release install. A full path on a drive letter. On Linux the folder of the
+        # menu entries local-ai-<verb>.desktop, below Linux further down.
         Folder = '%APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI'
     }
 

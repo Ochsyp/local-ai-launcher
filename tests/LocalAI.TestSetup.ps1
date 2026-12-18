@@ -13,6 +13,8 @@
 param()
 
 Import-Module (Join-Path $PSScriptRoot '..\src\LocalAI.psm1') -Force
+# On Linux, install and update would start systemd-inhibit, which keeps the PC the tests run on awake; a name no program has keeps them from it.
+& (Get-Module LocalAI) { $script:LocalAIKeepAwakeCommand = 'local-ai-test-no-keep-awake' }
 
 # Write $Text to $Name under TestDrive: as UTF-8 without BOM, creating folders, and return the
 # file's full path.

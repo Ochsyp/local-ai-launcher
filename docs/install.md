@@ -94,11 +94,11 @@ installs the latest release unless you pass `-Tag`.
   `PATH`, and `install.ps1` warns when the `PATH` of its window lacks it.
 - A `local-ai` that is in `~/.local/bin` already, such as a link to a git clone, stays.
   `-AddToPath` then fails, saying that the launcher is installed but not linked.
-- It refuses `-Shortcuts`, since the launcher makes no menu entries on Linux yet, and any
-  release before 1.3.0.
+- `-Shortcuts` makes menu entries in place of Start menu shortcuts; see
+  [Start menu shortcuts](reference.md#start-menu-shortcuts).
+- It refuses any release before 1.3.0.
 
-The one-line install works in `pwsh` as well, with an address of release 1.3.0 or newer and
-without `-Shortcuts`.
+The one-line install works in `pwsh` as well, with an address of release 1.3.0 or newer.
 
 ## Install from a git clone
 

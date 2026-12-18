@@ -3,8 +3,8 @@
 [![CI](https://github.com/Ochsyp/local-ai-launcher/actions/workflows/ci.yml/badge.svg)](https://github.com/Ochsyp/local-ai-launcher/actions/workflows/ci.yml)
 
 A launcher that installs and runs a private AI stack for chat and images on one Windows PC with
-an NVIDIA GPU. The chats and images stay on that PC. It runs on Linux too, without the Start
-menu shortcuts; see [On Linux](#on-linux).
+an NVIDIA GPU. The chats and images stay on that PC. It runs on Linux too, with menu entries
+in place of the Start menu shortcuts; see [On Linux](#on-linux).
 
 The stack:
 
@@ -119,7 +119,7 @@ The verbs:
 | `local-ai status [-Json]` | Reports what runs and what needs attention. |
 | `local-ai update [-Tools] [-Rollback]` | Brings a release install of the launcher to its latest release, and every part to its pin, after you confirm the plan. |
 | `local-ai uninstall [-RemoveData]` | Removes what `install` set up, after you confirm. `-RemoveData` also deletes the data folders. |
-| `local-ai shortcuts [-Remove]` | Creates or removes the Start menu shortcuts. |
+| `local-ai shortcuts [-Remove]` | Creates or removes the Start menu shortcuts, on Linux the menu entries. |
 
 [Commands and status](docs/reference.md) says what each verb does in full, and its exit codes.
 
@@ -138,8 +138,9 @@ To change a setting, put it in `%LOCALAPPDATA%\local-ai\settings.psd1`; see
 ## On Linux
 
 On Linux the launcher runs the whole stack from a release install or a git clone: Ollama,
-`local-chat`, Open WebUI, ComfyUI with the image gate, and the file tools. It does so with `install`, `start`, `stop`,
-`status`, `update` and `uninstall`; only `shortcuts` comes in a later version.
+`local-chat`, Open WebUI, ComfyUI with the image gate, and the file tools. It does so with every
+verb; `shortcuts` makes menu entries, see
+[Start menu shortcuts](docs/reference.md#start-menu-shortcuts).
 
 You need:
 
@@ -188,6 +189,9 @@ cd local-ai-launcher
 already answers on its port, such as a system service, is used as it is and never stopped.
 Settings go in `~/.config/local-ai/settings.psd1`; the data, logs and state go in
 `~/.local/share/local-ai`. Both follow `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
+
+While `install` and `update` run, `systemd-inhibit` keeps the PC from going idle or to sleep
+when it is on `PATH`; closing a laptop's lid still suspends it.
 
 `update` brings uv, Ollama and Node.js to their pins too, and `uninstall` removes the ones
 `install` downloaded; see [On Linux](docs/updates.md#on-linux). A release install updates itself
