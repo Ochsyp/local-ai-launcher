@@ -6,8 +6,8 @@
 # Get-NetTCPConnection, services started with setsid and stopped by process group, the uv and Ollama
 # downloads, and install, start, status and stop through the verbs. The real processes are python3
 # and the stand-ins in tests\fakes, which answer as Ollama and Open WebUI do and download nothing;
-# every file goes to TestDrive:. The parsers run on Windows too. tests\LocalAI.TestSetup.ps1 imports
-# the module and holds the shared helpers.
+# every file goes to TestDrive:. The parsers, the texts, Invoke-Native and a service's environment
+# run on Windows too. tests\LocalAI.TestSetup.ps1 imports the module and holds the shared helpers.
 
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '',
     Justification = 'Pester shares BeforeAll and BeforeEach variables with the It blocks.')]
