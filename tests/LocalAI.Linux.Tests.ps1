@@ -139,6 +139,17 @@ Describe 'Linux processes, sockets and services' -Tag 'Linux' {
         @(Invoke-ModuleFunction 'Get-TcpListener' @{ Port = $port }).Count | Should -Be 0
     }
 
+    It 'returns no address when nothing listens, also when the socket reader hands back $null' {
+        # Windows PowerShell 5.1 makes an empty result $null; a $null must not come out as an empty address.
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $port = ([Net.IPEndPoint]$listener.LocalEndpoint).Port
+        $listener.Stop()
+        @(Invoke-ModuleFunction 'Get-ListenerAddress' @{ Port = $port }).Count | Should -Be 0
+        Mock Get-LinuxTcpConnection -ModuleName LocalAI -MockWith { $null }
+        @(Invoke-ModuleFunction 'Get-ListenerAddress' @{ Port = $port }).Count | Should -Be 0
+    }
+
     It 'starts a service in a session of its own with its variables, recognises it, sees its clients and stops it' {
         $port = Get-FreeTestPort
         $service = Get-PythonServiceTable -Name 'Probe' -Arguments @('-m', 'http.server', '--bind', '127.0.0.1', [string]$port) -Port $port

@@ -1108,8 +1108,9 @@ function Get-ListenerAddress {
     param(
         [Parameter(Mandatory)][ValidateRange(1, 65535)][int]$Port
     )
-    $listeners = if (Test-LocalAIWindows) { Get-TcpListener -Port $Port } else { Get-LinuxTcpConnection -State Listen -LocalPort $Port -NoOwner }
-    $listeners | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique
+    # @() keeps no listener empty: Windows PowerShell 5.1 turns an if that outputs nothing into $null, which a pipe runs once.
+    $listeners = @(if (Test-LocalAIWindows) { Get-TcpListener -Port $Port } else { Get-LinuxTcpConnection -State Listen -LocalPort $Port -NoOwner })
+    $listeners | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique
 }
 
 # Return the process listening on TCP $Port as Id, Name, Path, StartTicks (UTC) and, on Linux, LinuxStart, or $null when
