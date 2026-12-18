@@ -2937,6 +2937,43 @@ Describe 'The release install on Linux' -Tag 'Linux' {
         }
     }
 
+    It 'counts a release install that a link on the data home path spells otherwise, for update, rollback, status and uninstall' {
+        # local-ai finds the folder it runs from through readlink -f, while the install folder keeps the spelling of XDG_DATA_HOME or HOME.
+        $base = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path (Join-Path $base 'real')
+        $null = [IO.Directory]::CreateSymbolicLink((Join-Path $base 'alias'), (Join-Path $base 'real'))
+        $realRoot = Join-Path $base 'real/share/local-ai-launcher'
+        $linkRoot = Join-Path $base 'alias/share/local-ai-launcher'
+        $defaults = [IO.File]::ReadAllText((Join-Path $repoRoot 'config/defaults.psd1'))
+        $running = Write-TestReleaseFolder -Path (Join-Path $realRoot 'versions/v1.3.0') -Tag 'v1.3.0' -Files @{ 'config/defaults.psd1' = $defaults }
+        $null = Install-LocalAILauncher -Root $linkRoot -Tag 'v1.3.0'
+        Invoke-ModuleFunction 'Get-LauncherInstallKind' @{ RepoRoot = $running; InstallRoot = $linkRoot } | Should -Be 'release'
+        Invoke-ModuleFunction 'Get-LauncherInstallKind' @{ RepoRoot = (Join-Path $linkRoot 'versions/v1.3.0'); InstallRoot = $realRoot } | Should -Be 'release'
+        # A version folder that is a link to another place stays no release install.
+        $elsewhere = Write-TestReleaseFolder -Path (Join-Path $base 'elsewhere/v1.4.0') -Tag 'v1.4.0'
+        $null = [IO.Directory]::CreateSymbolicLink((Join-Path $realRoot 'versions/v1.4.0'), $elsewhere)
+        Invoke-ModuleFunction 'Get-LauncherInstallKind' @{ RepoRoot = $elsewhere; InstallRoot = $linkRoot } | Should -Be 'folder'
+
+        # update asks GitHub for a newer launcher instead of leaving its own code alone.
+        Mock Get-LauncherRelease -ModuleName LocalAI -MockWith { @{ Tag = 'v1.3.0'; Digest = 'sha256:' + ('a' * 64) } }
+        $context = @{ Verb = 'update'; Paths = (Get-LocalAIPaths -Root (Join-Path $base 'data')); Settings = (Get-LocalAISettings -DefaultsPath (Join-Path $running 'config/defaults.psd1'))
+            RepoRoot = $running; InstallRoot = $linkRoot; Tools = $false; Hold = $null; ActivateLauncher = '' }
+        $printed = @(Invoke-ModuleFunction 'Invoke-LauncherSelfUpdate' @{ Context = $context } 6>&1 | ForEach-Object { "$_" })
+        $printed | Should -Contain 'The launcher is at the latest release v1.3.0.'
+        Should -Invoke Get-LauncherRelease -ModuleName LocalAI -Times 1 -Exactly
+
+        # uninstall finds the link that install.ps1 made under the other spelling, and removes it.
+        $homeFolder = Join-Path $base 'home'
+        $link = Join-Path $homeFolder '.local/bin/local-ai'
+        Invoke-ModuleFunction 'Add-LauncherBinLink' @{ Entry = $realRoot; Link = $link } | Should -BeTrue
+        Invoke-ModuleFunction 'Add-LauncherBinLink' @{ Entry = $linkRoot; Link = $link } | Should -BeFalse
+        $plan = Invoke-TestWithHome $homeFolder { Invoke-ModuleFunction 'Get-LauncherUninstallPlan' @{ RepoRoot = $running; InstallRoot = $linkRoot } }
+        $plan.Root | Should -BeExactly $linkRoot
+        $plan.PathEntry | Should -BeTrue
+        Invoke-ModuleFunction 'Remove-LauncherBinLink' @{ Entry = $linkRoot; Link = $link } | Should -BeTrue
+        Test-Path -LiteralPath $link | Should -BeFalse
+    }
+
     It "Invoke-LauncherChild runs another version's local-ai.ps1 in pwsh with each argument as it is, and returns its exit code" {
         $script = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/src/local-ai.ps1"
         $null = New-Item -ItemType Directory -Path (Split-Path $script -Parent)

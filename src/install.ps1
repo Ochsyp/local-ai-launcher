@@ -821,7 +821,8 @@ function Get-LauncherBinLink {
 }
 
 # Linux: return $true when $Link is a symbolic link that leads to the shim local-ai in the install folder $Entry, as written or relative to the link's
-# folder; $false for anything else, such as a link to a git checkout's local-ai, a file or nothing. Reads only.
+# folder, compared also by real paths (Resolve-LinuxRealPath); $false for anything else, such as a link to a git checkout's local-ai, a file or nothing.
+# Reads only.
 function Test-LauncherBinLink {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -833,7 +834,10 @@ function Test-LauncherBinLink {
     $target = (New-Object IO.FileInfo -ArgumentList $Link).LinkTarget
     if (-not $target) { return $false }
     if (-not $target.StartsWith('/')) { $target = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Link), $target) }
-    return [IO.Path]::GetFullPath($target) -ceq [IO.Path]::GetFullPath([IO.Path]::Combine($Entry, 'local-ai'))
+    $shim = [IO.Path]::GetFullPath([IO.Path]::Combine($Entry, 'local-ai'))
+    $target = [IO.Path]::GetFullPath($target)
+    # Also when a link on either path, as on HOME's, spells the same file otherwise.
+    return $target -ceq $shim -or (Resolve-LinuxRealPath -Path $target) -ceq (Resolve-LinuxRealPath -Path $shim)
 }
 
 # Linux: make $Link a symbolic link to the shim local-ai in the install folder $Entry, creating its folder. Returns $false when it leads there already.
@@ -872,6 +876,49 @@ function Remove-LauncherBinLink {
     if (-not (Test-LauncherBinLink -Entry $Entry -Link $Link)) { return $false }
     [IO.File]::Delete($Link)
     return $true
+}
+
+# Return the full Linux path $Path with each symlink in the part that exists followed, as realpath does, and the part that does not exist yet
+# appended as it is; a path that does not start with / comes back unchanged. Stops following after 40 links, as Linux does. The release functions compare
+# the install folder and the link to its shim by it, since a link on the path of HOME or XDG_DATA_HOME spells them otherwise. Reads only.
+function Resolve-LinuxRealPath {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Path
+    )
+    if (-not $Path.StartsWith('/')) { return $Path }
+    $pending = New-Object System.Collections.Generic.List[string]
+    $pending.AddRange([string[]]@($Path.Split('/') | Where-Object { $_ -and $_ -ne '.' }))
+    $resolved = ''
+    $links = 0
+    while ($pending.Count -gt 0) {
+        $part = $pending[0]
+        $pending.RemoveAt(0)
+        if ($part -eq '..') {
+            $resolved = $resolved.Substring(0, [math]::Max(0, $resolved.LastIndexOf('/')))
+            continue
+        }
+        $candidate = "$resolved/$part"
+        $info = New-Object IO.FileInfo -ArgumentList $candidate
+        # A folder this user may not search ends what can be resolved.
+        try { $target = if ($links -lt 40) { $info.LinkTarget } else { $null } } catch { $pending.Insert(0, $part); break }
+        if ($target) {
+            $links++
+            if ($target.StartsWith('/')) { $resolved = '' }
+            $pending.InsertRange(0, [string[]]@($target.Split('/') | Where-Object { $_ -and $_ -ne '.' }))
+            continue
+        }
+        if (-not [IO.Directory]::Exists($candidate) -and -not $info.Exists) {
+            $pending.Insert(0, $part)
+            break
+        }
+        $resolved = $candidate
+    }
+    $rest = @($pending) -join '/'
+    if ($rest) { return "$resolved/$rest" }
+    if ($resolved) { return $resolved }
+    return '/'
 }
 
 # END LAUNCHER RELEASE FUNCTIONS
