@@ -18,6 +18,10 @@ if os.path.basename(sys.argv[0]) == "uvx":
         file.write(os.environ.get("FAKE_HF_CONTENT", ""))
 elif arguments[:1] == ["venv"]:
     venv = arguments[-1]
+    # Checked before anything is made, so that a test without it leaves no half venv behind.
+    if not os.environ.get("FAKE_VENV_PYTHON"):
+        print("fake uv: FAKE_VENV_PYTHON names no python for the venv", file=sys.stderr)
+        sys.exit(2)
     os.makedirs(os.path.join(venv, "bin"))
     shutil.copy(os.environ["FAKE_VENV_PYTHON"], os.path.join(venv, "bin", "python"))
     with open(os.path.join(venv, "pyvenv.cfg"), "w") as file:

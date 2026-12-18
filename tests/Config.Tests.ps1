@@ -30,6 +30,8 @@ BeforeDiscovery {
 }
 
 BeforeAll {
+    # Refuses the run unless run-checks.ps1 gave it scratch folders.
+    . (Join-Path $PSScriptRoot 'TestScratch.ps1')
     Import-Module (Join-Path $PSScriptRoot '..\src\LocalAI.psm1') -Force
     $defaultsPath = Join-Path $PSScriptRoot '..\config\defaults.psd1'
 }
@@ -84,7 +86,9 @@ Describe 'config\defaults.psd1' {
 
     It "puts the shortcuts in the Local AI folder of the Start menu's programs" -Tag 'Windows' {
         $settings = Get-LocalAISettings -DefaultsPath $defaultsPath
-        $settings.Shortcuts.Folder | Should -Be (Join-Path ([Environment]::GetFolderPath('Programs')) 'Local AI')
+        # %APPDATA% of this run, which run-checks.ps1 points at its scratch folder; Windows' own Programs folder lies there below the real one.
+        $settings.Shortcuts.Folder | Should -Be (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Local AI')
+        [Environment]::GetFolderPath('Programs') | Should -BeLike '*\Microsoft\Windows\Start Menu\Programs'
     }
 
     It 'puts the folders below the home folder on Linux, through its Linux table' -Tag 'Linux' {

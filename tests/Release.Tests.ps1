@@ -12,6 +12,8 @@
 param()
 
 BeforeAll {
+    # Refuses the run unless run-checks.ps1 gave it scratch folders.
+    . (Join-Path $PSScriptRoot 'TestScratch.ps1')
     Import-Module (Join-Path $PSScriptRoot '..\.github\scripts\LocalAIRelease.psm1') -Force
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $repoRoot = Split-Path $PSScriptRoot -Parent

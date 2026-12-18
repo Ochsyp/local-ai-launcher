@@ -121,6 +121,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- The tests could reach the real folders of the user who ran them. A stand-in for `uv` left an
+  empty `.venv` in `~/ComfyUI`, and transcripts went to the real temp folder. Every test file now
+  refuses to run unless `tests/run-checks.ps1` gave it scratch folders.
 - `tests\run-checks.ps1` fails when Pester runs no test: no test file found, a `-Filter` that
   matches none, or every test skipped. It used to end with 0 then.
 - On Linux, `start` gave a service each variable its settings set to `''` as an empty variable,
