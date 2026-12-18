@@ -1108,9 +1108,14 @@ function Get-ListenerAddress {
     param(
         [Parameter(Mandatory)][ValidateRange(1, 65535)][int]$Port
     )
-    # @() keeps no listener empty: Windows PowerShell 5.1 turns an if that outputs nothing into $null, which a pipe runs once.
-    $listeners = @(if (Test-LocalAIWindows) { Get-TcpListener -Port $Port } else { Get-LinuxTcpConnection -State Listen -LocalPort $Port -NoOwner })
-    $listeners | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique
+    # Each command is piped as it is: in Windows PowerShell 5.1, collecting Get-TcpListener's output first makes the miss it collects reach this
+    # function's error variable, and a $null result would pipe once as an empty address.
+    if (Test-LocalAIWindows) {
+        Get-TcpListener -Port $Port | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_.LocalAddress } | Sort-Object -Unique
+    } else {
+        Get-LinuxTcpConnection -State Listen -LocalPort $Port -NoOwner | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_.LocalAddress } |
+            Sort-Object -Unique
+    }
 }
 
 # Return the process listening on TCP $Port as Id, Name, Path, StartTicks (UTC) and, on Linux, LinuxStart, or $null when
