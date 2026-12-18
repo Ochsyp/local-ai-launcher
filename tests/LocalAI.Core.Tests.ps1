@@ -593,6 +593,26 @@ Describe 'ConvertTo-LocalAIHashtable' {
     }
 }
 
+Describe 'ConvertTo-LocalAISortedValue' {
+    It 'orders the keys of every table, nested in tables and lists, by ordinal, whatever order they came in' {
+        InModuleScope LocalAI {
+            $one = [ordered]@{ b = 1; a = [ordered]@{ y = @(1, [ordered]@{ q = 1; p = 2 }); x = 'X' }; Z = $null }
+            $two = [ordered]@{ a = [ordered]@{ x = 'X'; y = @(1, [ordered]@{ p = 2; q = 1 }) }; Z = $null; b = 1 }
+            $text = ConvertTo-Json -InputObject (ConvertTo-LocalAISortedValue -Value $one) -Depth 5 -Compress
+            $text | Should -BeExactly '{"Z":null,"a":{"x":"X","y":[1,{"p":2,"q":1}]},"b":1}'
+            ConvertTo-Json -InputObject (ConvertTo-LocalAISortedValue -Value $two) -Depth 5 -Compress | Should -BeExactly $text
+        }
+    }
+
+    It 'keeps a one-element list a list, and other values as they are' {
+        InModuleScope LocalAI {
+            ConvertTo-Json -InputObject (ConvertTo-LocalAISortedValue -Value @{ ids = @('1') }) -Compress | Should -BeExactly '{"ids":["1"]}'
+            ConvertTo-LocalAISortedValue -Value 'text' | Should -BeExactly 'text'
+            ConvertTo-LocalAISortedValue -Value $null | Should -BeNullOrEmpty
+        }
+    }
+}
+
 Describe 'ConvertFrom-LocalAIJson' {
     It 'reads an object with an empty key, as the root package of an npm lockfile, into hashtables and lists' {
         $table = ConvertFrom-LocalAIJson -Text '{"lockfileVersion": 3, "packages": {"": {"dependencies": {"a": "1.0.0"}}, "node_modules/a": {"version": "1.0.0", "bin": ["x"]}}}'

@@ -121,6 +121,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- In PowerShell 7, `status` advised to restart Open WebUI right after every `start` with images,
+  and a second `start` warned that its settings differ. The image workflow is now written with
+  its keys in a fixed order, so `start` and `status` compute the same settings.
 - The tests could reach the real folders of the user who ran them. A stand-in for `uv` left an
   empty `.venv` in `~/ComfyUI`, and transcripts went to the real temp folder. Every test file now
   refuses to run unless `tests/run-checks.ps1` gave it scratch folders.

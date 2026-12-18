@@ -559,6 +559,13 @@ Describe 'Get-OpenWebUIEnvironment' {
         $environment['DEFAULT_MODEL_METADATA'] | Should -Not -BeLike "*`n*"
     }
 
+    It 'writes the merged OpenWebUI.Env.DEFAULT_MODEL_METADATA with its keys in ordinal order, the same in every process' {
+        $settings.Files.Root = ''
+        $settings.OpenWebUI.Env['DEFAULT_MODEL_METADATA'] = '{"z":1,"capabilities":{"vision":false,"b":[{"y":1,"x":2}]},"a":"A"}'
+        (Get-OpenWebUIEnvironment -Settings $settings -OllamaUrl $url)['DEFAULT_MODEL_METADATA'] |
+            Should -BeExactly '{"a":"A","capabilities":{"b":[{"x":2,"y":1}],"vision":false},"z":1}'
+    }
+
     It 'warns once and keeps only its own metadata when OpenWebUI.Env.DEFAULT_MODEL_METADATA is <Case>' -ForEach @(
         @{ Case = 'not JSON'; Value = '{toolIds' }
         @{ Case = 'a JSON list'; Value = '["server:mine"]' }

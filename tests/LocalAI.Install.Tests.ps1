@@ -2108,6 +2108,29 @@ Describe 'Get-ImageWorkflow' {
         }
     }
 
+    It 'writes every key in ordinal order, so each process writes the same text' {
+        $result = Get-ImageWorkflow -Settings $settings -RepoRoot $TestDrive
+        $result.Workflow | Should -BeExactly ('{"1":{"class_type":"CheckpointLoaderSimple","inputs":{"ckpt_name":"DreamShaperXL_Lightning.safetensors"}},' +
+            '"2":{"class_type":"EmptyLatentImage","inputs":{"batch_size":1,"height":768,"width":1024}},' +
+            '"3":{"class_type":"KSampler","inputs":{"cfg":2,"latent_image":["2",0],"model":["1",0],"seed":0,"steps":6}},' +
+            '"4":{"class_type":"PreviewImage","inputs":{"images":["3",0]}}}')
+        $result.Nodes | Should -BeExactly ('[{"key":"ckpt_name","node_ids":["1"],"type":"model"},{"key":"width","node_ids":["2"],"type":"width"},' +
+            '{"key":"height","node_ids":["2"],"type":"height"},{"key":"steps","node_ids":["3"],"type":"steps"},{"key":"seed","node_ids":["3"],"type":"seed"}]')
+    }
+
+    It 'writes the same text in another PowerShell process, whose string hashes PowerShell 7 seeds anew' {
+        $result = Get-ImageWorkflow -Settings $settings -RepoRoot $TestDrive
+        # The same PowerShell as this run: Windows PowerShell 5.1, as CI runs it, or PowerShell 7.
+        $shell = if ($PSVersionTable.PSEdition -ceq 'Core') { Join-Path $PSHOME 'pwsh' } else { Join-Path $PSHOME 'powershell.exe' }
+        $module = Join-Path $PSScriptRoot '..\src\LocalAI.psm1'
+        $command = ("Import-Module '$module'; `$s = @{ Images = @{ File = 'DreamShaperXL_Lightning.safetensors'; Steps = 6; Resolution = '1024x768'; " +
+            "Workflow = '$($settings.Images.Workflow)'; WorkflowNodes = '$($settings.Images.WorkflowNodes)' } }; " +
+            "`$r = Get-ImageWorkflow -Settings `$s -RepoRoot '$TestDrive'; `$r.Workflow; `$r.Nodes")
+        $lines = @(& $shell -NoProfile -NonInteractive -Command $command)
+        $LASTEXITCODE | Should -Be 0
+        $lines | Should -Be @($result.Workflow, $result.Nodes)
+    }
+
     It 'reads the same values back after a second round trip through the JSON' {
         $first = Get-ImageWorkflow -Settings $settings -RepoRoot $TestDrive
         $null = Write-TestFile "$folder\again.json" $first.Workflow

@@ -508,6 +508,29 @@ function Read-LocalAIState {
     return $state
 }
 
+# Return $Value, JSON data as ConvertTo-LocalAIStateValue or ConvertFrom-LocalAIJson give it, with the keys of every table in ordinal order, so
+# that ConvertTo-Json writes the same text for the same data in every process. PowerShell 7 orders the keys of a hashtable by a string hash that
+# .NET seeds anew in each process, so two processes would write the same table in two orders, which settings hashes then take for a change. Pure.
+function ConvertTo-LocalAISortedValue {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary], [object[]], [object])]
+    param(
+        [AllowNull()]$Value
+    )
+    if ($Value -is [System.Collections.IDictionary]) {
+        $keys = [string[]]@($Value.Keys | ForEach-Object { [string]$_ })
+        [Array]::Sort($keys, [StringComparer]::Ordinal)
+        $table = [ordered]@{}
+        foreach ($key in $keys) { $table[$key] = ConvertTo-LocalAISortedValue -Value $Value[$key] }
+        return $table
+    }
+    if ($Value -is [System.Collections.IList]) {
+        $items = @(for ($i = 0; $i -lt $Value.Count; $i++) { ConvertTo-LocalAISortedValue -Value $Value[$i] })
+        return , $items
+    }
+    return $Value
+}
+
 # Return $Value as plain JSON data (tables with string keys, lists, strings, numbers, booleans,
 # $null), with PowerShell's extra properties stripped so ConvertTo-Json cannot grow them. Any
 # other type throws naming its dotted $Path; a DateTime is refused because JSON loses its precision.
@@ -3676,10 +3699,11 @@ function Get-ImageWorkflow {
             foreach ($id in $entry.node_ids) { $workflow[$id].inputs[$entry.key] = $values[[string]$entry.type] }
         }
     }
-    # Plain values keep one- and two-element lists, such as node links, as JSON arrays.
+    # Plain values keep one- and two-element lists, such as node links, as JSON arrays. Sorted keys give the same text in every process, so the
+    # hash of Open WebUI's settings that start records matches the one status and the next start compute.
     $json = @{
-        Workflow      = ConvertTo-Json -InputObject (ConvertTo-LocalAIStateValue -Value $workflow) -Depth 20 -Compress
-        WorkflowNodes = ConvertTo-Json -InputObject (ConvertTo-LocalAIStateValue -Value $nodes) -Depth 20 -Compress
+        Workflow      = ConvertTo-Json -InputObject (ConvertTo-LocalAISortedValue -Value (ConvertTo-LocalAIStateValue -Value $workflow)) -Depth 20 -Compress
+        WorkflowNodes = ConvertTo-Json -InputObject (ConvertTo-LocalAISortedValue -Value (ConvertTo-LocalAIStateValue -Value $nodes)) -Depth 20 -Compress
     }
     # Windows refuses an environment variable of 32767 characters or more.
     foreach ($key in $json.Keys) {
@@ -4658,7 +4682,9 @@ function Get-OpenWebUIEnvironment {
                 $given = @{}
             }
         }
-        foreach ($key in $given.Keys) {
+        # In ordinal order, and sorted within, so the text, and the hash start records of it, is the same in every process.
+        $given = ConvertTo-LocalAISortedValue -Value $given
+        foreach ($key in @($given.Keys)) {
             $value = $given[$key]
             if ($key -eq 'toolIds' -and $metadata.Contains('toolIds')) {
                 $merged['toolIds'] = @(@($value) + @($metadata['toolIds']) | Select-Object -Unique)
