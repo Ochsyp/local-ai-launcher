@@ -53,6 +53,9 @@ One run at a time:
   finish.
 - `status` runs beside any of them.
 
+On Linux the lock is the file `launcher.lock` in the data folder, so it holds across terminal
+windows. The system frees it when a run ends, also after a crash.
+
 ## Exit codes
 
 | Code | Meaning |

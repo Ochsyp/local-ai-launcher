@@ -1036,7 +1036,7 @@ Describe 'Enter-LocalAILock and Exit-LocalAILock' {
         $mutex = Enter-LocalAILock -Name $name -TimeoutSeconds 0
         $mutex | Should -BeOfType [System.Threading.Mutex]
         Test-MutexFree -Name $name | Should -BeFalse
-        Exit-LocalAILock -Mutex $mutex
+        Exit-LocalAILock -Lock $mutex
         Test-MutexFree -Name $name | Should -BeTrue
     }
 
@@ -1057,11 +1057,82 @@ Describe 'Enter-LocalAILock and Exit-LocalAILock' {
         }
         $mutex = Enter-LocalAILock -Name $name -TimeoutSeconds 5
         $mutex | Should -BeOfType [System.Threading.Mutex]
-        Exit-LocalAILock -Mutex $mutex
+        Exit-LocalAILock -Lock $mutex
     }
 
     It 'ignores a $null mutex' {
-        { Exit-LocalAILock -Mutex $null } | Should -Not -Throw
+        { Exit-LocalAILock -Lock $null } | Should -Not -Throw
+    }
+}
+
+Describe 'The launcher lock on Linux: a lock file' -Tag 'Linux' {
+    BeforeEach {
+        $path = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/launcher.lock"
+    }
+
+    It 'names launcher.lock in the data folder' {
+        InModuleScope LocalAI -Parameters @{ Root = '/test-home/.local/share/local-ai' } { param($Root) Get-LocalAILockName -Root $Root } |
+            Should -BeExactly '/test-home/.local/share/local-ai/launcher.lock'
+    }
+
+    It 'takes the lock file, creating it with its folder and mode 600, and releases it again' {
+        $lock = Enter-LocalAILock -Name $path -TimeoutSeconds 0
+        $lock | Should -BeOfType [System.IO.FileStream]
+        (Get-Item -LiteralPath $path).UnixFileMode | Should -Be ([IO.UnixFileMode]'UserRead, UserWrite')
+        Invoke-ModuleFunction -Name 'Test-LocalAILockHeld' -Arguments @{ Name = $path } | Should -BeTrue
+        Exit-LocalAILock -Lock $lock
+        Invoke-ModuleFunction -Name 'Test-LocalAILockHeld' -Arguments @{ Name = $path } | Should -BeFalse
+        $again = Enter-LocalAILock -Name $path -TimeoutSeconds 0
+        $again | Should -BeOfType [System.IO.FileStream]
+        Exit-LocalAILock -Lock $again
+    }
+
+    It 'returns $null after about a second when another holder keeps the lock file' {
+        $held = Enter-LocalAILock -Name $path -TimeoutSeconds 0
+        try {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            Enter-LocalAILock -Name $path -TimeoutSeconds 0 | Should -BeNullOrEmpty
+            $timer.Elapsed.TotalSeconds | Should -BeGreaterOrEqual 1
+            $timer.Elapsed.TotalSeconds | Should -BeLessThan 5
+        } finally {
+            Exit-LocalAILock -Lock $held
+        }
+    }
+
+    It 'waits out a status run that has the lock file open for a moment' {
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path $path -Parent)
+        [IO.File]::WriteAllText($path, '')
+        $probe = New-Object -TypeName System.IO.FileStream -ArgumentList $path, ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]::ReadWrite)
+        $closer = [powershell]::Create()
+        $null = $closer.AddScript({ param($File) Start-Sleep -Milliseconds 300; $File.Dispose() }).AddArgument($probe)
+        $handle = $closer.BeginInvoke()
+        try {
+            $lock = Enter-LocalAILock -Name $path -TimeoutSeconds 0
+            $lock | Should -BeOfType [System.IO.FileStream]
+            Exit-LocalAILock -Lock $lock
+        } finally {
+            $null = $closer.EndInvoke($handle)
+            $closer.Dispose()
+        }
+    }
+
+    It 'probes a missing lock file as free and creates nothing' {
+        Invoke-ModuleFunction -Name 'Test-LocalAILockHeld' -Arguments @{ Name = $path } | Should -BeFalse
+        Test-Path -LiteralPath (Split-Path $path -Parent) | Should -BeFalse
+    }
+
+    It 'stops when the data folder is deleted while it waits' {
+        $held = Enter-LocalAILock -Name $path -TimeoutSeconds 0
+        $remover = [powershell]::Create()
+        $null = $remover.AddScript({ param($Lock, $Folder) Start-Sleep -Milliseconds 300; [IO.Directory]::Delete($Folder, $true); $Lock.Dispose() }).
+        AddArgument($held).AddArgument((Split-Path $path -Parent))
+        $handle = $remover.BeginInvoke()
+        try {
+            { Enter-LocalAILock -Name $path -TimeoutSeconds 30 } | Should -Throw '*was deleted while this run waited for the run before it*Nothing was changed*'
+        } finally {
+            $null = $remover.EndInvoke($handle)
+            $remover.Dispose()
+        }
     }
 }
 
@@ -1347,6 +1418,22 @@ Describe 'Invoke-LocalAI' {
         }
         $run.Code | Should -Be @(0)
         $run.Printed | Should -BeNullOrEmpty
+    }
+
+    It 'locks launcher.lock in the data folder on Linux when no lock is given' -Tag 'Linux' {
+        Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
+        $file = Join-Path $root 'launcher.lock'
+        $held = Enter-LocalAILock -Name $file -TimeoutSeconds 0
+        try {
+            $run = Invoke-Dispatcher @{ Verb = 'start'; Root = $root }
+        } finally {
+            Exit-LocalAILock -Lock $held
+        }
+        $run.Code | Should -Be @(1)
+        $run.Printed | Should -BeLike '*Another launcher run is active. Wait for it to finish*'
+        $run = Invoke-Dispatcher @{ Verb = 'stop'; Root = $root }
+        $run.Code | Should -Be @(0)
+        Invoke-ModuleFunction -Name 'Test-LocalAILockHeld' -Arguments @{ Name = $file } | Should -BeFalse
     }
 
     It 'runs a Probe verb at once beside another run, without taking the lock, and passes LockHeld' {

@@ -1031,7 +1031,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         $settings = Get-LocalAISettings -DefaultsPath (Join-Path $repoRoot 'config\defaults.psd1')
         $repo = $settings.Launcher.Repo
         $lock = 'Local\LocalAITest-' + [guid]::NewGuid().ToString('N')
-        $hold = @{ Mutex = (Enter-LocalAILock -Name $lock); Transcribing = $false }
+        $hold = @{ Lock = (Enter-LocalAILock -Name $lock); Transcribing = $false }
         $context = @{ Verb = 'update'; Paths = $paths; Settings = $settings; RepoRoot = (Join-Path $install.Versions 'v1.0.0'); InstallRoot = $install.Root; Tools = $false
             Hold = $hold; ActivateLauncher = '' }
         $source = Write-TestReleaseFolder -Path (Join-Path $root 'build\local-ai-launcher-1.1.0') -Tag 'v1.1.0'
@@ -1061,7 +1061,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
     }
 
     AfterEach {
-        Exit-LocalAILock -Mutex $hold.Mutex
+        Exit-LocalAILock -Lock $hold.Lock
     }
 
     It 'leaves the code of a git checkout alone without asking GitHub' {
@@ -1071,7 +1071,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         $run.Printed | Should -BeExactly ("This launcher runs from the git checkout $repoRoot, so update leaves its own code alone: update it with 'git pull' on main, or " +
             'install a release with install.ps1.')
         Should -Invoke Invoke-RestMethod -ModuleName LocalAI -Times 0 -Exactly
-        ($null -ne $hold.Mutex) | Should -BeTrue
+        ($null -ne $hold.Lock) | Should -BeTrue
     }
 
     It 'gives the install.ps1 hint for a launcher in another folder, asking GitHub nothing' {
@@ -1120,7 +1120,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         $world.Child.Script | Should -Be (Join-Path $install.Versions 'v1.1.0\src\local-ai.ps1')
         $world.Child.ArgumentList | Should -Be @('update', '-ActivateLauncher', 'v1.1.0')
         $world.LockFree | Should -BeTrue
-        ($null -eq $hold.Mutex) | Should -BeTrue
+        ($null -eq $hold.Lock) | Should -BeTrue
         @(Invoke-ModuleFunction 'Test-LauncherFolder' @{ Path = (Join-Path $install.Versions 'v1.1.0'); Tag = 'v1.1.0'; Commit = ('c' * 40) }) | Should -BeNullOrEmpty
         $run.Printed | Should -BeLike ("*The launcher v1.1.0 is out, and this one is v1.0.0.*Downloading local-ai-launcher-1.1.0.zip from $repo...*" +
             "The download matches the SHA-256 GitHub lists, and every file matches the release's manifest.*Handing over to the launcher v1.1.0 in " +
@@ -1166,7 +1166,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         $check.Error | Should -BeLike $Reason
         ($null -eq $check.Latest) | Should -BeTrue
         Should -Invoke Invoke-LauncherChild -ModuleName LocalAI -Times 0 -Exactly
-        ($null -ne $hold.Mutex) | Should -BeTrue
+        ($null -ne $hold.Lock) | Should -BeTrue
     }
 
     It 'warns and goes on in this version when GitHub names a newer release but does not answer for its tag' {
@@ -1182,7 +1182,7 @@ Describe 'Invoke-LauncherSelfUpdate' {
         Should -Invoke Invoke-WebRequest -ModuleName LocalAI -Times 0 -Exactly
         Should -Invoke Invoke-LauncherChild -ModuleName LocalAI -Times 0 -Exactly
         Test-Path -LiteralPath (Join-Path $install.Versions 'v1.1.0') | Should -BeFalse
-        ($null -ne $hold.Mutex) | Should -BeTrue
+        ($null -ne $hold.Lock) | Should -BeTrue
     }
 
     It 'changes nothing and returns 1 when <Case>' -Tag 'Windows' -ForEach @(
@@ -1694,7 +1694,7 @@ Describe 'Invoke-LauncherRollback' {
             Launcher = @{ Version = 'v1.1.0'; Previous = 'v1.0.0'; LastCheck = @{ CheckedAt = [long]5; Latest = 'v1.1.0'; Digest = ('sha256:' + ('b' * 64)); Error = $null } }
         }
         $lock = 'Local\LocalAITest-' + [guid]::NewGuid().ToString('N')
-        $hold = @{ Mutex = (Enter-LocalAILock -Name $lock); Transcribing = $false }
+        $hold = @{ Lock = (Enter-LocalAILock -Name $lock); Transcribing = $false }
         $context = @{ Verb = 'update'; Paths = $paths; Settings = $settings; RepoRoot = (Join-Path $install.Versions 'v1.1.0'); InstallRoot = $install.Root; Tools = $false
             Hold = $hold; Rollback = $true }
         $world = @{ Yes = $true; Child = $null; LockFree = $null; Questions = (New-Object System.Collections.Generic.List[string]); ChildCode = 0; Activate = $true
@@ -1717,7 +1717,7 @@ Describe 'Invoke-LauncherRollback' {
     }
 
     AfterEach {
-        Exit-LocalAILock -Mutex $hold.Mutex
+        Exit-LocalAILock -Lock $hold.Lock
     }
 
     It 'asks for the typed word rollback and hands over to the update of the version before, offline, with current and state.json still as they were' -Tag 'Windows' {
@@ -1765,7 +1765,7 @@ Describe 'Invoke-LauncherRollback' {
         [IO.File]::ReadAllText($currentFile) | Should -BeExactly "v1.1.0$currentEnd"
         (Read-LocalAIState -Path $paths.State).Launcher.Version | Should -BeExactly 'v1.1.0'
         Should -Invoke Invoke-LauncherChild -ModuleName LocalAI -Times 0 -Exactly
-        ($null -ne $hold.Mutex) | Should -BeTrue
+        ($null -ne $hold.Lock) | Should -BeTrue
     }
 
     It 'refuses, asking and changing nothing, when <Case>' -ForEach @(

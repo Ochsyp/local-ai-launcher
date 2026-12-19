@@ -1644,3 +1644,92 @@ Describe 'Menu entries, keep-awake and doctor checks on Linux' -Tag 'Linux' {
         }
     }
 }
+
+Describe 'One launcher run at a time across Linux sessions' -Tag 'Linux' {
+    # Each terminal window is a session of its own on Linux. A holder takes the launcher's lock in one new session (setsid), and local-ai.ps1
+    # runs in another. settings.psd1 does not parse, so a verb that gets past the lock stops there and changes nothing.
+    BeforeAll {
+        $base = Join-Path $TestDrive 'sessions'
+        $data = Join-Path $base 'data'
+        $config = Join-Path $base 'config'
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $config 'local-ai'), $data
+        [IO.File]::WriteAllText((Join-Path $config 'local-ai/settings.psd1'), '@{ Model = ')
+        $release = Join-Path $base 'release'
+        $ready = Join-Path $base 'ready'
+        $launcher = Join-Path $PSScriptRoot '../src/local-ai.ps1'
+        $module = Join-Path $PSScriptRoot '../src/LocalAI.psm1'
+
+        # Start pwsh with $Arguments in a session of its own, with the data and settings folders of this test and no input, and return
+        # @{ Process; Log }: its output goes to the file Log, which Get-TestSessionOutput reads while it runs.
+        function Invoke-TestSessionProcess([string[]]$Arguments) {
+            $log = Join-Path $base "$([guid]::NewGuid().ToString('N')).log"
+            $info = New-Object Diagnostics.ProcessStartInfo -ArgumentList '/bin/sh'
+            foreach ($argument in @('-c', 'out=$1; shift; exec setsid --wait "$@" < /dev/null > "$out" 2>&1', 'sh', $log, (Join-Path $PSHOME 'pwsh'),
+                    '-NoProfile', '-NonInteractive') + $Arguments) { $info.ArgumentList.Add($argument) }
+            $info.Environment['XDG_DATA_HOME'] = $data
+            $info.Environment['XDG_CONFIG_HOME'] = $config
+            $info.UseShellExecute = $false
+            return @{ Process = [Diagnostics.Process]::Start($info); Log = $log }
+        }
+
+        # Return what the process from Invoke-TestSessionProcess has printed so far.
+        function Get-TestSessionOutput([hashtable]$Run) {
+            if (-not (Test-Path -LiteralPath $Run.Log)) { return '' }
+            return [IO.File]::ReadAllText($Run.Log)
+        }
+
+        # Return the session id of the process $ProcessId from /proc.
+        function Get-TestSessionId([int]$ProcessId) {
+            $stat = [IO.File]::ReadAllText("/proc/$ProcessId/stat")
+            return [int](($stat.Substring($stat.LastIndexOf(')') + 2) -split ' ')[3])
+        }
+    }
+
+    BeforeEach {
+        Remove-Item -LiteralPath $release, $ready -Force -ErrorAction SilentlyContinue
+        # The holder takes the lock as a launcher run does, writes its session id and holds the lock until the file $release appears.
+        $holder = Invoke-TestSessionProcess @('-Command', ("Import-Module '$module'; `$lock = Enter-LocalAILock -TimeoutSeconds 0; if (-not `$lock) { exit 3 }; " +
+                "`$stat = [IO.File]::ReadAllText('/proc/self/stat'); [IO.File]::WriteAllText('$ready', (`$stat.Substring(`$stat.LastIndexOf(')') + 2) -split ' ')[3]); " +
+                "`$until = (Get-Date).AddSeconds(60); while (-not (Test-Path -LiteralPath '$release') -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 }; " +
+                'Exit-LocalAILock $lock'))
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath $ready) -and -not $holder.Process.HasExited -and $timer.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100 }
+        if (-not (Test-Path -LiteralPath $ready)) { throw "The holder did not take the lock: $(Get-TestSessionOutput -Run $holder)" }
+    }
+
+    AfterEach {
+        [IO.File]::WriteAllText($release, 'go')
+        if (-not $holder.Process.WaitForExit(30000)) { $holder.Process.Kill($true) }
+    }
+
+    It 'holds the lock in a session of its own' {
+        [int](Get-Content -LiteralPath $ready) | Should -Not -Be (Get-TestSessionId -ProcessId $PID)
+    }
+
+    It 'stops a start in another session at once with exit code 1' {
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        $run = Invoke-TestSessionProcess @('-File', $launcher, 'start', '-NoBrowser')
+        $run.Process.WaitForExit(60000) | Should -BeTrue
+        $run.Process.WaitForExit()
+        $timer.Elapsed.TotalSeconds | Should -BeLessThan 30
+        $run.Process.ExitCode | Should -Be 1
+        (Get-TestSessionOutput -Run $run) | Should -BeLike '*Another launcher run is active. Wait for it to finish, then try again.*'
+        $holder.Process.HasExited | Should -BeFalse
+    }
+
+    It 'makes install in another session wait until the run before it has finished' {
+        $run = Invoke-TestSessionProcess @('-File', $launcher, 'install')
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $run.Process.HasExited -and $timer.Elapsed.TotalSeconds -lt 30 -and -not ((Get-TestSessionOutput -Run $run) -like '*waiting up to 300 s*')) { Start-Sleep -Milliseconds 100 }
+        (Get-TestSessionOutput -Run $run) | Should -BeLike '*Another launcher run is active; waiting up to 300 s for it to finish...*'
+        Start-Sleep -Seconds 2
+        $run.Process.HasExited | Should -BeFalse
+        [IO.File]::WriteAllText($release, 'go')
+        $run.Process.WaitForExit(60000) | Should -BeTrue
+        $run.Process.WaitForExit()
+        $holder.Process.HasExited | Should -BeTrue
+        # Past the lock, install reads settings.psd1, which does not parse.
+        $run.Process.ExitCode | Should -Be 1
+        (Get-TestSessionOutput -Run $run) | Should -BeLike '*settings.psd1*'
+    }
+}

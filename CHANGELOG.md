@@ -11,6 +11,12 @@ All notable changes to this project are listed here. The format follows
 
 - Repository standard 2.2.2: the copies and blocks of this release.
 
+### Fixed
+
+- On Linux, one launcher run at a time now holds across terminal windows too. A `start` in another
+  window stops at once, and the other verbs wait for the run before them. Before, each terminal
+  window had a lock of its own.
+
 ## [1.3.0] - 2026-12-18
 
 Linux is new in this release. The launcher runs the whole stack there without root, from a
