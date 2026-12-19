@@ -1036,7 +1036,7 @@ Describe 'Enter-LocalAILock and Exit-LocalAILock' {
         $mutex = Enter-LocalAILock -Name $name -TimeoutSeconds 0
         $mutex | Should -BeOfType [System.Threading.Mutex]
         Test-MutexFree -Name $name | Should -BeFalse
-        Exit-LocalAILock -Mutex $mutex
+        Exit-LocalAILock -Lock $mutex
         Test-MutexFree -Name $name | Should -BeTrue
     }
 
@@ -1057,11 +1057,155 @@ Describe 'Enter-LocalAILock and Exit-LocalAILock' {
         }
         $mutex = Enter-LocalAILock -Name $name -TimeoutSeconds 5
         $mutex | Should -BeOfType [System.Threading.Mutex]
-        Exit-LocalAILock -Mutex $mutex
+        Exit-LocalAILock -Lock $mutex
     }
 
     It 'ignores a $null mutex' {
-        { Exit-LocalAILock -Mutex $null } | Should -Not -Throw
+        { Exit-LocalAILock -Lock $null } | Should -Not -Throw
+    }
+}
+
+Describe 'The launcher lock on Linux: a lock file' -Tag 'Linux' {
+    BeforeEach {
+        $path = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/launcher.lock"
+    }
+
+    It 'names a lock file for each data folder in the runtime folder, and launcher.lock in the data folder without one' {
+        $saved = $env:XDG_RUNTIME_DIR
+        try {
+            $env:XDG_RUNTIME_DIR = Join-Path $TestDrive 'runtime'
+            $null = New-Item -ItemType Directory -Force -Path $env:XDG_RUNTIME_DIR
+            $name = { param($Root) InModuleScope LocalAI -Parameters @{ Root = $Root } { param($Root) Get-LocalAILockName -Root $Root } }
+            $first = & $name '/test-home/.local/share/local-ai'
+            $first | Should -Match ('^' + [regex]::Escape("$env:XDG_RUNTIME_DIR/local-ai-launcher-") + '[0-9a-f]{16}\.lock$')
+            & $name '/test-home/.local/share/local-ai/' | Should -BeExactly $first
+            & $name '/test-home/other/local-ai' | Should -Not -Be $first
+            $env:XDG_RUNTIME_DIR = Join-Path $TestDrive 'no-such-folder'
+            & $name '/test-home/.local/share/local-ai' | Should -BeExactly '/test-home/.local/share/local-ai/launcher.lock'
+            $env:XDG_RUNTIME_DIR = ''
+            & $name '/test-home/.local/share/local-ai' | Should -BeExactly '/test-home/.local/share/local-ai/launcher.lock'
+        } finally {
+            $env:XDG_RUNTIME_DIR = $saved
+        }
+    }
+
+    It 'falls back to the data folder when the runtime folder is not writable or belongs to another user' {
+        $saved = $env:XDG_RUNTIME_DIR
+        $runtime = Join-Path $TestDrive 'runtime-read-only'
+        $null = New-Item -ItemType Directory -Force -Path $runtime
+        try {
+            $env:XDG_RUNTIME_DIR = $runtime
+            [IO.File]::SetUnixFileMode($runtime, [IO.UnixFileMode]'UserRead, UserExecute')
+            Invoke-ModuleFunction -Name 'Get-LocalAILockName' -Arguments @{ Root = '/test-home/.local/share/local-ai' } |
+                Should -BeExactly '/test-home/.local/share/local-ai/launcher.lock'
+            [IO.File]::SetUnixFileMode($runtime, [IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
+            Invoke-ModuleFunction -Name 'Get-LocalAILockName' -Arguments @{ Root = '/test-home/.local/share/local-ai' } | Should -BeLike "$runtime/*"
+            # As su without - or sudo -E leave it: the runtime folder of the user before.
+            Mock Get-LinuxUserId -ModuleName LocalAI -MockWith { [long]4242 }
+            Invoke-ModuleFunction -Name 'Get-LocalAILockName' -Arguments @{ Root = '/test-home/.local/share/local-ai' } |
+                Should -BeExactly '/test-home/.local/share/local-ai/launcher.lock'
+        } finally {
+            [IO.File]::SetUnixFileMode($runtime, [IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
+            $env:XDG_RUNTIME_DIR = $saved
+        }
+    }
+
+    It 'takes the lock file, creating it with its folder and mode 600, and releases it again' {
+        $lock = Enter-LocalAILock -Name $path -TimeoutSeconds 0
+        $lock | Should -BeOfType [System.IO.FileStream]
+        (Get-Item -LiteralPath $path).UnixFileMode | Should -Be ([IO.UnixFileMode]'UserRead, UserWrite')
+        Invoke-ModuleFunction -Name 'Test-LocalAILockHeld' -Arguments @{ Name = $path } | Should -BeTrue
+        Exit-LocalAILock -Lock $lock
+        Invoke-ModuleFunction -Name 'Test-LocalAILockHeld' -Arguments @{ Name = $path } | Should -BeFalse
+        $again = Enter-LocalAILock -Name $path -TimeoutSeconds 0
+        $again | Should -BeOfType [System.IO.FileStream]
+        Exit-LocalAILock -Lock $again
+    }
+
+    It 'returns $null after about a second when another holder keeps the lock file' {
+        $held = Enter-LocalAILock -Name $path -TimeoutSeconds 0
+        try {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            Enter-LocalAILock -Name $path -TimeoutSeconds 0 | Should -BeNullOrEmpty
+            $timer.Elapsed.TotalSeconds | Should -BeGreaterOrEqual 1
+            $timer.Elapsed.TotalSeconds | Should -BeLessThan 5
+        } finally {
+            Exit-LocalAILock -Lock $held
+        }
+    }
+
+    It 'waits out a status run that has the lock file open for a moment' {
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path $path -Parent)
+        [IO.File]::WriteAllText($path, '')
+        # Another thread opens the file as the probe does and closes it 100 ms after it says so, which leaves 900 ms of the second.
+        $opened = New-Object -TypeName System.Threading.ManualResetEvent -ArgumentList $false
+        $closer = [powershell]::Create()
+        $null = $closer.AddScript({
+                param($Path, $Opened)
+                $file = New-Object -TypeName System.IO.FileStream -ArgumentList $Path, ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]::ReadWrite)
+                $null = $Opened.Set()
+                Start-Sleep -Milliseconds 100
+                $file.Dispose()
+            }).AddArgument($path).AddArgument($opened)
+        $handle = $closer.BeginInvoke()
+        if (-not $opened.WaitOne(30000)) { throw 'The other thread did not open the lock file.' }
+        try {
+            $lock = Enter-LocalAILock -Name $path -TimeoutSeconds 0
+            $lock | Should -BeOfType [System.IO.FileStream]
+            Exit-LocalAILock -Lock $lock
+        } finally {
+            $null = $closer.EndInvoke($handle)
+            $closer.Dispose()
+        }
+    }
+
+    It 'stops with a line that names the lock file when it cannot be opened for <Case>, instead of waiting' -ForEach @(
+        @{ Case = 'a symbolic link to itself'; Make = { param($Path) [IO.File]::CreateSymbolicLink($Path, $Path) } }
+        @{ Case = 'a file without access'; Make = { param($Path) [IO.File]::WriteAllText($Path, ''); [IO.File]::SetUnixFileMode($Path, [IO.UnixFileMode]::None) } }
+    ) {
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path $path -Parent)
+        & $Make $path
+        try {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            { Enter-LocalAILock -Name $path -TimeoutSeconds 30 } | Should -Throw "The launcher cannot use its lock file ${path}: *Nothing was changed."
+            $timer.Elapsed.TotalSeconds | Should -BeLessThan 5
+            { Invoke-ModuleFunction -Name 'Test-LocalAILockHeld' -Arguments @{ Name = $path } } | Should -Throw "The launcher cannot use its lock file ${path}: *"
+        } finally {
+            $item = New-Object IO.FileInfo -ArgumentList $path
+            if ($item.LinkTarget) { $item.Delete() } else { [IO.File]::SetUnixFileMode($path, [IO.UnixFileMode]'UserRead, UserWrite') }
+        }
+    }
+
+    It 'names the lock file when its folder cannot be made below a link that leads nowhere' {
+        $parent = Split-Path (Split-Path $path -Parent) -Parent
+        $link = Join-Path $parent ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Force -Path $parent
+        $null = [IO.Directory]::CreateSymbolicLink($link, (Join-Path $parent 'not-there'))
+        try {
+            $file = "$link/local-ai/launcher.lock"
+            { Enter-LocalAILock -Name $file -TimeoutSeconds 0 } | Should -Throw "The launcher cannot use its lock file ${file}: *Nothing was changed."
+        } finally {
+            (New-Object IO.FileInfo -ArgumentList $link).Delete()
+        }
+    }
+
+    It 'probes a missing lock file as free and creates nothing' {
+        Invoke-ModuleFunction -Name 'Test-LocalAILockHeld' -Arguments @{ Name = $path } | Should -BeFalse
+        Test-Path -LiteralPath (Split-Path $path -Parent) | Should -BeFalse
+    }
+
+    It 'stops when the data folder is deleted while it waits' {
+        $held = Enter-LocalAILock -Name $path -TimeoutSeconds 0
+        $remover = [powershell]::Create()
+        $null = $remover.AddScript({ param($Lock, $Folder) Start-Sleep -Milliseconds 300; [IO.Directory]::Delete($Folder, $true); $Lock.Dispose() }).
+        AddArgument($held).AddArgument((Split-Path $path -Parent))
+        $handle = $remover.BeginInvoke()
+        try {
+            { Enter-LocalAILock -Name $path -TimeoutSeconds 30 } | Should -Throw '*of the lock file was deleted while this run waited for the run before it*Nothing was changed*'
+        } finally {
+            $null = $remover.EndInvoke($handle)
+            $remover.Dispose()
+        }
     }
 }
 
@@ -1347,6 +1491,64 @@ Describe 'Invoke-LocalAI' {
         }
         $run.Code | Should -Be @(0)
         $run.Printed | Should -BeNullOrEmpty
+    }
+
+    It 'locks the lock file of its data folder on Linux when no lock is given, and creates no data folder for it' -Tag 'Linux' {
+        Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
+        $file = InModuleScope LocalAI -Parameters @{ Root = $root } { param($Root) Get-LocalAILockName -Root $Root }
+        $file | Should -BeLike "$env:XDG_RUNTIME_DIR/*"
+        # uninstall writes its transcript to the temp folder, so the lock is all it could leave in a data folder that is gone.
+        $run = Invoke-Dispatcher @{ Verb = 'uninstall'; Root = $root }
+        $run.Code | Should -Be @(0)
+        Test-Path -LiteralPath $root | Should -BeFalse
+        $held = Enter-LocalAILock -Name $file -TimeoutSeconds 0
+        try {
+            $run = Invoke-Dispatcher @{ Verb = 'start'; Root = $root }
+        } finally {
+            Exit-LocalAILock -Lock $held
+        }
+        $run.Code | Should -Be @(1)
+        $run.Printed | Should -BeLike '*Another launcher run is active. Wait for it to finish*'
+        $run = Invoke-Dispatcher @{ Verb = 'stop'; Root = $root }
+        $run.Code | Should -Be @(0)
+        Invoke-ModuleFunction -Name 'Test-LocalAILockHeld' -Arguments @{ Name = $file } | Should -BeFalse
+    }
+
+    It 'locks launcher.lock in the data folder without a runtime folder of its own, and creates no data folder for uninstall' -Tag 'Linux' -ForEach @(
+        @{ Case = 'no runtime folder'; Mode = $null }
+        @{ Case = 'a runtime folder it cannot write'; Mode = 'UserRead, UserExecute' }
+    ) {
+        Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
+        $saved = $env:XDG_RUNTIME_DIR
+        $runtime = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        try {
+            if ($Mode) {
+                $null = New-Item -ItemType Directory -Path $runtime
+                [IO.File]::SetUnixFileMode($runtime, [IO.UnixFileMode]$Mode)
+                $env:XDG_RUNTIME_DIR = $runtime
+            } else {
+                $env:XDG_RUNTIME_DIR = ''
+            }
+            $run = Invoke-Dispatcher @{ Verb = 'uninstall'; Root = $root }
+            $run.Code | Should -Be @(0)
+            Test-Path -LiteralPath $root | Should -BeFalse
+            $run = Invoke-Dispatcher @{ Verb = 'status'; Json = $true; Root = $root }
+            $run.Code | Should -Be @(0)
+            $file = Join-Path $root 'launcher.lock'
+            $held = Enter-LocalAILock -Name $file -TimeoutSeconds 0
+            try {
+                $run = Invoke-Dispatcher @{ Verb = 'start'; Root = $root }
+            } finally {
+                Exit-LocalAILock -Lock $held
+            }
+            $run.Code | Should -Be @(1)
+            $run.Printed | Should -BeLike '*Another launcher run is active. Wait for it to finish*'
+            $run = Invoke-Dispatcher @{ Verb = 'uninstall'; Root = $root }
+            $run.Code | Should -Be @(0)
+        } finally {
+            if ($Mode) { [IO.File]::SetUnixFileMode($runtime, [IO.UnixFileMode]'UserRead, UserWrite, UserExecute') }
+            $env:XDG_RUNTIME_DIR = $saved
+        }
     }
 
     It 'runs a Probe verb at once beside another run, without taking the lock, and passes LockHeld' {

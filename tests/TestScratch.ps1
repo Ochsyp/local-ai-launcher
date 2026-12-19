@@ -5,7 +5,7 @@
 # Dot-sourced first by the BeforeAll of every tests\*.Tests.ps1 file, through tests\LocalAI.TestSetup.ps1
 # or directly, and by tests\run-checks.ps1 before Pester starts. It throws, so that no test body runs,
 # unless run-checks.ps1 has put the folders where the launcher and the programs it runs keep their files
-# into a scratch folder: on Linux HOME, XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, TMPDIR and
+# into a scratch folder: on Linux HOME, XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR, TMPDIR and
 # LOCALAPPDATA, on Windows LOCALAPPDATA, APPDATA, TEMP and TMP. Without that, a default such as
 # ComfyUI.Dir (~/ComfyUI) or the temp folder that holds the transcripts of status and uninstall would
 # reach the real folders of the user who runs the tests. Pester runs only *.Tests.ps1 files, so not this
@@ -42,7 +42,7 @@ function Assert-LocalAITestScratch {
         [string]$TempPath = [IO.Path]::GetTempPath(),
         [bool]$OnWindows = ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
     )
-    $names = if ($OnWindows) { @('LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP') } else { @('HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'TMPDIR', 'LOCALAPPDATA') }
+    $names = if ($OnWindows) { @('LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP') } else { @('HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR', 'TMPDIR', 'LOCALAPPDATA') }
     if ($null -eq $Environment) {
         $Environment = @{}
         foreach ($name in @($names) + 'LOCAL_AI_TEST_SCRATCH') { $Environment[$name] = [Environment]::GetEnvironmentVariable($name) }

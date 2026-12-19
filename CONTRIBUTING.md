@@ -138,7 +138,8 @@ Run these from the repository root.
 
 - On Linux, in PowerShell 7.5 or later with Pester 6.2.0 installed: the Pester tests that hold
   there, as the `system` stage runs them. The script points `HOME`, `XDG_DATA_HOME`,
-  `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `TMPDIR` at that temporary folder instead.
+  `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR` and `TMPDIR` at that temporary folder
+  instead.
 
   ```sh
   pwsh -NoProfile -File tests/run-checks.ps1 -SkipAnalyzer

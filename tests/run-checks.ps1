@@ -11,7 +11,7 @@
 # Tests tagged Windows run on Windows only, those tagged Linux on Linux only, and the rest on both.
 # -SkipAnalyzer or -SkipPester leaves that step out, and -Filter runs only the tests whose full
 # name matches it, such as -Filter '*Invoke-Native*'. While it runs, LOCALAPPDATA, and on Windows
-# APPDATA, TEMP and TMP, on Linux HOME, XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME and TMPDIR,
+# APPDATA, TEMP and TMP, on Linux HOME, XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR and TMPDIR,
 # are new empty folders inside one scratch folder below the temp folder, which LOCAL_AI_TEST_SCRATCH
 # names, so no test reaches a real install or the user's own folders; tests\TestScratch.ps1 refuses
 # a run without them. That folder is removed at the end and the variables set back. Exits 0 when the
@@ -50,7 +50,7 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) ('localai-checks-' + [guid]::New
 $folders = if ($onWindows) {
     [ordered]@{ LOCALAPPDATA = 'LocalAppData'; APPDATA = 'AppData'; TEMP = 'Temp'; TMP = 'Temp' }
 } else {
-    [ordered]@{ LOCALAPPDATA = 'LocalAppData'; HOME = 'home'; XDG_DATA_HOME = 'share'; XDG_CONFIG_HOME = 'config'; XDG_CACHE_HOME = 'cache'; TMPDIR = 'tmp' }
+    [ordered]@{ LOCALAPPDATA = 'LocalAppData'; HOME = 'home'; XDG_DATA_HOME = 'share'; XDG_CONFIG_HOME = 'config'; XDG_CACHE_HOME = 'cache'; XDG_RUNTIME_DIR = 'runtime'; TMPDIR = 'tmp' }
 }
 $saved = @{}
 foreach ($name in @($folders.Keys) + 'LOCAL_AI_TEST_SCRATCH') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }

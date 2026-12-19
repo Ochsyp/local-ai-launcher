@@ -31,7 +31,7 @@ Describe 'The scratch folder guard (TestScratch.ps1)' {
         [IO.File]::WriteAllText((Join-Path $root '.local-ai-test-scratch'), 'mark')
         $realHome = Join-Path $TestDrive 'real-home'
         $linux = @{ LOCAL_AI_TEST_SCRATCH = $root; HOME = "$root/home"; XDG_DATA_HOME = "$root/share"; XDG_CONFIG_HOME = "$root/config"
-            XDG_CACHE_HOME = "$root/cache"; TMPDIR = "$root/tmp"; LOCALAPPDATA = "$root/LocalAppData" }
+            XDG_CACHE_HOME = "$root/cache"; XDG_RUNTIME_DIR = "$root/runtime"; TMPDIR = "$root/tmp"; LOCALAPPDATA = "$root/LocalAppData" }
         $assert = {
             param([hashtable]$Environment, [string]$Temp = "$root/tmp/", [string]$RealHome = $realHome)
             Assert-LocalAITestScratch -Environment $Environment -RealHome $RealHome -TempPath $Temp -OnWindows $false
@@ -43,7 +43,7 @@ Describe 'The scratch folder guard (TestScratch.ps1)' {
     }
 
     It 'refuses a run with the real <Name>, or without it' -ForEach @(
-        @{ Name = 'HOME' }, @{ Name = 'XDG_DATA_HOME' }, @{ Name = 'XDG_CONFIG_HOME' }, @{ Name = 'XDG_CACHE_HOME' }, @{ Name = 'TMPDIR' }, @{ Name = 'LOCALAPPDATA' }
+        @{ Name = 'HOME' }, @{ Name = 'XDG_DATA_HOME' }, @{ Name = 'XDG_CONFIG_HOME' }, @{ Name = 'XDG_CACHE_HOME' }, @{ Name = 'XDG_RUNTIME_DIR' }, @{ Name = 'TMPDIR' }, @{ Name = 'LOCALAPPDATA' }
     ) {
         $linux[$Name] = $realHome
         { & $assert $linux } | Should -Throw -ExpectedMessage "The tests refuse to run: $Name is '$realHome', which is not inside the scratch folder*run-checks.ps1*"

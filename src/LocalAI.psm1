@@ -834,16 +834,91 @@ function Remove-OldLogs {
     }
 }
 
-# Take the named mutex $Name, waiting up to $TimeoutSeconds. Returns the held Mutex, or $null on
-# timeout; a mutex left behind by a crashed launcher counts as taken. Release it with
-# Exit-LocalAILock on the same thread.
+# Return the name of the lock that keeps launcher runs on the data folder $Root (Get-LocalAIDataRoot unless given) from overlapping: the
+# mutex Local\LocalAILauncher on Windows, and a lock file on Linux. A Local\ mutex holds only inside one terminal session on Linux, and
+# each terminal window is a session of its own, so there every run of this user locks the same file: local-ai-launcher-<hash>.lock in
+# the runtime folder XDG_RUNTIME_DIR, which the system empties at logout and no uninstall deletes, with <hash> from $Root; launcher.lock
+# in $Root when there is no runtime folder of this user (Test-LinuxOwnFolder).
+function Get-LocalAILockName {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [string]$Root = ''
+    )
+    if (Test-LocalAIWindows) { return 'Local\LocalAILauncher' }
+    if (-not $Root) { $Root = Get-LocalAIDataRoot }
+    $Root = [IO.Path]::GetFullPath($Root).TrimEnd('/')
+    $runtime = [string]$env:XDG_RUNTIME_DIR
+    if ($runtime.StartsWith('/') -and (Test-LinuxOwnFolder -Path $runtime)) {
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Root))).Substring(0, 16).ToLowerInvariant()
+        return "$($runtime.TrimEnd('/'))/local-ai-launcher-$hash.lock"
+    }
+    return "$Root/launcher.lock"
+}
+
+# Return the effective user id of this process from /proc/self/status, or $null when it cannot be read. Linux.
+function Get-LinuxUserId {
+    [CmdletBinding()]
+    [OutputType([long])]
+    param()
+    try { $lines = [IO.File]::ReadAllLines('/proc/self/status') } catch { return $null }
+    foreach ($line in $lines) {
+        if ($line -match '^Uid:\s+\d+\s+(\d+)') { return [long]$Matches[1] }
+    }
+    return $null
+}
+
+# Return $true when $Path is a folder that this process's user owns and may read, write and enter, as the XDG Base Directory
+# Specification asks of XDG_RUNTIME_DIR (owned by the user, mode 0700). Gives $false for the runtime folder of another user, which
+# su without - and sudo -E keep in the environment: a lock file the launcher created there would belong to the wrong user. Reads only.
+function Test-LinuxOwnFolder {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$Path
+    )
+    if (-not [IO.Directory]::Exists($Path)) { return $false }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item -or -not $item.PSObject.Properties['UnixStat'] -or -not $item.UnixStat) { return $false }
+    $uid = Get-LinuxUserId
+    if ($null -eq $uid -or [long]$item.UnixStat.UserId -ne $uid) { return $false }
+    $need = [IO.UnixFileMode]'UserRead, UserWrite, UserExecute'
+    return ($item.UnixFileMode -band $need) -eq $need
+}
+
+# Sort the error $ErrorRecord from opening the lock file $Path: 'Held' when another process holds the file (.NET reports the flock that
+# failed as an IOException with HResult 11, EWOULDBLOCK, on Linux, where alone the launcher uses a lock file), 'Missing' when the file
+# or its folder is not there, else the line to stop with, which names the file and the error. With -Line always that line.
+function Get-LocalAILockFileError {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][System.Management.Automation.ErrorRecord]$ErrorRecord,
+        [Parameter(Mandatory)][string]$Path,
+        [switch]$Line
+    )
+    $exception = $ErrorRecord.Exception
+    while ($exception -is [System.Management.Automation.MethodException] -and $exception.InnerException) { $exception = $exception.InnerException }
+    if (-not $Line) {
+        if ($exception -is [System.IO.FileNotFoundException] -or $exception -is [System.IO.DirectoryNotFoundException]) { return 'Missing' }
+        if ($exception -is [System.IO.IOException] -and $exception.HResult -eq 11) { return 'Held' }
+    }
+    return "The launcher cannot use its lock file ${Path}: $($exception.Message) Nothing was changed."
+}
+
+# Take the lock $Name (Get-LocalAILockName unless given), waiting up to $TimeoutSeconds. A $Name that starts with / is a lock file, which
+# Enter-LocalAIFileLock takes; any other is a named mutex. Returns the held Mutex or FileStream, or $null on timeout. A mutex left behind
+# by a crashed launcher counts as taken; the system frees the lock on a file when the process that holds it ends, also by a crash.
+# Release it with Exit-LocalAILock, a mutex on the same thread.
 function Enter-LocalAILock {
     [CmdletBinding()]
-    [OutputType([System.Threading.Mutex])]
+    [OutputType([System.Threading.Mutex], [System.IO.FileStream])]
     param(
-        [string]$Name = 'Local\LocalAILauncher',
+        [string]$Name = '',
         [ValidateRange(0, 86400)][int]$TimeoutSeconds = 0
     )
+    if (-not $Name) { $Name = Get-LocalAILockName }
+    if ($Name.StartsWith('/')) { return Enter-LocalAIFileLock -Path $Name -TimeoutSeconds $TimeoutSeconds }
     $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList $false, $Name
     try {
         if ($mutex.WaitOne([TimeSpan]::FromSeconds($TimeoutSeconds))) { return $mutex }
@@ -854,26 +929,83 @@ function Enter-LocalAILock {
     return $null
 }
 
-# Release and dispose a mutex taken by Enter-LocalAILock. $null is ignored, so a caller can pass
-# the result of a timed-out Enter-LocalAILock unchanged.
+# Lock the file $Path, creating it (mode 600) and its folder when missing, and return the open FileStream, or $null once $TimeoutSeconds
+# have passed. On Linux .NET locks a file opened without sharing for the whole file (flock), so a second process, in any session, fails
+# to open it until the first one closes it or ends. Tries every 100 ms and for at least 1 s: a status run beside this one opens the file
+# for a moment (Test-LocalAILockHeld). Throws when the folder disappears while this run waits, and with a line that names the file on
+# any other error than another holder (Get-LocalAILockFileError).
+function Enter-LocalAIFileLock {
+    [CmdletBinding()]
+    [OutputType([System.IO.FileStream])]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [ValidateRange(0, 86400)][int]$TimeoutSeconds = 0
+    )
+    $folder = Split-Path -Parent $Path
+    try {
+        $null = [IO.Directory]::CreateDirectory($folder)
+    } catch {
+        throw (Get-LocalAILockFileError -ErrorRecord $_ -Path $Path -Line)
+    }
+    $options = New-Object -TypeName System.IO.FileStreamOptions
+    $options.Mode = [IO.FileMode]::OpenOrCreate
+    $options.Access = [IO.FileAccess]::ReadWrite
+    $options.Share = [IO.FileShare]::None
+    if (-not (Test-LocalAIWindows)) { $options.UnixCreateMode = [IO.UnixFileMode]'UserRead, UserWrite' }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $limit = [Math]::Max($TimeoutSeconds, 1)
+    $stream = $null
+    while (-not $stream -and $timer.Elapsed.TotalSeconds -lt $limit) {
+        try {
+            $stream = New-Object -TypeName System.IO.FileStream -ArgumentList $Path, $options
+        } catch {
+            $kind = Get-LocalAILockFileError -ErrorRecord $_ -Path $Path
+            if ($kind -eq 'Missing') {
+                throw ("The folder $folder of the lock file was deleted while this run waited for the run before it, as an uninstall with -RemoveData " +
+                    'or the end of the login session does. Nothing was changed. Run the command again.')
+            }
+            if ($kind -ne 'Held') { throw $kind }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+    return $stream
+}
+
+# Release and dispose a lock taken by Enter-LocalAILock: a mutex or a lock file. $null is ignored, so a caller can pass the result of
+# a timed-out Enter-LocalAILock unchanged.
 function Exit-LocalAILock {
     [CmdletBinding()]
     param(
-        [System.Threading.Mutex]$Mutex
+        [System.IDisposable]$Lock
     )
-    if ($null -eq $Mutex) { return }
-    try { $Mutex.ReleaseMutex() } finally { $Mutex.Dispose() }
+    if ($null -eq $Lock) { return }
+    try { if ($Lock -is [System.Threading.Mutex]) { $Lock.ReleaseMutex() } } finally { $Lock.Dispose() }
 }
 
-# Return $true when the named mutex $Name exists, that is while another launcher run holds it or
-# waits for it, without taking it, so a start beside this run is never refused. Windows deletes the
-# mutex when the last process with a handle to it exits.
+# Return $true when another launcher run holds the lock $Name (Get-LocalAILockName unless given), without waiting for it, so a start
+# beside this run is never refused. A named mutex counts while another run holds it or waits for it: Windows deletes it when the last
+# process with a handle to it exits. A lock file (a $Name that starts with /) counts while another run holds it; the probe opens it for
+# a moment with shared access, which a run that takes the lock then waits out (Enter-LocalAIFileLock), and creates nothing; any other
+# error than another holder or a missing file stops it with a line that names the file (Get-LocalAILockFileError).
 function Test-LocalAILockHeld {
     [CmdletBinding()]
     [OutputType([bool])]
     param(
-        [string]$Name = 'Local\LocalAILauncher'
+        [string]$Name = ''
     )
+    if (-not $Name) { $Name = Get-LocalAILockName }
+    if ($Name.StartsWith('/')) {
+        try {
+            $file = New-Object -TypeName System.IO.FileStream -ArgumentList $Name, ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]::ReadWrite)
+        } catch {
+            $kind = Get-LocalAILockFileError -ErrorRecord $_ -Path $Name
+            if ($kind -eq 'Missing') { return $false }
+            if ($kind -eq 'Held') { return $true }
+            throw $kind
+        }
+        $file.Dispose()
+        return $false
+    }
     $mutex = $null
     if (-not [System.Threading.Mutex]::TryOpenExisting($Name, [ref]$mutex)) { return $false }
     $mutex.Dispose()
@@ -11609,8 +11741,8 @@ function Invoke-LauncherHandover {
             $hold.Transcribing = $false
             try { $null = Stop-Transcript } catch { Write-Verbose "The transcript was stopped already: $($_.Exception.Message)" }
         }
-        Exit-LocalAILock -Mutex $hold.Mutex
-        $hold.Mutex = $null
+        Exit-LocalAILock -Lock $hold.Lock
+        $hold.Lock = $null
     }
     $code = Invoke-LauncherChild -Script $Script -ArgumentList $ArgumentList
     if (@(0, 1, 2) -notcontains $code) {
@@ -12166,7 +12298,8 @@ function Get-LocalAIVerb {
     }
 }
 
-# Run one launcher verb: call its module function with a context table, under the single-instance lock as its Lock says, with a transcript in Root\logs,
+# Run one launcher verb: call its module function with a context table, under the single-instance lock $LockName (Get-LocalAILockName for Root unless
+# given) as its Lock says, with a transcript in Root\logs,
 # or in %TEMP% for status and uninstall. On Linux a verb whose Linux is $false is refused first. Root is Get-LocalAIDataRoot unless given; settings.psd1
 # lies in $ConfigRoot, which is Root when Root is given, else Get-LocalAIConfigRoot. Unless its Redirected is Warn, the verb is refused first when $LocalAppData or the known folder $ShellLocalAppData
 # is redirected into an app package's store, or Root has a private copy there. update starts with the launcher's own release (Invoke-LauncherSelfUpdate, or
@@ -12189,14 +12322,14 @@ function Invoke-LocalAI {
         [string]$Root = '',
         [string]$ConfigRoot = '',
         [string]$DefaultsPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'config\defaults.psd1'),
-        [string]$LockName = 'Local\LocalAILauncher',
+        [string]$LockName = '',
         [string]$LocalAppData = $env:LOCALAPPDATA,
         [string]$AppData = $env:APPDATA,
         [string]$ShellLocalAppData = [Environment]::GetFolderPath('LocalApplicationData')
     )
     $transcript = $null
     # The lock and whether the transcript runs, in a table, so that a handover to another launcher version (Invoke-LauncherHandover) can end both first.
-    $hold = @{ Mutex = $null; Transcribing = $false }
+    $hold = @{ Lock = $null; Transcribing = $false }
     try {
         $verbs = Get-LocalAIVerb
         $Verb = $Verb.ToLowerInvariant()
@@ -12258,17 +12391,21 @@ function Invoke-LocalAI {
         }
 
         # A second start gives up at once; status, which only reads, runs beside another run; the other verbs queue behind it.
+        if (-not $LockName) { $LockName = Get-LocalAILockName -Root $paths.Root }
         $lockHeld = $false
         if ($spec.Lock -eq 'Probe') {
             $lockHeld = Test-LocalAILockHeld -Name $LockName
+        } elseif ($spec.TranscriptInTemp -and $LockName.StartsWith('/') -and -not [IO.Directory]::Exists((Split-Path -Parent $LockName))) {
+            # Without a runtime folder the lock file lies in Root, and every run that locks it creates Root first. So while Root is missing no
+            # run holds the lock, and uninstall, which writes nothing below Root, runs without creating Root only to lock a file in it.
         } else {
-            $hold.Mutex = Enter-LocalAILock -Name $LockName -TimeoutSeconds 0
-            if (-not $hold.Mutex) {
+            $hold.Lock = Enter-LocalAILock -Name $LockName -TimeoutSeconds 0
+            if (-not $hold.Lock) {
                 if ($spec.Lock -eq 'Fail') { throw 'Another launcher run is active. Wait for it to finish, then try again.' }
                 # -Json output holds one JSON document and nothing else.
                 if (-not $Json) { Write-Host 'Another launcher run is active; waiting up to 300 s for it to finish...' }
-                $hold.Mutex = Enter-LocalAILock -Name $LockName -TimeoutSeconds 300
-                if (-not $hold.Mutex) { throw 'Another launcher run held the lock for 300 s. Try again once it has finished.' }
+                $hold.Lock = Enter-LocalAILock -Name $LockName -TimeoutSeconds 300
+                if (-not $hold.Lock) { throw 'Another launcher run held the lock for 300 s. Try again once it has finished.' }
             }
         }
 
@@ -12366,7 +12503,7 @@ function Invoke-LocalAI {
         if ($hold.Transcribing) {
             try { $null = Stop-Transcript } catch { Write-Warning "Could not stop the transcript: $($_.Exception.Message)" }
         }
-        Exit-LocalAILock -Mutex $hold.Mutex
+        Exit-LocalAILock -Lock $hold.Lock
     }
     # Reached only when start printed that a newer launcher is out and ends with 0, which local-ai.cmd does not pause after: the window a Start menu shortcut
     # opened stays open to read that line. It waits only here, after the lock is released, so no other run waits for the lock while this one waits for a key.
