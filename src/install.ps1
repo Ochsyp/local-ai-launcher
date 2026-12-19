@@ -11,7 +11,7 @@
 # menu entries. Every release attaches this file as its asset install.ps1. Run it as a file, or
 # from the web as docs\install.md shows:
 #   powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 [-Tag vX.Y.Z] [-AddToPath] [-Shortcuts]
-#   pwsh -NoProfile -File ./install.ps1 [-Tag vX.Y.Z] [-AddToPath] [-Shortcuts]   (Linux, PowerShell 7)
+#   pwsh -NoProfile -File ./install.ps1 [-Tag vX.Y.Z] [-AddToPath] [-Shortcuts]   (Linux, PowerShell 7.5 or later)
 #   irm https://github.com/Ochsyp/local-ai-launcher/releases/download/vX.Y.Z/install.ps1 | iex
 #   & ([scriptblock]::Create((irm <that address>))) -Tag vX.Y.Z -AddToPath
 # Because it may run under iex, it never calls exit, which would close the window, never reads its

@@ -12288,6 +12288,23 @@ function Start-LauncherCleanup {
     return $log
 }
 
+# Return why the PowerShell of edition $Edition and version $Version cannot run the launcher, or '' when it can. PowerShell 7 before 7.5 has no
+# ConvertFrom-Json -DateKind, so it ignores the module's default for it and reads a time in a state file as a [datetime]: a cut-off in
+# install-stamp.json then never equals its pin, and Write-LocalAIState refuses it. This holds for PowerShell 7 on Windows too. Windows PowerShell 5.1
+# keeps such a time as text. Pure.
+function Get-LocalAIPowerShellProblem {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [string]$Edition = $PSVersionTable.PSEdition,
+        [object]$Version = $PSVersionTable.PSVersion
+    )
+    if ($Edition -ne 'Core') { return '' }
+    $running = [version]"$($Version.Major).$($Version.Minor)"
+    if ($running -ge [version]'7.5') { return '' }
+    return "local-ai needs PowerShell 7.5 or later, but this is PowerShell $Version. Install a newer PowerShell, then run it again. Nothing was changed."
+}
+
 # Return the launcher verbs: the module function each runs, the switches it accepts, whether it
 # still runs when settings fail to load (Settings is then $null and SettingsError says why), whether its
 # transcript goes to %TEMP%, how it takes the single-instance lock (Lock) and Redirected. Every verb runs on Windows and Linux.
@@ -12310,7 +12327,7 @@ function Get-LocalAIVerb {
 
 # Run one launcher verb: call its module function with a context table, under the single-instance lock $LockName (Get-LocalAILockName for Root unless
 # given) as its Lock says, with a transcript in Root\logs,
-# or in %TEMP% for status and uninstall. On Linux a verb whose Linux is $false is refused first. Root is Get-LocalAIDataRoot unless given; settings.psd1
+# or in %TEMP% for status and uninstall. A PowerShell that Get-LocalAIPowerShellProblem names is refused first. Root is Get-LocalAIDataRoot unless given; settings.psd1
 # lies in $ConfigRoot, which is Root when Root is given, else Get-LocalAIConfigRoot. Unless its Redirected is Warn, the verb is refused first when $LocalAppData or the known folder $ShellLocalAppData
 # is redirected into an app package's store, or Root has a private copy there. update starts with the launcher's own release (Invoke-LauncherSelfUpdate, or
 # Invoke-LauncherRollback with -Rollback), which may hand the run over to another version; -ActivateLauncher <tag> marks the run handed over to.
@@ -12341,6 +12358,8 @@ function Invoke-LocalAI {
     # The lock and whether the transcript runs, in a table, so that a handover to another launcher version (Invoke-LauncherHandover) can end both first.
     $hold = @{ Lock = $null; Transcribing = $false }
     try {
+        $problem = Get-LocalAIPowerShellProblem
+        if ($problem) { throw $problem }
         $verbs = Get-LocalAIVerb
         $Verb = $Verb.ToLowerInvariant()
         if (-not $verbs.ContainsKey($Verb)) {
