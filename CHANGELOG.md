@@ -7,6 +7,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-19
+
 ### Changed
 
 - Repository standard 2.2.2: the copies and blocks of this release.
@@ -624,7 +626,8 @@ service that an earlier start left running keeps the environment it started with
   folder of the working folder. SECURITY.md describes what this trusts, also for
   `Launcher.Repo` and the one-liner.
 
-[Unreleased]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.1.1...v1.2.0
