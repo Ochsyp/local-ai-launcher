@@ -161,9 +161,8 @@ How they are built:
 - The build signs a build provenance attestation for each of the three files, through Sigstore's
   public-good instance, recorded in its public transparency log.
 - GitHub records a release attestation for each published release.
-- `SHA256SUMS` and the manifest in the zip come with the release itself, so they are no
-  signature; [Launcher updates](../SECURITY.md#launcher-updates) says what they catch. The
-  attestations show where the files came from.
+- `SHA256SUMS` and the manifest in the zip come with the release itself, so they show a damaged
+  download but are no signature; the attestations show where the files came from.
 
 To check a download, compare its SHA-256 with the line in `SHA256SUMS`. Put the release's
 version in place of `X.Y.Z`; this prints `True` when they match:

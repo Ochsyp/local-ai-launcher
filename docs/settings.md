@@ -123,7 +123,7 @@ Open WebUI, ComfyUI and the image gate get an allow-list. Of the variables that 
 the window that runs `start` or `update`, each inherits only these, besides those the launcher
 sets for it:
 
-- All three: what Windows and Python need, listed below the list.
+- All three: what Windows and Python need, listed below.
 - Open WebUI also: `HF_HOME`, `HF_HUB_CACHE`, `HUGGINGFACE_HUB_CACHE`, `XDG_CACHE_HOME` and
   `SENTENCE_TRANSFORMERS_HOME`, which say where its embedding model is kept, and
   `HF_HUB_OFFLINE`.

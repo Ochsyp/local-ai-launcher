@@ -186,8 +186,8 @@ When an earlier step failed, uninstall keeps the launcher, so that you can run i
 - Open WebUI's data folder: accounts, chats, uploads, knowledge and its secret key;
 - the ComfyUI checkout, with its models and output, only when `install` cloned it;
 - `%LOCALAPPDATA%\local-ai`: `settings.psd1`, the state files, the logs and Open WebUI's
-  backups. When uninstall keeps an Ollama app the launcher started running, as `stop` would,
-  it says so: once `state.json` is gone, quit that app from its tray icon.
+  backups. When uninstall leaves running an Ollama app that the launcher started, as `stop`
+  would, it says so: once `state.json` is gone, quit that app from its tray icon.
 
 It never deletes:
 
@@ -220,7 +220,7 @@ that runs, the new download would take that version's folder. So `update` change
 says to run `local-ai stop`, then `local-ai install`.
 
 **Node.js.** With the file tools on, `update` brings Node.js to its pin as part of the file
-tools, and deletes the old folder once the check of the stack has passed.
+tools, and deletes the old folder as it does for uv and Ollama.
 
 **Uninstall.** After the uv tools, the alias and the `ollama serve` the launcher started,
 `uninstall` deletes the uv, Ollama and Node.js folders that `install` downloaded. It keeps them when an
@@ -232,7 +232,8 @@ For a release install, `uninstall` then deletes the link `~/.local/bin/local-ai`
 to the launcher's shim, and the launcher's folder at once. Linux lets it delete the files of the
 version that runs.
 
-`uninstall -RemoveData` also deletes `~/.config/local-ai`, which holds `settings.psd1`. It
+`uninstall -RemoveData` deletes `~/.local/share/local-ai` in place of `%LOCALAPPDATA%\local-ai`,
+and also `~/.config/local-ai`, which holds `settings.psd1`. It
 deletes no folder that:
 
 - has a symbolic link on its path;

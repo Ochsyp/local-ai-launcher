@@ -65,8 +65,8 @@ tools and functions, so a tool that reads its environment cannot reveal it. Two 
   It can still read your user variables in the registry (`HKCU\Environment`) and the files of
   your account, such as hf's token file and `files.key`.
 - Ollama gets no allow-list. The Ollama app that the launcher starts, itself or through
-  `ollama list`, with its server, and on Linux its `ollama serve` inherit all of the
-  window's environment, the app until it quits. An app that already ran keeps the one it started with.
+  `ollama list`, and its server inherit all of the window's environment until the app quits.
+  So does the `ollama serve` the launcher runs on Linux. An app that already ran keeps its own.
   [The Ollama app](docs/services.md#the-ollama-app) says when `local-ai stop` quits it.
 
 ## Secrets
@@ -77,8 +77,8 @@ tools and functions, so a tool that reads its environment cannot reveal it. Two 
   folder; [Where data lives](docs/reference.md#where-data-lives) lists every location.
 - `%LOCALAPPDATA%\local-ai\backups`, on Linux `~/.local/share/local-ai/backups`, holds copies of
   `webui.db` and `.webui_secret_key`: those that `update` and `install` make, and the data a
-  rollback moves aside. Treat that folder as secret.
-- `.gitignore` blocks `.env` files but `.env.example`, `webui.db` with its `-wal`, `-shm` and
+  rollback moves aside. Treat that folder as secret. `uninstall -RemoveData` deletes it.
+- `.gitignore` blocks `.env` files (not `.env.example`), `webui.db` with its `-wal`, `-shm` and
   `-journal` files, `.webui_secret_key` and `files.key`, should a data folder land here.
 
 The packaged-app check in [Where to run it](docs/install.md#where-to-run-it) keeps the launcher's
