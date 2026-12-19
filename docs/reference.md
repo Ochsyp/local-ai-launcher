@@ -55,7 +55,8 @@ One run at a time:
 - `status` runs beside any of them.
 
 On Linux the lock is a file, which [Where data lives](#where-data-lives) names, so it holds
-across terminal windows. The system frees it when a run ends, also after a crash.
+across terminal windows. The system releases the lock when a run ends, also after a crash; the
+file itself stays.
 
 ## Exit codes
 

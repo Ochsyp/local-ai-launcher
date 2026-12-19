@@ -222,11 +222,11 @@ says to run `local-ai stop`, then `local-ai install`.
 **Node.js.** With the file tools on, `update` brings Node.js to its pin as part of the file
 tools, and deletes the old folder as it does for uv and Ollama.
 
-**Uninstall.** After it removes the uv tools and the model `local-chat`, and stops the
-`ollama serve` the launcher started, `uninstall` deletes the uv, Ollama and Node.js folders that `install` downloaded. It keeps them when an
-earlier step failed, since the next run needs them. A tool folder whose `local-ai-tool.json`
-does not read stays, and `uninstall` names it. Ollama's models in `~/.ollama` and uv's cache
-and Pythons stay, and `uninstall` says where.
+**Uninstall.** After it removes the uv tools and the alias that `Model.Alias` names, and stops the
+`ollama serve` the launcher started, `uninstall` deletes the uv, Ollama and Node.js folders that
+`install` downloaded. It keeps them when an earlier step failed, since the next run needs them.
+A tool folder whose `local-ai-tool.json` does not read stays, and `uninstall` names it. Ollama's
+models in `~/.ollama` and uv's cache and Pythons stay, and `uninstall` says where.
 
 For a release install, `uninstall` then deletes the link `~/.local/bin/local-ai` when it leads
 to the launcher's shim, and the launcher's folder at once. Linux lets it delete the files of the

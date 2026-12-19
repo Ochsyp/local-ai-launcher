@@ -83,8 +83,7 @@ that app again. This includes:
   - it runs in another Windows session, whose windows `stop` cannot see.
 
 **Another Ollama server.** To point `Ollama.Url` at another server, set `OLLAMA_HOST` to the same
-server too. Then run `local-ai stop` in a new window
-before `start` or `update`.
+server too. Then run `local-ai stop` in a new window before `start` or `update`.
 
 - Until then `status` names the app the launcher recorded for the old server, and `stop` quits
   it.
