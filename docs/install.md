@@ -152,9 +152,8 @@ other development files stay in the repository.
 How they are built:
 
 - `.github/workflows/release.yml` builds each release on GitHub's hosted runners from a commit
-  on `main`, and only as a draft. The maintainer reviews and publishes it; publishing creates the
-  tag `vX.Y.Z` on that commit. A published release is immutable: its files and its tag cannot
-  change.
+  on `main`, as a draft. CONTRIBUTING.md, linked at the end of this section, says how a draft is
+  reviewed and published. A published release is immutable: its files and its tag cannot change.
 - Each job gets only the permissions it needs. The job that writes the draft checks out only the
   standard's `.github/standard/bin` of that commit and runs its `release-draft`, never the
   launcher's own code or the build.

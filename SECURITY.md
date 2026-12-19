@@ -73,8 +73,8 @@ tools and functions, so a tool that reads its environment cannot reveal it. Two 
 
 - Nothing secret is stored in this repository. `hf download` reads `HF_TOKEN` from the
   environment or from hf's own token file; the launcher never puts it on a command line.
-- Open WebUI's signing key `.webui_secret_key` and its database `webui.db` live in its data
-  folder; [Where data lives](docs/reference.md#where-data-lives) lists every location.
+- Open WebUI's signing key `.webui_secret_key` and its database `webui.db`:
+  [Where data lives](docs/reference.md#where-data-lives) gives their folder.
 - `%LOCALAPPDATA%\local-ai\backups`, on Linux `~/.local/share/local-ai/backups`, holds copies of
   `webui.db` and `.webui_secret_key`: those that `update` and `install` make, and the data a
   rollback moves aside. Treat that folder as secret. `uninstall -RemoveData` deletes it.
@@ -86,8 +86,8 @@ files out of an app's private store. It is not a security control.
 
 ## Launcher updates
 
-`local-ai update` and the check that `start` runs trust the releases of `Launcher.Repo`
-(`Ochsyp/local-ai-launcher` by default). `install.ps1` always installs those of
+`local-ai update` and the check that `start` runs trust the releases of `Launcher.Repo`.
+`install.ps1` always installs those of
 `Ochsyp/local-ai-launcher`, and checks a release as `update` does;
 [The launcher](docs/updates.md#the-launcher) lists those checks. That trust rests on these points:
 

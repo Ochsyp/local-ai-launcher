@@ -173,8 +173,8 @@ CI adds the rest:
   - the privacy rules over the tree, and the documents against `docs/writing.md`;
   - `VERSION` against `CHANGELOG.md`, and the pull request's title and changelog entry.
 - The `secret-scan` workflow runs the job `scan`.
-- `release.yml` runs its dry run for a pull request that touches the release files, which
-  [Releasing](#releasing) lists. A change to `.github/scripts/` alone gets no dry run;
+- [Releasing](#releasing) says when `release.yml` runs its dry run on a pull request. A change to
+  `.github/scripts/` alone gets no dry run;
   `tests/Release.Tests.ps1` checks it. Nor does a change to `src/`, `config/` or `docs/`, although
   they ship in the zip; the release run on `main` builds them before anything is drafted. The
   config among the release files is `.github/standard.conf`, not `config/`.

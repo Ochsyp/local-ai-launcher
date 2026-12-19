@@ -120,9 +120,8 @@ in SECURITY.md says what that protects.
 mcpo and the files server inherit only the environment variables that Windows, Python and
 Node.js need. Their list is fixed, and neither `InheritEnvironment` setting adds to it.
 
-Open WebUI, ComfyUI and the image gate get an allow-list. Of the variables that hold a value in
-the window that runs `start` or `update`, each inherits only these, besides those the launcher
-sets for it:
+From the window that runs `start` or `update`, Open WebUI, ComfyUI and the image gate each
+inherit only these variables, when they hold a value, besides those the launcher sets:
 
 - All three: what Windows and Python need, listed below.
 - Open WebUI also: `HF_HOME`, `HF_HUB_CACHE`, `HUGGINGFACE_HUB_CACHE`, `XDG_CACHE_HOME` and

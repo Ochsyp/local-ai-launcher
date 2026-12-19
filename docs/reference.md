@@ -56,7 +56,7 @@ One run at a time:
 
 On Linux the lock is a file, so it holds across terminal windows;
 [Where data lives](#where-data-lives) names it. The system releases the lock when a run ends,
-also after a crash; the file itself stays.
+also after a crash.
 
 ## Exit codes
 
@@ -111,8 +111,8 @@ Shortcuts that point at a git clone or another folder stay as they are.
 `XDG_DATA_HOME`: `local-ai-start.desktop`, `local-ai-stop.desktop`, `local-ai-status.desktop` and
 `local-ai-update.desktop`. Desktop menus list them by the same names as on Windows.
 
-- Each runs `local-ai` with its verb in a terminal: the clone's, or for a release install the
-  shim in the install folder.
+- Each runs `local-ai` with its verb in a terminal, chosen as for the Windows shortcuts above: for
+  a release install the shim in the install folder.
 - The terminal waits for Enter after `status`, after `update` and after any exit code other
   than 0.
 - Each entry records the `local-ai` it runs in `X-LocalAI-Target`, which `update` reads to find
@@ -182,9 +182,9 @@ Nothing is written inside this repository, or inside the folder of a release ver
 | Data | Location |
 |---|---|
 | A release install: `local-ai.cmd`, `current` and the versions in `versions` | `%LOCALAPPDATA%\Programs\local-ai-launcher`, on Linux `~/.local/share/local-ai-launcher` with the shim `local-ai` |
-| On Windows, the launcher's settings, `state.json`, `install-stamp.json`, logs (see [Logs](#logs)), backups, `files.key`, the files server | `%LOCALAPPDATA%\local-ai` |
+| On Windows, the launcher's settings, `state.json`, `install-stamp.json`, logs (see [Logs](#logs)), `files.key`, the files server | `%LOCALAPPDATA%\local-ai` |
 | On Linux, the launcher's settings `settings.psd1` and `local-chat.Modelfile` | `~/.config/local-ai` |
-| On Linux, `state.json`, `install-stamp.json`, logs (see [Logs](#logs)), backups, `files.key`, the files server | `~/.local/share/local-ai` |
+| On Linux, `state.json`, `install-stamp.json`, logs (see [Logs](#logs)), `files.key`, the files server | `~/.local/share/local-ai` |
 | Open WebUI's backups | `%LOCALAPPDATA%\local-ai\backups`, on Linux `~/.local/share/local-ai/backups` |
 | On Linux, the uv, Ollama and Node.js that `install` downloads | `~/.local/share/local-ai/tools` |
 | Open WebUI's database, uploads and secret key | `%LOCALAPPDATA%\open-webui` (`OpenWebUI.DataDir`), on Linux `~/.local/share/open-webui` |
@@ -192,13 +192,14 @@ Nothing is written inside this repository, or inside the folder of a release ver
 | Open WebUI's embedding model, downloaded at its first start | `%USERPROFILE%\.cache\huggingface`, on Linux `~/.cache/huggingface` |
 | ComfyUI, its `.venv` and the checkpoint | `%USERPROFILE%\ComfyUI` (`ComfyUI.Dir`), on Linux `~/ComfyUI` |
 | The chat model | Ollama's store (`OLLAMA_MODELS`, else `%USERPROFILE%\.ollama\models`, on Linux `~/.ollama/models`) |
-| On Linux, the lock that keeps runs apart | `local-ai-launcher-<hash>.lock` in the runtime folder `$XDG_RUNTIME_DIR`, where it stays until you log out; without a runtime folder of your own, `~/.local/share/local-ai/launcher.lock` |
+| On Linux, the lock that keeps runs apart | `local-ai-launcher-<hash>.lock` in the runtime folder `$XDG_RUNTIME_DIR`, where the file stays until you log out; without a runtime folder of your own, `~/.local/share/local-ai/launcher.lock`, which stays |
 | Start menu shortcuts | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI`, on Linux the menu entries in `~/.local/share/applications/local-ai` |
 
 On Linux, the launcher's own folders follow the XDG variables when one holds a full path:
 `~/.config/local-ai` moves below `XDG_CONFIG_HOME`, and its folders in `~/.local/share` move
-below `XDG_DATA_HOME`. These are its release install and its data, and Open WebUI's data and the
-menu entries while `OpenWebUI.DataDir` and the shortcuts folder keep their defaults.
+below `XDG_DATA_HOME`. These are its release install and its data folder, with `tools`, `backups`
+and the fallback lock. Open WebUI's data and the menu entries follow too, while
+`OpenWebUI.DataDir` and the shortcuts folder keep their defaults.
 
 On Linux the launcher creates its data folder and the `backups` folder in it for your user alone
 (mode 0700). They hold `files.key` and the backups that [Secrets](../SECURITY.md#secrets) calls

@@ -57,7 +57,6 @@ On Linux the same check runs with these differences:
 - `Files.Root` must be a full path that starts with `/`, and must not be `/`;
 - your home folder takes the place of `%USERPROFILE%`, and `~/.local/share/local-ai` that of
   `%LOCALAPPDATA%\local-ai`;
-- a symbolic link on its path counts as a link;
 - it must hold no mount point, since a file system or folder mounted inside it is no link the
   files server could refuse;
 - paths compare with case, and no name is refused as a device name.
