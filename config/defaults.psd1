@@ -22,8 +22,9 @@
 
     Ollama    = @{
         # Empty: taken from OLLAMA_HOST (process, then User scope), else http://127.0.0.1:11434,
-        # with 0.0.0.0 and :: mapped to 127.0.0.1. The launcher never sets OLLAMA_HOST itself, and
-        # the ollama program that install runs for pull and create always follows OLLAMA_HOST.
+        # with 0.0.0.0 and :: mapped to 127.0.0.1. On Windows the launcher never sets OLLAMA_HOST; on
+        # Linux it sets it only for the ollama serve that it runs itself, to this URL's loopback address
+        # and port. The ollama program that install runs for pull and create always follows OLLAMA_HOST.
         Url = ''
     }
 

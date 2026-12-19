@@ -176,7 +176,8 @@ CI adds the rest:
 - `release.yml` runs its dry run for a pull request that touches the release files, which
   [Releasing](#releasing) lists. A change to `.github/scripts/` alone gets no dry run;
   `tests/Release.Tests.ps1` checks it. Nor does a change to `src/`, `config/` or `docs/`, although
-  they ship in the zip; the release run on `main` builds them before anything is drafted.
+  they ship in the zip; the release run on `main` builds them before anything is drafted. The
+  config among the release files is `.github/standard.conf`, not `config/`.
 
 CI fails on any skipped bats test. A Pester test skips only where the runner lacks what it needs,
 such as 8.3 short names. The Pester summary line shows how many skipped.

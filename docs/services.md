@@ -37,17 +37,27 @@ flowchart LR
    over stdio, not over a port.
 4. A coding tool talks to Ollama's `/v1` endpoint directly.
 
-**Ollama's address.** Ollama is the exception to the loopback addresses: the Ollama app chooses
-its own bind address, and the launcher never sets `OLLAMA_HOST`. `install`, `start` and `status`
-warn when Ollama listens beyond loopback. If that happens:
+**Ollama's address.** Ollama is the exception to the loopback addresses. On Windows the Ollama
+app chooses its own bind address, and the launcher never sets `OLLAMA_HOST` there. On Linux the
+`ollama serve` that the launcher runs gets `OLLAMA_HOST` set to the loopback address and port of
+`Ollama.Url`. `install`, `start` and `status` warn when Ollama listens beyond loopback. If that
+happens on Windows:
 
 1. turn off *Expose Ollama to the network* in the Ollama app's settings;
 2. make sure `OLLAMA_HOST` is unset or names `127.0.0.1`;
 3. then quit and restart the app.
 
+On Linux the warning is about an Ollama the launcher did not start, such as a system service
+whose `OLLAMA_HOST` names `0.0.0.0`. Set that service's `OLLAMA_HOST` to `127.0.0.1`, or remove
+it, and restart the service.
+
 ## The Ollama app
 
-The launcher never runs `ollama serve`. When Ollama does not answer, `install`, `start`,
+This section is about Windows. On Linux there is no app: when Ollama does not answer, `install`,
+`start`, `update` and `uninstall` run `ollama serve` themselves, as
+[On Linux](../README.md#on-linux) in the README says.
+
+On Windows the launcher never runs `ollama serve`. When Ollama does not answer, `install`, `start`,
 `update` and `uninstall` start the Ollama app hidden, as the `ollama` program does:
 `ollama app.exe --hide --fast-startup` from the folder of `ollama.exe`. When the app is not
 there, they run `ollama list` instead. They start nothing and only wait in these cases:

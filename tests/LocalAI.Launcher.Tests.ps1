@@ -2795,6 +2795,21 @@ Describe 'The release install on Linux' -Tag 'Linux' {
         Invoke-ModuleFunction 'Get-LauncherBinLink' @{ HomeFolder = '' } | Should -BeNullOrEmpty
     }
 
+    It 'refuses PowerShell <Version> before it changes anything, as the launcher needs 7.5' -ForEach @(
+        @{ Version = '7.0.0' }, @{ Version = '7.4.6' }, @{ Version = '6.2.7' }
+    ) {
+        $data = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        { Install-LauncherFromRelease -PowerShellVersion ([version]$Version) -DataHome $data -HomeFolder '/test-home' 6>$null } |
+            Should -Throw -ExpectedMessage "install.ps1 needs PowerShell 7.5 or later on Linux, but this is PowerShell $Version. Install a newer PowerShell, then run it again. Nothing was changed."
+        Test-Path -LiteralPath $data | Should -BeFalse
+    }
+
+    It 'goes past the version check in PowerShell <Version>' -ForEach @(@{ Version = '7.5.0' }, @{ Version = '7.6.1' }, @{ Version = '8.0.0' }) {
+        # Without a data folder it stops at the next check, which shows that the version passed.
+        { Install-LauncherFromRelease -PowerShellVersion ([version]$Version) -DataHome '' 6>$null } |
+            Should -Throw -ExpectedMessage 'HOME is not a full path and XDG_DATA_HOME is not set*'
+    }
+
     It 'extracts a zip with forward slashes into folders, and stages a release without Unblock-File, which Linux does not need' {
         $work = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $work

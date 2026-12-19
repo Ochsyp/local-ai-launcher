@@ -977,17 +977,22 @@ function Resolve-LinuxRealPath {
             [AllowEmptyString()][AllowNull()][string]$LocalAppData = $env:LOCALAPPDATA,
             [AllowEmptyString()][AllowNull()][string]$ShellLocalAppData = [Environment]::GetFolderPath('LocalApplicationData'),
             [AllowEmptyString()][AllowNull()][string]$DataHome = (Get-LauncherDataHome),
-            [AllowEmptyString()][AllowNull()][string]$HomeFolder = [Environment]::GetEnvironmentVariable('HOME')
+            [AllowEmptyString()][AllowNull()][string]$HomeFolder = [Environment]::GetEnvironmentVariable('HOME'),
+            # The PowerShell that runs this; the tests give another.
+            [object]$PowerShellVersion = $PSVersionTable.PSVersion
         )
         $onWindows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
         # Windows PowerShell 5.1 knows no $IsLinux, which is $null there.
         $onLinux = -not $onWindows -and (Test-Path -LiteralPath 'variable:IsLinux') -and $IsLinux
         if (-not $onWindows -and -not $onLinux) { throw 'install.ps1 installs the launcher on Windows and Linux only. Nothing was changed.' }
-        $running = $PSVersionTable.PSVersion
+        $running = $PowerShellVersion
         if ($onWindows -and ($running.Major -lt 5 -or ($running.Major -eq 5 -and $running.Minor -lt 1))) {
             throw "install.ps1 needs Windows PowerShell 5.1 or later, but this is PowerShell $running. Nothing was changed."
         }
-        if ($onLinux -and $running.Major -lt 7) { throw "install.ps1 needs PowerShell 7 on Linux, but this is PowerShell $running. Nothing was changed." }
+        # The launcher reads its JSON files with ConvertFrom-Json -DateKind, which PowerShell 7.5 brought.
+        if ($onLinux -and ($running.Major -lt 7 -or ($running.Major -eq 7 -and $running.Minor -lt 5))) {
+            throw "install.ps1 needs PowerShell 7.5 or later on Linux, but this is PowerShell $running. Install a newer PowerShell, then run it again. Nothing was changed."
+        }
 
         if ($onWindows) {
             # Probe both, as local-ai does for its verbs: the container redirects the known folder even while %LOCALAPPDATA% names another one.

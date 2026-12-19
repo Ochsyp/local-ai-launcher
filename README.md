@@ -19,8 +19,8 @@ The stack:
 
 ## Who it is for
 
-It assumes a single-user Windows 10 or 11 PC that you trust. The stack is not for sharing over a
-network.
+It assumes a single-user Windows 10 or 11 or Linux PC that you trust. The stack is not for sharing
+over a network.
 
 ## What you need
 
@@ -144,7 +144,7 @@ verb; `shortcuts` makes menu entries, see
 
 You need:
 
-- PowerShell 7 (`pwsh`), from your distribution or from Microsoft;
+- PowerShell 7.5 or later (`pwsh`), from your distribution or from Microsoft;
 - `git`, `tar`, `zstd` and `setsid` (part of util-linux), from your distribution;
 - the NVIDIA driver, for chat on the GPU, and version 580 or newer for images;
 - free disk space as in [What you need](#what-you-need), plus:
@@ -185,7 +185,8 @@ cd local-ai-launcher
 ./local-ai start
 ```
 
-`start` runs `ollama serve` itself, on `127.0.0.1` only by default, and `stop` ends it again. An Ollama that
+When Ollama does not answer, `install`, `start`, `update` and `uninstall` run `ollama serve`
+themselves, on `127.0.0.1` only by default, and `stop` ends it again. An Ollama that
 already answers on its port, such as a system service, is used as it is and never stopped.
 Settings go in `~/.config/local-ai/settings.psd1`; the data, logs and state go in
 `~/.local/share/local-ai`. Both follow `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
@@ -231,7 +232,7 @@ with `update`, as on Windows; update a git clone with `git pull`.
 
 ```text
 local-ai.cmd       entry point; runs src\local-ai.ps1 in Windows PowerShell 5.1
-local-ai           entry point on Linux; runs src/local-ai.ps1 in PowerShell 7
+local-ai           entry point on Linux; runs src/local-ai.ps1 in PowerShell 7.5 or later
 src\               the module LocalAI.psm1, its verb parser and the image gate; install.ps1
                    installs a release and holds a copy of the module's release functions
 config\            defaults.psd1 with every setting and pin, the local-chat Modelfile,

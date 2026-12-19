@@ -10,12 +10,17 @@ All notable changes to this project are listed here. The format follows
 ### Changed
 
 - Repository standard 2.2.2: the copies and blocks of this release.
+- On Linux, `install.ps1` needs PowerShell 7.5 or later, which the launcher has needed since 1.3.0,
+  and refuses an older one before it changes anything.
 
 ### Fixed
 
 - On Linux, one launcher run at a time now holds across terminal windows too. A `start` in another
   window stops at once, and the other verbs wait for the run before them. Before, each terminal
   window had a lock of its own.
+- The documents now match the launcher on Linux: the Ollama it runs, the folders of its files and
+  logs ([Where data lives](docs/reference.md#where-data-lives)), and Linux among the PCs it is for.
+  A few places that disagreed now agree.
 
 ## [1.3.0] - 2026-12-18
 
@@ -90,7 +95,7 @@ in ComfyUI's log; see [Images](docs/services.md#images).
   which the release zip holds: install, services, file tools, settings, updates and reference.
 - They moved word for word first, then became lists and tables. The release contract moved from
   CONTRIBUTING.md to `docs/release-contract.md`.
-- The final check's texts: each of seven points is said once and linked from the other pages.
+- The documents say each of seven points once and link to it from the other pages.
   `tests\requirements.txt` says that Dependabot moves the packages aiohttp and yarl pull in.
 - Dependabot leaves aiohttp and yarl in `tests\requirements.txt` alone; they stay at the versions
   of ComfyUI's venv, which runs the image gate.
@@ -215,7 +220,7 @@ in ComfyUI's log; see [Images](docs/services.md#images).
 - The README, CONTRIBUTING and SECURITY now match the code where they had drifted. A set
   `Ollama.Url` must name the server `OLLAMA_HOST` names. The advice for an Ollama that listens
   beyond loopback includes `OLLAMA_HOST`. The release job that writes the draft runs the
-  standard's `release-draft`. Smaller points from the final check are corrected as well.
+  standard's `release-draft`. Smaller drifts are corrected as well.
 
 ## [1.2.0] - 2026-11-26
 
