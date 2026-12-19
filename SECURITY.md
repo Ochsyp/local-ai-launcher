@@ -61,9 +61,9 @@ environment variables ([The services' environment](docs/settings.md#the-services
 It keeps a secret in another variable, such as `AWS_SECRET_ACCESS_KEY`, from Open WebUI and its
 tools and functions, so a tool that reads its environment cannot reveal it. Two limits:
 
-- The allow-lists cover only the environment. Code inside a service runs as your Windows user.
-  It can still read your user variables in the registry (`HKCU\Environment`) and the files of
-  your account, such as hf's token file and `files.key`.
+- The allow-lists cover only the environment. Code inside a service runs as your user. It can
+  still read the files of your account, such as hf's token file and `files.key`, and on Windows
+  your user variables in the registry (`HKCU\Environment`).
 - Ollama gets no allow-list. The Ollama app that the launcher starts, itself or through
   `ollama list`, and its server inherit all of the window's environment until the app quits.
   So does the `ollama serve` the launcher runs on Linux. An app that already ran keeps its own.

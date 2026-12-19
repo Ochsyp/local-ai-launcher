@@ -112,9 +112,9 @@ the card and the image model is gone, as [The image gate](#the-image-gate) says.
   see [Network](../SECURITY.md#network) in SECURITY.md.
 - The image gate runs on ComfyUI's `.venv` too.
 - `install` keeps a `.venv` that it finds in place, unless it runs on the Microsoft Store
-  Python, whose launches can fail or hang until Windows restarts. `install`, `start`, `status`
-  and `update` stop on such a venv with one message: run `local-ai stop`, delete the `.venv`,
-  then run `local-ai install`, which makes a new one with the same pins.
+  Python, whose launches can fail or hang until Windows restarts. `install`, `start` and
+  `update` stop on such a venv, and `status` reports it. Their message says: run `local-ai stop`,
+  delete the `.venv`, then run `local-ai install`, which makes a new one with the same pins.
 - Images are on only for a `start` that launches ComfyUI. Otherwise the image button is off.
 - Image editing is off, because no editing workflow is set up.
 - The workflow ends in a preview node, which ComfyUI keeps only in its temp folder until its

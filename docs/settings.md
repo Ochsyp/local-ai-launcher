@@ -15,7 +15,8 @@ This page says how to change a setting, lists the common keys, and says how sign
 the same keys in `%LOCALAPPDATA%\local-ai\settings.psd1`, on Linux in
 `~/.config/local-ai/settings.psd1` (below `XDG_CONFIG_HOME` when that is a full path). The
 launcher does not create that file: create it as plain text when you first change a setting, and
-check that its name does not end in `.txt`. Create its folder too when it is missing. Do not edit the tracked file.
+check that its name does not end in `.txt`. Create its folder too when it is missing.
+Do not edit `config\defaults.psd1` itself.
 
 - Tables merge key by key. Single values and lists replace the default.
 - An unknown key, a value of the wrong kind or a `settings.psd1` that does not load is an error.
