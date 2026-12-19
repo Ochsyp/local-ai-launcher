@@ -7,6 +7,12 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The launcher itself now refuses PowerShell 7 before 7.5, as `install.ps1` does, and changes
+  nothing. Before, a git clone ran on 7.0 to 7.4, where `update` found Open WebUI's cut-off changed
+  on every run. Windows PowerShell 5.1, which `local-ai.cmd` runs, is not affected.
+
 ## [1.3.1] - 2026-12-19
 
 ### Changed

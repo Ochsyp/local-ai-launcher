@@ -6,7 +6,7 @@
 # PSScriptAnalyzerSettings.psd1, then Pester 6.2.0 over the *.Tests.ps1 files in tests, as CI
 # does. Run it in Windows PowerShell 5.1 from the repository root:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-checks.ps1
-# On Linux, run it in PowerShell 7 with -SkipAnalyzer, as ci/system does:
+# On Linux, run it in PowerShell 7.5 or later with -SkipAnalyzer, as ci/system does:
 #   pwsh -NoProfile -File tests/run-checks.ps1 -SkipAnalyzer
 # Tests tagged Windows run on Windows only, those tagged Linux on Linux only, and the rest on both.
 # -SkipAnalyzer or -SkipPester leaves that step out, and -Filter runs only the tests whose full

@@ -1214,6 +1214,43 @@ Describe 'Set-LocalAIKeepAwake' {
     }
 }
 
+Describe 'Get-LocalAIPowerShellProblem' {
+    It 'names PowerShell 7 before 7.5, on Windows and Linux alike, and passes 7.5, later ones and Windows PowerShell 5.1' {
+        InModuleScope LocalAI {
+            foreach ($old in '7.0.0', '7.2.24', '7.4.6') {
+                Get-LocalAIPowerShellProblem -Edition 'Core' -Version ([version]$old) |
+                    Should -BeExactly "local-ai needs PowerShell 7.5 or later, but this is PowerShell $old. Install a newer PowerShell, then run it again. Nothing was changed."
+            }
+            # The PowerShell that runs the tests, 5.1 or 7.5 or later, whose PSVersion is a SemanticVersion in PowerShell 7.
+            Get-LocalAIPowerShellProblem | Should -BeExactly ''
+            foreach ($new in '7.5.0', '7.5.4', '7.7.1', '8.0.0') { Get-LocalAIPowerShellProblem -Edition 'Core' -Version ([version]$new) | Should -BeExactly '' }
+            Get-LocalAIPowerShellProblem -Edition 'Desktop' -Version ([version]'5.1.26100.1') | Should -BeExactly ''
+        }
+    }
+
+    # Why the launcher needs 7.5: PowerShell 7 before it ignores the module's default ConvertFrom-Json -DateKind String, since the parameter is new
+    # in 7.5, and reads a time as -DateKind Default does. Windows PowerShell 5.1 keeps the text, so this runs where the tests run in PowerShell 7.
+    It 'shows a cut-off read as PowerShell 7.4 reads it drifting from its pin on every run, and refused on the way back' -Tag 'Linux' {
+        InModuleScope LocalAI {
+            $pin = '2026-10-25T08:10:00Z'
+            $path = Join-Path $TestDrive 'stamp-7.4\install-stamp.json'
+            Write-LocalAIState -Path $path -State @{ OpenWebUI = @{ ExcludeNewer = $pin } }
+            $read = Read-LocalAIState -Path $path
+            Test-OpenWebUICutoffDrift -Recorded $read.OpenWebUI.ExcludeNewer -Pin $pin | Should -BeFalse
+            $saved = $PSDefaultParameterValues['ConvertFrom-Json:DateKind']
+            try {
+                $PSDefaultParameterValues['ConvertFrom-Json:DateKind'] = 'Default'
+                $old = Read-LocalAIState -Path $path
+            } finally {
+                $PSDefaultParameterValues['ConvertFrom-Json:DateKind'] = $saved
+            }
+            $old.OpenWebUI.ExcludeNewer | Should -BeOfType [datetime]
+            Test-OpenWebUICutoffDrift -Recorded $old.OpenWebUI.ExcludeNewer -Pin $pin | Should -BeTrue
+            { Write-LocalAIState -Path $path -State $old } | Should -Throw -ExpectedMessage "*'OpenWebUI.ExcludeNewer' is a DateTime*"
+        }
+    }
+}
+
 Describe 'Invoke-LocalAI' {
     BeforeAll {
         # Verb functions defined inside the module, so the dispatcher accepts them. Each records
@@ -1383,6 +1420,17 @@ Describe 'Invoke-LocalAI' {
         $run = Invoke-Dispatcher @{ Verb = 'bogus'; Root = $root; LockName = $lock }
         $run.Code | Should -Be @(1)
         $run.Printed | Should -BeLike "*Unknown command 'bogus'*"
+    }
+
+    It 'refuses a PowerShell that Get-LocalAIPowerShellProblem names before anything else, with exit code 1' {
+        $refusal = 'local-ai needs PowerShell 7.5 or later, but this is PowerShell 7.4.6. Install a newer PowerShell, then run it again. Nothing was changed.'
+        Mock Get-LocalAIPowerShellProblem -ModuleName LocalAI -MockWith { $refusal }
+        Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
+        $run = Invoke-Dispatcher @{ Verb = 'start'; Root = $root; LockName = $lock }
+        $run.Code | Should -Be @(1)
+        $run.Printed | Should -BeLike "*Error: $refusal*"
+        Should -Invoke Get-LocalAIVerb -ModuleName LocalAI -Times 0 -Exactly
+        Test-Path -LiteralPath $root | Should -BeFalse
     }
 
     It 'gives up at once when start finds another run holding the lock' -Tag 'Windows' {
