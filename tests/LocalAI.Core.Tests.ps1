@@ -1176,6 +1176,19 @@ Describe 'The launcher lock on Linux: a lock file' -Tag 'Linux' {
         }
     }
 
+    It 'names the lock file when its folder cannot be made below a link that leads nowhere' {
+        $parent = Split-Path (Split-Path $path -Parent) -Parent
+        $link = Join-Path $parent ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Force -Path $parent
+        $null = [IO.Directory]::CreateSymbolicLink($link, (Join-Path $parent 'not-there'))
+        try {
+            $file = "$link/local-ai/launcher.lock"
+            { Enter-LocalAILock -Name $file -TimeoutSeconds 0 } | Should -Throw "The launcher cannot use its lock file ${file}: *Nothing was changed."
+        } finally {
+            (New-Object IO.FileInfo -ArgumentList $link).Delete()
+        }
+    }
+
     It 'probes a missing lock file as free and creates nothing' {
         Invoke-ModuleFunction -Name 'Test-LocalAILockHeld' -Arguments @{ Name = $path } | Should -BeFalse
         Test-Path -LiteralPath (Split-Path $path -Parent) | Should -BeFalse

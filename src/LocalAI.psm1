@@ -888,18 +888,21 @@ function Test-LinuxOwnFolder {
 
 # Sort the error $ErrorRecord from opening the lock file $Path: 'Held' when another process holds the file (.NET reports the flock that
 # failed as an IOException with HResult 11, EWOULDBLOCK, on Linux, where alone the launcher uses a lock file), 'Missing' when the file
-# or its folder is not there, else the line to stop with, which names the file and the error.
+# or its folder is not there, else the line to stop with, which names the file and the error. With -Line always that line.
 function Get-LocalAILockFileError {
     [CmdletBinding()]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)][System.Management.Automation.ErrorRecord]$ErrorRecord,
-        [Parameter(Mandatory)][string]$Path
+        [Parameter(Mandatory)][string]$Path,
+        [switch]$Line
     )
     $exception = $ErrorRecord.Exception
     while ($exception -is [System.Management.Automation.MethodException] -and $exception.InnerException) { $exception = $exception.InnerException }
-    if ($exception -is [System.IO.FileNotFoundException] -or $exception -is [System.IO.DirectoryNotFoundException]) { return 'Missing' }
-    if ($exception -is [System.IO.IOException] -and $exception.HResult -eq 11) { return 'Held' }
+    if (-not $Line) {
+        if ($exception -is [System.IO.FileNotFoundException] -or $exception -is [System.IO.DirectoryNotFoundException]) { return 'Missing' }
+        if ($exception -is [System.IO.IOException] -and $exception.HResult -eq 11) { return 'Held' }
+    }
     return "The launcher cannot use its lock file ${Path}: $($exception.Message) Nothing was changed."
 }
 
@@ -942,7 +945,7 @@ function Enter-LocalAIFileLock {
     try {
         $null = [IO.Directory]::CreateDirectory($folder)
     } catch {
-        throw (Get-LocalAILockFileError -ErrorRecord $_ -Path $Path)
+        throw (Get-LocalAILockFileError -ErrorRecord $_ -Path $Path -Line)
     }
     $options = New-Object -TypeName System.IO.FileStreamOptions
     $options.Mode = [IO.FileMode]::OpenOrCreate
