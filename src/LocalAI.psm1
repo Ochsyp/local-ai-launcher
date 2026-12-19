@@ -2618,8 +2618,8 @@ function Get-LocalAIToolPath {
 
 # Linux: return the uv or Ollama ($Name) that the launcher runs, as @{ Folder; Bin; Program; Version; Sha256; Pinned }: the version install-stamp.json
 # $Stamp records as Tools.<Name> when its folder in Paths.Tools is whole, else the pinned one (Get-LocalAIToolPath). Whole: its local-ai-tool.json
-# names $Name, the version of the folder's name and the Bin folder, and the program is there. Pinned tells whether it is the Version and Sha256 that
-# Tools.<Name> pins. $null when neither is whole. Reads only.
+# names $Name and the version of the folder's name, and the program is there. Pinned tells whether it is the Version and Sha256 that Tools.<Name>
+# pins. $null when neither is whole. Reads only.
 function Get-LocalAIInstalledTool {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -2643,8 +2643,8 @@ function Get-LocalAIInstalledTool {
             return $null
         }
         if ([string]$recorded.Name -cne $Name -or [IO.Path]::GetFileName($Folder) -cne "$lower-$($recorded.Version)") { return $null }
-        if (-not $recorded.Bin) { return $null }
-        $bin = Join-Path $Folder ([string]$recorded.Bin)
+        # Markers of installs from before 1.3.0 name no Bin; the pin's is the same for every version so far.
+        $bin = Join-Path $Folder $(if ($recorded.Bin) { [string]$recorded.Bin } else { [string]$pin.Bin })
         $program = Join-Path $bin $lower
         if (-not [IO.File]::Exists($program)) { return $null }
         return @{ Folder = $Folder; Bin = $bin; Program = $program; Version = [string]$recorded.Version; Sha256 = [string]$recorded.Sha256

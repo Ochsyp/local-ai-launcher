@@ -709,9 +709,10 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
         $pinned = & $find @{}
         $pinned.Version | Should -Be '0.40.23'
         $pinned.Pinned | Should -BeTrue
-        # A marker that names no Bin folder does not count.
+        # A marker from before 1.3.0 names no Bin folder; the pin's counts.
         Write-LocalAIState -Path (Join-Path $paths.Tools 'ollama-0.40.23/local-ai-tool.json') -State @{ Name = 'Ollama'; Version = '0.40.23'; Sha256 = $hash }
-        & $find @{} | Should -BeNullOrEmpty
+        $settings.Tools.Ollama.Bin = 'bin'
+        (& $find @{}).Program | Should -BeExactly (Join-Path $paths.Tools 'ollama-0.40.23/bin/ollama')
         # Without the recorded and the pinned folder, the newest other one does not run.
         Remove-Item -LiteralPath (Join-Path $paths.Tools 'ollama-0.40.23') -Recurse -Force
         & $find $null | Should -BeNullOrEmpty
@@ -962,6 +963,33 @@ Describe 'install, start, status and stop on Linux' -Tag 'Linux' {
         $after = Read-LocalAIState -Path $paths.State
         $after.Ollama.App | Should -BeNullOrEmpty
         @($after.Services.Keys).Count | Should -Be 0
+    }
+
+    It 'runs an install whose tool markers name no Bin, as builds before 1.3.0 wrote them: status, start and update find uv and Ollama and download nothing' {
+        foreach ($name in 'Ollama', 'Uv') {
+            Write-LocalAIState -Path (Join-Path $paths.Tools "$($name.ToLowerInvariant())-$($pins[$name].Version)/local-ai-tool.json") -State @{
+                Name = $name; Version = $pins[$name].Version; Sha256 = $pins[$name].Sha256; Url = $pins[$name].Url }
+        }
+        Mock Install-LocalAITool -ModuleName LocalAI -MockWith { throw "This test downloads nothing, but $Name was to be downloaded." }
+        Mock Confirm-LocalAIAction -ModuleName LocalAI -MockWith { $true }
+        Mock Get-UvTool -ModuleName LocalAI -MockWith { @{ Version = '0.12.4'; Python = '3.12.10'; Path = $webUI } }
+
+        $output = Invoke-LocalAI -Verb start -NoBrowser -Root $root -LockName $lockName 6>&1
+        $output[-1] | Should -Be 0
+        (Read-LocalAIState -Path $paths.State).Ollama.App.Path | Should -BeExactly $ollama
+        $status = Invoke-LocalAI -Verb status -Json -Root $root -LockName $lockName 6>&1
+        $report = ConvertFrom-Json -InputObject ([string]$status[0])
+        $flagged = @(foreach ($section in $report.PSObject.Properties.Value) {
+                foreach ($line in @($section.lines)) { if ($line -and @('fact', 'info') -notcontains $line.level) { $line.text } }
+            })
+        $flagged | Should -BeLike 'nvidia-smi cannot report the GPU*'
+        $null = Invoke-LocalAI -Verb stop -Root $root -LockName $lockName 6>$null
+
+        $output = Invoke-LocalAI -Verb update -Root $root -LockName $lockName 3>&1 6>&1
+        ($output -join "`n") | Should -Not -BeLike '*holds no*'
+        $output[-1] | Should -Be 0
+        Should -Invoke Install-LocalAITool -ModuleName LocalAI -Times 0 -Exactly
+        $null = Invoke-LocalAI -Verb stop -Root $root -LockName $lockName 6>$null
     }
 
     It 'leaves out the file tools and images that install did not set up, with a warning each' {
