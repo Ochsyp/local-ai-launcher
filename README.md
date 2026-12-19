@@ -3,8 +3,8 @@
 [![CI](https://github.com/Ochsyp/local-ai-launcher/actions/workflows/ci.yml/badge.svg)](https://github.com/Ochsyp/local-ai-launcher/actions/workflows/ci.yml)
 
 A launcher that installs and runs a private AI stack for chat and images on one Windows PC with
-an NVIDIA GPU. The chats and images stay on that PC. It runs on Linux too, with menu entries
-in place of the Start menu shortcuts; see [On Linux](#on-linux).
+an NVIDIA GPU. The chats and images stay on that PC. It runs on Linux too; see
+[On Linux](#on-linux).
 
 The stack:
 
@@ -19,7 +19,7 @@ The stack:
 
 ## Who it is for
 
-It assumes a single-user Windows 10 or 11 or Linux PC that you trust. The stack is not for sharing
+It assumes a single-user Windows or Linux PC that you trust. The stack is not for sharing
 over a network.
 
 ## What you need
@@ -88,12 +88,7 @@ install fails, chat still works: `install` warns that images are not set up.
    before, `install.ps1` names `local-ai status` instead of `local-ai install`. It says whether
    `local-ai update` should bring the parts to the new version's pins.
 
-[Installing the launcher](docs/install.md) has the details:
-
-- what `install.ps1` checks, its options and when it refuses;
-- the one-line install, and what it trusts;
-- an install from a git clone;
-- where to run the launcher, and where not.
+[Installing the launcher](docs/install.md) has the details.
 
 ## Use it
 
@@ -121,50 +116,44 @@ The verbs:
 | `local-ai uninstall [-RemoveData]` | Removes what `install` set up, after you confirm. `-RemoveData` also deletes the data folders. |
 | `local-ai shortcuts [-Remove]` | Creates or removes the Start menu shortcuts, on Linux the menu entries. |
 
-[Commands and status](docs/reference.md) says what each verb does in full, and its exit codes.
+[Commands and status](docs/reference.md) adds what the table leaves out of each verb, with links
+to the pages that say the rest, and gives the exit codes.
 
 `local-ai` works in any window once the launcher's folder is on your Path. In a folder you do
 not trust, run it from PowerShell; [Launcher updates](SECURITY.md#launcher-updates) says why, and
 [Running it](docs/reference.md#running-it) where else it works.
 
-**Check that it works:** run `local-ai status`. Exit code 0 (`$LASTEXITCODE` in PowerShell) means everything the settings turn
-on runs and is healthy; [What status checks](docs/reference.md#what-status-checks) lists its
-sections.
+**Check that it works:** run `local-ai status`. Exit code 0 (`$LASTEXITCODE` in PowerShell)
+means everything the settings turn on runs and is healthy;
+[What status checks](docs/reference.md#what-status-checks) lists its sections.
 
-To change a setting, put it in `%LOCALAPPDATA%\local-ai\settings.psd1`; see
-[Settings](docs/settings.md). To keep the launcher current, run `local-ai update`; see
-[Updates, backups and uninstall](docs/updates.md).
+To change a setting, see [Settings](docs/settings.md). To keep the launcher current, run
+`local-ai update`; see [Updates, backups and uninstall](docs/updates.md).
 
 ## On Linux
 
-On Linux the launcher runs the whole stack from a release install or a git clone: Ollama,
-`local-chat`, Open WebUI, ComfyUI with the image gate, and the file tools. It does so with every
-verb; `shortcuts` makes menu entries, see
-[Start menu shortcuts](docs/reference.md#start-menu-shortcuts).
+On Linux the launcher runs the whole stack from a release install or a git clone, with every
+verb.
 
 You need:
 
 - PowerShell 7.5 or later (`pwsh`), from your distribution or from Microsoft;
 - `git`, `tar`, `zstd` and `setsid` (part of util-linux), from your distribution;
-- the NVIDIA driver, for chat on the GPU, and version 580 or newer for images;
+- the NVIDIA driver from your distribution, for chat on the GPU, and version 580 or newer for
+  images;
 - free disk space as in [What you need](#what-you-need), plus:
   - about 5 GB for Ollama;
   - about 2.6 GB more for ComfyUI's environment;
   - with the file tools, about 0.3 GB for Node.js.
 
 No step needs root. `install` downloads the pinned uv and Ollama, and Node.js for the file
-tools, into `~/.local/share/local-ai/tools`. It checks each against its SHA-256 before it
-unpacks it.
-It then removes the earlier versions it downloaded there, unless a program still runs from one.
-uv puts Open WebUI in `~/.local/share/uv` and `~/.local/bin`; Ollama keeps the model in
-`~/.ollama`.
+tools, then removes the earlier versions it downloaded, unless a program still runs from one.
+[Where data lives](docs/reference.md#where-data-lives) says where the launcher and the stack keep
+their data on Linux, and [Images](docs/services.md#images) what differs for images there.
 
-ComfyUI, its environment and the image checkpoint go in `~/ComfyUI`. On Linux, PyTorch takes
-NVIDIA's CUDA libraries into that environment as packages of their own, at the versions PyTorch
-pins; see [Images](docs/services.md#images).
-
-Release 1.3.0 and newer install on Linux too. To install the latest release, download
-`install.ps1` and `SHA256SUMS` from it, check the script, and run it:
+To install the latest release, download `install.ps1` and `SHA256SUMS` from it, check the
+script, and run it. Run the lines one at a time: when `sha256sum` does not print
+`install.ps1: OK`, do not run the script.
 
 ```sh
 curl -fsSLO https://github.com/Ochsyp/local-ai-launcher/releases/latest/download/install.ps1
@@ -175,8 +164,8 @@ local-ai install
 local-ai start
 ```
 
-The launcher goes into `~/.local/share/local-ai-launcher`, and `-AddToPath` links `local-ai` in
-`~/.local/bin`; see [On Linux](docs/install.md#on-linux). From a git clone instead:
+[On Linux](docs/install.md#on-linux) on the install page says where the launcher goes and what
+`-AddToPath` links. From a git clone instead:
 
 ```sh
 git clone https://github.com/Ochsyp/local-ai-launcher.git
@@ -186,17 +175,15 @@ cd local-ai-launcher
 ```
 
 When Ollama does not answer, `install`, `start`, `update` and `uninstall` run `ollama serve`
-themselves, on `127.0.0.1` only by default, and `stop` ends it again. An Ollama that
-already answers on its port, such as a system service, is used as it is and never stopped.
-Settings go in `~/.config/local-ai/settings.psd1`; the data, logs and state go in
-`~/.local/share/local-ai`. Both follow `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
+themselves, and `stop` ends it again; [What it runs](docs/services.md#what-it-runs) says which
+address it gets. An Ollama that already answers on its port, such as a system service, is used
+as it is and never stopped.
 
 While `install` and `update` run, `systemd-inhibit` keeps the PC from going idle or to sleep
 when it is on `PATH`; closing a laptop's lid still suspends it.
 
-`update` brings uv, Ollama and Node.js to their pins too, and `uninstall` removes the ones
-`install` downloaded; see [On Linux](docs/updates.md#on-linux). A release install updates itself
-with `update`, as on Windows; update a git clone with `git pull`.
+How `update` and `uninstall` handle the tools that `install` downloaded is in
+[On Linux](docs/updates.md#on-linux) on the updates page. Update a git clone with `git pull`.
 
 ## What can go wrong
 
@@ -231,14 +218,14 @@ with `update`, as on Windows; update a git clone with `git pull`.
 ## What is in the repository
 
 ```text
-local-ai.cmd       entry point; runs src\local-ai.ps1 in Windows PowerShell 5.1
-local-ai           entry point on Linux; runs src/local-ai.ps1 in PowerShell 7.5 or later
+local-ai.cmd       entry point; runs src\local-ai.ps1 in Windows PowerShell
+local-ai           entry point on Linux; runs src/local-ai.ps1 in pwsh
 src\               the module LocalAI.psm1, its verb parser and the image gate; install.ps1
                    installs a release and holds a copy of the module's release functions
 config\            defaults.psd1 with every setting and pin, the local-chat Modelfile,
                    ComfyUI's workflow and torch pins, the files server's lockfile
-docs\              the pages above, shipped in the release zip; release-contract.md and
-                   writing.md are for contributors and stay out of it
+docs\              the pages above, and release-contract.md and writing.md for
+                   contributors
 tests\             Pester tests, one file per area, the image gate's unittest, stand-ins for
                    Ollama and Open WebUI, and run-checks.ps1, which runs PSScriptAnalyzer and Pester
 ci\                the CI stages lint, test and system, the files server's live check, the release

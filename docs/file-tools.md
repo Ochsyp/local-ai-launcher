@@ -16,10 +16,9 @@ The file tools let the chat model read one folder that you choose. This page say
    `Files = @{ Root = '%HOME%/AI-Files' }`.
    [How settings work](settings.md#how-settings-work) says how to make that file.
 3. Run `local-ai install`. It installs Node.js, for which Windows asks for administrator
-   approval, and mcpo 0.0.20 and
-   `@modelcontextprotocol/server-filesystem` 2.4.3 from the lockfile in `config\files-server`,
-   and creates the key file. On Linux it downloads the pinned Node.js into
-   `~/.local/share/local-ai/tools` instead, without root, and checks its SHA-256.
+   approval; on Linux it downloads the pinned Node.js instead, without root. It also installs
+   mcpo 0.0.20 and `@modelcontextprotocol/server-filesystem` 2.4.3 from the lockfile in
+   `config\files-server`, and creates the key file.
 4. Run `local-ai start`.
 
 Open WebUI offers them as **Workspace files**: `read_text_file`, `list_directory`,
@@ -58,15 +57,14 @@ On Linux the same check runs with these differences:
 - `Files.Root` must be a full path that starts with `/`, and must not be `/`;
 - your home folder takes the place of `%USERPROFILE%`, and `~/.local/share/local-ai` that of
   `%LOCALAPPDATA%\local-ai`;
-- a symbolic link on its path counts as a link;
 - it must hold no mount point, since a file system or folder mounted inside it is no link the
   files server could refuse;
 - paths compare with case, and no name is refused as a device name.
 
 The check does not follow links inside the folder. The files server refuses those that lead
-outside it, and on Windows its listing tools refuse any link on the path (see the
-[limits](#limits)). Files added while mcpo runs are not checked. `status` shows the result under
-**File tools folder** (see [What status checks](reference.md#what-status-checks)).
+outside it. For the listing tools on Windows, see *Links* in the [limits](#limits). Files added
+while mcpo runs are not checked. `status` shows the result under **File tools folder** (see
+[What status checks](reference.md#what-status-checks)).
 
 ## Restarts
 

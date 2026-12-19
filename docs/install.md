@@ -32,13 +32,11 @@ flowchart TD
 ```
 
 1. `install.ps1` asks GitHub for the latest release and downloads its zip.
-2. It checks the zip's SHA-256 against the digest GitHub lists, and every file against the
-   manifest in the zip.
+2. It checks the zip and every file in it as `update` does; [The launcher](updates.md#the-launcher)
+   lists the checks.
 3. It puts the release into `versions\vX.Y.Z`.
 4. That version's own module then writes `local-ai.cmd` and the file `current`, which names the
    active version.
-
-`install.ps1` reads no settings, so `Launcher.RequireImmutable` does not apply to it.
 
 Its options:
 
@@ -46,14 +44,15 @@ Its options:
 |---|---|
 | `-Tag vX.Y.Z` | installs that release instead of the latest one |
 | `-AddToPath` | adds the launcher's folder to your user Path, so that `local-ai` works in the windows you open from then on |
-| `-Shortcuts` | runs `local-ai shortcuts` |
+| `-Shortcuts` | runs `local-ai shortcuts`, which makes Start menu shortcuts, on Linux menu entries; see [Start menu shortcuts](reference.md#start-menu-shortcuts) |
 
 It refuses, and then changes nothing:
 
-- a draft, a prerelease, or a release that is not immutable;
+- a draft, a prerelease, or a release that is not immutable. `install.ps1` reads no settings, so
+  `Launcher.RequireImmutable` does not apply to it;
 - any failed check;
 - while another version is installed and whole, because `local-ai update` moves between
-  versions.
+  versions. Step 3 of [Get it](../README.md#get-it) says what to run instead.
 
 To set up the active version anew, for example after `local-ai.cmd` was deleted, run it again
 with `-Tag` and that version.
@@ -83,23 +82,21 @@ installs the latest release unless you pass `-Tag`.
 
 ### On Linux
 
-`install.ps1` runs in PowerShell 7.5 or later on Linux too, with `-Tag`, `-AddToPath` and
-`-Shortcuts`, from release 1.3.0 on, and refuses an older PowerShell. The README's
+On Linux, `install.ps1` runs in PowerShell 7.5 or later, with `-Tag`, `-AddToPath` and
+`-Shortcuts`. It refuses an older PowerShell and any release before 1.3.0. The README's
 [On Linux](../README.md#on-linux) has the steps.
 
 - It checks and stages the release as on Windows, in `~/.local/share/local-ai-launcher`, or
-  below `XDG_DATA_HOME` when that is a full path.
+  in `local-ai-launcher` below `XDG_DATA_HOME` when that is a full path.
 - That version writes the shim `local-ai` and the file `current` there. The shim runs only the
   version that `current` names, which must be a tag `vX.Y.Z`, from its own folder.
 - `-AddToPath` links `~/.local/bin/local-ai` to the shim. Most distributions put that folder on
   `PATH`, and `install.ps1` warns when the `PATH` of its window lacks it.
 - A `local-ai` that is in `~/.local/bin` already, such as a link to a git clone, stays.
   `-AddToPath` then fails, saying that the launcher is installed but not linked.
-- `-Shortcuts` makes menu entries in place of Start menu shortcuts; see
-  [Start menu shortcuts](reference.md#start-menu-shortcuts).
-- It refuses any release before 1.3.0.
 
-The one-line install works in `pwsh` as well, with an address of release 1.3.0 or newer.
+The one-line install works in `pwsh` as well, with the address of release 1.3.0 or newer: the
+`install.ps1` of an older release does not install on Linux.
 
 ## Install from a git clone
 
@@ -115,7 +112,8 @@ For contributors.
 2. Open a console window or Windows Terminal in the repository folder, and run
    `.\local-ai.cmd install` there. To update the launcher's code, run `git pull` on `main`.
 
-On Linux, run `./local-ai install` in the clone instead.
+On Linux, run `./local-ai install` in the clone instead, and update it there with `git pull` on
+`main` as well.
 
 ## Where to run it
 
@@ -151,21 +149,17 @@ README, the CHANGELOG, LICENSE and SECURITY.md. `docs` leaves out `docs\writing.
 `local-ai-release.json`, which lists the SHA-256 of every other file. The tests, CI and the
 other development files stay in the repository.
 
-GitHub Actions builds them from a commit on `main`, which the tag `vX.Y.Z` names once the
-release is published, and signs a build provenance attestation for each of them. A published release is immutable: its files and its tag
-cannot change.
-
 How they are built:
 
 - `.github/workflows/release.yml` builds each release on GitHub's hosted runners from a commit
-  on `main`, and only as a draft. The maintainer reviews and publishes it; publishing creates the
-  tag.
+  on `main`, as a draft. CONTRIBUTING.md, linked at the end of this section, says how a draft is
+  reviewed and published. A published release is immutable: its files and its tag cannot change.
 - Each job gets only the permissions it needs. The job that writes the draft checks out only the
   standard's `.github/standard/bin` of that commit and runs its `release-draft`, never the
   launcher's own code or the build.
+- The build signs a build provenance attestation for each of the three files, through Sigstore's
+  public-good instance, recorded in its public transparency log.
 - GitHub records a release attestation for each published release.
-- The build provenance attestations are signed through Sigstore's public-good instance and
-  recorded in its public transparency log.
 - `SHA256SUMS` and the manifest in the zip come with the release itself, so they show a damaged
   download but are no signature; the attestations show where the files came from.
 

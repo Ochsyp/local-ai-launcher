@@ -32,7 +32,7 @@ flowchart LR
 
 1. The browser talks to Open WebUI, and Open WebUI sends chats to Ollama.
 2. Open WebUI sends images to the image gate, which unloads `local-chat` from Ollama and then
-   forwards each image to ComfyUI. Without the gate, Open WebUI talks to ComfyUI directly.
+   forwards each image to ComfyUI.
 3. With the file tools on, Open WebUI calls mcpo, which runs the files server and talks to it
    over stdio, not over a port.
 4. A coding tool talks to Ollama's `/v1` endpoint directly.
@@ -53,9 +53,8 @@ it, and restart the service.
 
 ## The Ollama app
 
-This section is about Windows. On Linux there is no app: when Ollama does not answer, `install`,
-`start`, `update` and `uninstall` run `ollama serve` themselves, as
-[On Linux](../README.md#on-linux) in the README says.
+This section is about Windows. On Linux there is no app; [On Linux](../README.md#on-linux) in
+the README says when the launcher runs `ollama serve` instead.
 
 On Windows the launcher never runs `ollama serve`. When Ollama does not answer, `install`, `start`,
 `update` and `uninstall` start the Ollama app hidden, as the `ollama` program does:
@@ -84,8 +83,7 @@ that app again. This includes:
   - it runs in another Windows session, whose windows `stop` cannot see.
 
 **Another Ollama server.** To point `Ollama.Url` at another server, set `OLLAMA_HOST` to the same
-server too. Then run `local-ai stop` in a new window
-before `start` or `update`.
+server too. Then run `local-ai stop` in a new window before `start` or `update`.
 
 - Until then `status` names the app the launcher recorded for the old server, and `stop` quits
   it.
@@ -113,18 +111,19 @@ the card and the image model is gone, as [The image gate](#the-image-gate) says.
   see [Network](../SECURITY.md#network) in SECURITY.md.
 - The image gate runs on ComfyUI's `.venv` too.
 - `install` keeps a `.venv` that it finds in place, unless it runs on the Microsoft Store
-  Python, whose launches can fail or hang until Windows restarts. `install`, `start`, `status`
-  and `update` stop on such a venv with one message: run `local-ai stop`, delete the `.venv`,
-  then run `local-ai install`, which makes a new one with the same pins.
+  Python, whose launches can fail or hang until Windows restarts. `install`, `start` and
+  `update` stop on such a venv, and `status` reports it. Their message says: run `local-ai stop`,
+  delete the `.venv`, then run `local-ai install`, which makes a new one with the same pins.
 - Images are on only for a `start` that launches ComfyUI. Otherwise the image button is off.
 - Image editing is off, because no editing workflow is set up.
 - The workflow ends in a preview node, which ComfyUI keeps only in its temp folder until its
   next start.
 
-On Linux, `git` and the NVIDIA driver come from your distribution; `install` installs neither.
-The pinned PyTorch build for CUDA 13.0 brings NVIDIA's CUDA libraries, cuDNN and NCCL as
-packages of their own, at the versions that PyTorch pins. That makes ComfyUI's environment about
-2.6 GB larger than on Windows.
+On Linux, `install` installs neither `git` nor the NVIDIA driver; the README's
+[On Linux](../README.md#on-linux) lists what to get from your distribution. The pinned PyTorch
+build for CUDA 13.0 brings NVIDIA's CUDA libraries, cuDNN and NCCL as packages of their own, at
+the versions that PyTorch pins. That makes ComfyUI's environment larger than on Windows; the
+README gives the disk space.
 
 CUDA 13.0 needs the NVIDIA driver 580 or newer. Before `install` puts PyTorch in, it asks
 `nvidia-smi` for the driver version and stops the image step when the driver is older; chat

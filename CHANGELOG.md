@@ -12,6 +12,8 @@ All notable changes to this project are listed here. The format follows
 - Repository standard 2.2.2: the copies and blocks of this release.
 - On Linux, `install.ps1` needs PowerShell 7.5 or later, which the launcher has needed since 1.3.0,
   and refuses an older one before it changes anything.
+- The documents say each fact of the Linux install once, with links to it elsewhere: the tools
+  `install` downloads, the folders, `ollama serve`, the menu entries and the release install.
 
 ### Fixed
 

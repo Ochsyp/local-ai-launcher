@@ -15,7 +15,8 @@ This page says how to change a setting, lists the common keys, and says how sign
 the same keys in `%LOCALAPPDATA%\local-ai\settings.psd1`, on Linux in
 `~/.config/local-ai/settings.psd1` (below `XDG_CONFIG_HOME` when that is a full path). The
 launcher does not create that file: create it as plain text when you first change a setting, and
-check that its name does not end in `.txt`. Create its folder too when it is missing. Do not edit the tracked file.
+check that its name does not end in `.txt`. Create its folder too when it is missing.
+Do not edit `config\defaults.psd1` itself.
 
 - Tables merge key by key. Single values and lists replace the default.
 - An unknown key, a value of the wrong kind or a `settings.psd1` that does not load is an error.
@@ -27,7 +28,7 @@ The pages write a key inside a table as `OpenWebUI.Env`. In `settings.psd1` that
 `OpenWebUI = @{ Env = @{ ... } }`, and all keys of one table go into one entry: a name twice is an
 error.
 
-An example `settings.psd1`. It turns on the file tools at `C:\AI-Files`, a folder you create
+Here is an example `settings.psd1`. It turns on the file tools at `C:\AI-Files`, a folder you create
 first, and repeats the default of `Images.UnloadChat`, as an example of a second table:
 
 ```powershell
@@ -37,8 +38,8 @@ first, and repeats the default of `Images.UnloadChat`, as an example of a second
 }
 ```
 
-Only after the first `start` has downloaded Open WebUI's embedding model, you can add this line
-inside the `@{ }`, merged with any `OpenWebUI` entry there.
+You can add this line inside the `@{ }`, merged with any `OpenWebUI` entry there, but not
+before the first `start` has downloaded Open WebUI's embedding model.
 It makes later starts use the local copy of the model only:
 
 ```powershell
@@ -59,14 +60,14 @@ It makes later starts use the local copy of the model only:
 | `Files.Root` | `''` | The folder for the file tools; empty turns them off. See [File tools](file-tools.md). |
 | `OpenWebUI.Env` | a table | Open WebUI's environment for every start; see below. |
 | `OpenWebUI.InheritEnvironment` | `@()` | More variable names that Open WebUI inherits from the window that runs `start` or `update`, such as `HTTPS_PROXY`; see [The services' environment](#the-services-environment). |
-| `OpenWebUI.DataDir` | `'%LOCALAPPDATA%\open-webui'` | Open WebUI's data folder. |
-| `OpenWebUI.ExcludeNewer`, `HfCli.ExcludeNewer` | a UTC time | Open WebUI's and the `hf` CLI's dependencies install as they stood at this time; see [ExcludeNewer](#excludenewer) below the table. |
+| `OpenWebUI.DataDir` | `'%LOCALAPPDATA%\open-webui'` | Open WebUI's data folder. On Linux `~/.local/share/open-webui`, below `XDG_DATA_HOME` when that is a full path. |
+| `OpenWebUI.ExcludeNewer`, `HfCli.ExcludeNewer` | a UTC time | The time limit for Open WebUI's and the `hf` CLI's dependencies; see [ExcludeNewer](#excludenewer) below the table. |
 | `ComfyUI.Dir` | `'%USERPROFILE%\ComfyUI'` | The ComfyUI checkout, at most 133 characters on Windows. On Linux `~/ComfyUI`. |
 | `ComfyUI.InheritEnvironment` | `@()` | More variable names that ComfyUI, not the image gate, inherits from the window that runs `start` or `update`; see [The services' environment](#the-services-environment). |
-| `Update.KeepBackups` | 3 | How many of its own Open WebUI backups `update` keeps; see [The parts](updates.md#the-parts). |
+| `Update.KeepBackups` | 3 | How many of its own Open WebUI backups `update` keeps; see [Backups](updates.md#backups). |
 | `Launcher.CheckForUpdates` | `$true` | Whether `start` checks for a newer launcher; see [The check at start](updates.md#the-check-at-start). |
 | `Launcher.KeepVersions` | 2 | How many launcher versions `update` keeps at least, from 2 to 5; the versions it needs stay as well, see [The launcher](updates.md#the-launcher). |
-| `Launcher.RequireImmutable` | `$true` | Install only immutable releases, whose files and tag cannot change; see [The launcher](updates.md#the-launcher). |
+| `Launcher.RequireImmutable` | `$true` | Install only immutable releases (see [Releases](install.md#releases)); see [The launcher](updates.md#the-launcher). |
 | `Launcher.Repo` | `'Ochsyp/local-ai-launcher'` | The GitHub repository whose releases `update` installs. Another one runs whatever its owner publishes; see [Launcher updates](../SECURITY.md#launcher-updates). |
 | `Tools.Uv`, `Tools.Ollama`, `Tools.Node` | pinned | On Linux, the uv, Ollama and Node.js (with `Files.Root` set) that `install` downloads and `update` brings to these pins. See [On Linux](updates.md#on-linux). |
 
@@ -119,11 +120,10 @@ in SECURITY.md says what that protects.
 mcpo and the files server inherit only the environment variables that Windows, Python and
 Node.js need. Their list is fixed, and neither `InheritEnvironment` setting adds to it.
 
-Open WebUI, ComfyUI and the image gate get an allow-list. Of the variables that hold a value in
-the window that runs `start` or `update`, each inherits only these, besides those the launcher
-sets for it:
+From the window that runs `start` or `update`, Open WebUI, ComfyUI and the image gate each
+inherit only these variables, when they hold a value, besides those the launcher sets:
 
-- All three: what Windows and Python need, listed below the list.
+- All three: what Windows and Python need, listed below.
 - Open WebUI also: `HF_HOME`, `HF_HUB_CACHE`, `HUGGINGFACE_HUB_CACHE`, `XDG_CACHE_HOME` and
   `SENTENCE_TRANSFORMERS_HOME`, which say where its embedding model is kept, and
   `HF_HUB_OFFLINE`.
@@ -170,9 +170,9 @@ Such a name reaches a service only with a value the launcher sets, for example f
 other inherited variables, such as one by an older launcher. Such a service keeps its
 environment until `local-ai stop`.
 
-**The Ollama app**, and on Linux the `ollama serve` that the launcher runs, gets no allow-list; see
-[Environment of the other services](../SECURITY.md#environment-of-the-other-services) in
-SECURITY.md.
+**Ollama** gets no allow-list: the Ollama app, and on Linux the `ollama serve` that the launcher
+runs; see [Environment of the other services](../SECURITY.md#environment-of-the-other-services)
+in SECURITY.md.
 
 ## Signing in
 

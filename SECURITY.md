@@ -17,13 +17,13 @@ Never paste tokens, keys or logs that contain them into issues, pull requests, r
 - Open WebUI, ComfyUI, the image gate and mcpo listen on `127.0.0.1` only. The launcher drops
   flags such as `--listen`, `--enable-manager` and `--enable-cors-header` from `ComfyUI.Args`,
   which would open ComfyUI beyond this PC.
-- Ollama is the exception; [What it runs](docs/services.md#what-it-runs) says how it is checked
-  and what to do when it listens beyond loopback.
-- On Linux, the launcher runs `ollama serve` on the loopback address of `Ollama.Url` only. `install`
-  unpacks uv, Ollama and Node.js only when the SHA-256 pinned in `config/defaults.psd1` matches.
+- Ollama is the exception; [What it runs](docs/services.md#what-it-runs) says which address it
+  gets, how it is checked and what to do when it listens beyond loopback.
+- On Linux, `install` unpacks uv, Ollama and Node.js only when the SHA-256 pinned in
+  `config/defaults.psd1` matches.
 - Any program on this PC can reach these ports. Ollama and ComfyUI have no sign-in, so never
-  expose the ports beyond the machine. The image gate refuses requests from web pages; see
-  [The image gate](docs/services.md#the-image-gate).
+  expose the ports beyond the machine. [The image gate](docs/services.md#the-image-gate) says
+  which requests from web pages the gate refuses.
 
 ## Open WebUI
 
@@ -61,24 +61,24 @@ environment variables ([The services' environment](docs/settings.md#the-services
 It keeps a secret in another variable, such as `AWS_SECRET_ACCESS_KEY`, from Open WebUI and its
 tools and functions, so a tool that reads its environment cannot reveal it. Two limits:
 
-- The allow-lists cover only the environment. Code inside a service runs as your Windows user.
-  It can still read your user variables in the registry (`HKCU\Environment`) and the files of
-  your account, such as hf's token file and `files.key`.
-- The Ollama app gets no allow-list. When the launcher starts it, itself or through
-  `ollama list`, the app and its server inherit the whole environment of that window, until the
-  app quits. An app that already ran keeps the environment it started with.
+- The allow-lists cover only the environment. Code inside a service runs as your user. It can
+  still read the files of your account, such as hf's token file and `files.key`, and on Windows
+  your user variables in the registry (`HKCU\Environment`).
+- Ollama gets no allow-list. The Ollama app that the launcher starts, itself or through
+  `ollama list`, and its server inherit the window's environment until the app quits. So does
+  the `ollama serve` the launcher runs on Linux, until it ends. An app already running keeps its own.
   [The Ollama app](docs/services.md#the-ollama-app) says when `local-ai stop` quits it.
 
 ## Secrets
 
 - Nothing secret is stored in this repository. `hf download` reads `HF_TOKEN` from the
   environment or from hf's own token file; the launcher never puts it on a command line.
-- Open WebUI's signing key `.webui_secret_key` and its database `webui.db` live in its data
-  folder; [Where data lives](docs/reference.md#where-data-lives) lists every location.
+- Open WebUI's signing key `.webui_secret_key` and its database `webui.db`:
+  [Where data lives](docs/reference.md#where-data-lives) gives their folder.
 - `%LOCALAPPDATA%\local-ai\backups`, on Linux `~/.local/share/local-ai/backups`, holds copies of
   `webui.db` and `.webui_secret_key`: those that `update` and `install` make, and the data a
   rollback moves aside. Treat that folder as secret. `uninstall -RemoveData` deletes it.
-- `.gitignore` blocks `.env` files but `.env.example`, `webui.db` with its `-wal`, `-shm` and
+- `.gitignore` blocks `.env` files (not `.env.example`), `webui.db` with its `-wal`, `-shm` and
   `-journal` files, `.webui_secret_key` and `files.key`, should a data folder land here.
 
 The packaged-app check in [Where to run it](docs/install.md#where-to-run-it) keeps the launcher's
@@ -86,10 +86,10 @@ files out of an app's private store. It is not a security control.
 
 ## Launcher updates
 
-`local-ai update` and the check that `start` runs trust the releases of `Launcher.Repo`
-(`Ochsyp/local-ai-launcher` by default). `install.ps1` always installs those of
-`Ochsyp/local-ai-launcher`. [The launcher](docs/updates.md#the-launcher) lists what they check
-before they install a release. That trust rests on these points:
+`local-ai update` and the check that `start` runs trust the releases of `Launcher.Repo`.
+`install.ps1` always installs those of
+`Ochsyp/local-ai-launcher`, and checks a release as `update` does;
+[The launcher](docs/updates.md#the-launcher) lists those checks. That trust rests on these points:
 
 - They ask GitHub's API at `api.github.com` and download the zip, both over HTTPS, and .NET
   checks the server's certificate.
@@ -104,8 +104,8 @@ before they install a release. That trust rests on these points:
 - A `Launcher.Repo` that names another repository trusts whoever publishes its releases in the
   same way, and `status` points it out. So treat `settings.psd1` like the launcher's code.
 - An installed version never changes; `status` checks its files against its manifest. `local-ai.cmd`
-  runs it with the execution policy `RemoteSigned`, after the check unblocked its files.
-- `install.ps1` checks a release with a copy of those functions. Its one-liner runs it unchecked:
+  runs it with the execution policy `RemoteSigned`, after these checks unblocked its files.
+- The one-line install runs `install.ps1` unchecked:
   [The one-line install](docs/install.md#the-one-line-install) says what that trusts, and how to check first.
 
 **The working folder.** The `local-ai.cmd` in `%LOCALAPPDATA%\Programs\local-ai-launcher` runs

@@ -118,9 +118,9 @@ input, as `cmd /c "local-ai start < NUL"` does, in a folder you trust.
 something differs and you answer yes to its plan, it:
 
 1. stops the stack, but not Ollama, which it still needs;
-2. backs up Open WebUI's data to `%LOCALAPPDATA%\local-ai\backups` before it changes Open
-   WebUI: `webui.db` with its `-wal` and `-shm` files, `.webui_secret_key`, `uploads`,
-   `vector_db` and the old package versions;
+2. backs up Open WebUI's data before it changes Open WebUI: `webui.db` with its `-wal` and `-shm`
+   files, `.webui_secret_key`, `uploads`, `vector_db` and the old package versions. The backups go
+   to the `backups` folder that [Where data lives](reference.md#where-data-lives) names;
 3. updates Open WebUI, ComfyUI (moved to its tag), the file tools, the model and the
    checkpoint, as needed, and with `-Tools` also the winget packages of
    [What you need](../README.md#what-you-need);
@@ -186,8 +186,8 @@ When an earlier step failed, uninstall keeps the launcher, so that you can run i
 - Open WebUI's data folder: accounts, chats, uploads, knowledge and its secret key;
 - the ComfyUI checkout, with its models and output, only when `install` cloned it;
 - `%LOCALAPPDATA%\local-ai`: `settings.psd1`, the state files, the logs and Open WebUI's
-  backups. When uninstall keeps an Ollama app the launcher started running, as `stop` would,
-  it says so: once `state.json` is gone, quit that app from its tray icon.
+  backups. When uninstall leaves running an Ollama app that the launcher started, as `stop`
+  would, it says so: once `state.json` is gone, quit that app from its tray icon.
 
 It never deletes:
 
@@ -200,42 +200,40 @@ It never deletes:
 ## On Linux
 
 A release install updates itself on Linux as [The launcher](#the-launcher) says, and
-`update -Rollback` goes back as on Windows. The new version runs in the same `pwsh`, and
-`update` brings this install's menu entries up to date as it does the Start menu shortcuts. A
-git clone leaves its own code to `git pull`.
-`-Tools` does not apply on Linux.
+`update -Rollback` goes back as on Windows. The new version runs in the same `pwsh`. `-Tools`
+does not apply on Linux.
 
-**uv and Ollama.** `install` downloads them into `~/.local/share/local-ai/tools` and records the
-version it set up in `install-stamp.json`. `start` runs that version, also after a pull that
-changes the pin. `status` shows the difference, and `update` brings each to its pin:
+**uv and Ollama.** `install` records the version of each that it set up in
+`install-stamp.json`; [Where data lives](reference.md#where-data-lives) gives their `tools`
+folder. `start` runs that version, also after a pull that changes the pin. `status` shows the
+difference, and `update` brings each to its pin:
 
 1. it downloads the pinned version beside the one that runs and checks its SHA-256;
 2. for Ollama, it stops the `ollama serve` the launcher started and starts the new one;
 3. when the new Ollama does not answer, it records the old one again and starts it;
 4. it deletes the old folders only after the check of the stack has passed.
 
-uv and Ollama come first in the plan, so the parts after them use the new ones. An Ollama
-that the launcher did not start, such as a system service, keeps running; the new version
-runs from the next start that needs it. When a pin changes only the SHA-256 of the version
-that runs, the new download would take that version's folder. So `update` changes nothing and
-says to run `local-ai stop`, then `local-ai install`.
+uv and Ollama come first in the plan, so the parts after them use the new ones. When the
+launcher did not start the Ollama that runs, the new version runs from the next start that
+needs it. When a pin changes only the SHA-256 of the version that runs, the new download would
+take that version's folder. So `update` changes nothing and says to run `local-ai stop`, then
+`local-ai install`.
 
-**Node.js.** With the file tools on, `install` downloads the Node.js that `Tools.Node` pins
-into the same folder. `update` brings it to its pin as part of the file tools, and deletes the
-old folder once the check of the stack has passed.
+**Node.js.** With the file tools on, `update` brings Node.js to its pin as part of the file
+tools, and deletes the old folder as it does for uv and Ollama.
 
-**Uninstall.** After the uv tools, the alias and the `ollama serve` the launcher started,
-`uninstall` deletes the uv, Ollama and Node.js folders that `install` downloaded. It keeps them when an
-earlier step failed, since the next run needs them. A tool folder whose `local-ai-tool.json`
-does not read stays, and `uninstall` names it. Ollama's models in `~/.ollama` and uv's cache
-and Pythons stay, and `uninstall` says where. It removes the launcher's menu entries as it does
-the Start menu shortcuts on Windows.
+**Uninstall.** After it removes the uv tools and the alias that `Model.Alias` names, and stops the
+`ollama serve` the launcher started, `uninstall` deletes the uv, Ollama and Node.js folders that
+`install` downloaded. It keeps them when an earlier step failed, since the next run needs them.
+A tool folder whose `local-ai-tool.json` does not read stays, and `uninstall` names it. Ollama's
+models and uv's cache and Pythons stay, and `uninstall` says where.
 
 For a release install, `uninstall` then deletes the link `~/.local/bin/local-ai` when it leads
 to the launcher's shim, and the launcher's folder at once. Linux lets it delete the files of the
 version that runs.
 
-`uninstall -RemoveData` also deletes `~/.config/local-ai`, which holds `settings.psd1`. It
+`uninstall -RemoveData` deletes `~/.local/share/local-ai` in place of `%LOCALAPPDATA%\local-ai`,
+and also `~/.config/local-ai`, which holds `settings.psd1`. It
 deletes no folder that:
 
 - has a symbolic link on its path;
