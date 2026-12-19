@@ -53,9 +53,8 @@ it, and restart the service.
 
 ## The Ollama app
 
-This section is about Windows. On Linux there is no app: when Ollama does not answer, `install`,
-`start`, `update` and `uninstall` run `ollama serve` themselves, as
-[On Linux](../README.md#on-linux) in the README says.
+This section is about Windows. On Linux there is no app; [On Linux](../README.md#on-linux) in
+the README says when the launcher runs `ollama serve` instead.
 
 On Windows the launcher never runs `ollama serve`. When Ollama does not answer, `install`, `start`,
 `update` and `uninstall` start the Ollama app hidden, as the `ollama` program does:
@@ -121,10 +120,11 @@ the card and the image model is gone, as [The image gate](#the-image-gate) says.
 - The workflow ends in a preview node, which ComfyUI keeps only in its temp folder until its
   next start.
 
-On Linux, `git` and the NVIDIA driver come from your distribution; `install` installs neither.
-The pinned PyTorch build for CUDA 13.0 brings NVIDIA's CUDA libraries, cuDNN and NCCL as
-packages of their own, at the versions that PyTorch pins. That makes ComfyUI's environment about
-2.6 GB larger than on Windows.
+On Linux, `install` installs neither `git` nor the NVIDIA driver; the README's
+[On Linux](../README.md#on-linux) lists what you need. The pinned PyTorch build for CUDA 13.0
+brings NVIDIA's CUDA libraries, cuDNN and NCCL as packages of their own, at the versions that
+PyTorch pins. That makes ComfyUI's environment larger than on Windows; the README gives the
+disk space.
 
 CUDA 13.0 needs the NVIDIA driver 580 or newer. Before `install` puts PyTorch in, it asks
 `nvidia-smi` for the driver version and stops the image step when the driver is older; chat

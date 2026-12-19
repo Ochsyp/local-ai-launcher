@@ -192,7 +192,6 @@ When an earlier step failed, uninstall keeps the launcher, so that you can run i
 It never deletes:
 
 - `Files.Root` or `OLLAMA_MODELS`;
-- a ComfyUI checkout that `install` did not clone;
 - your profile or other system folders;
 - the launcher's own folder, unless it is a release install in
   `%LOCALAPPDATA%\Programs\local-ai-launcher`.
@@ -200,12 +199,11 @@ It never deletes:
 ## On Linux
 
 A release install updates itself on Linux as [The launcher](#the-launcher) says, and
-`update -Rollback` goes back as on Windows. The new version runs in the same `pwsh`, and
-`update` brings this install's menu entries up to date as it does the Start menu shortcuts. A
-git clone leaves its own code to `git pull`.
-`-Tools` does not apply on Linux.
+`update -Rollback` goes back as on Windows. The new version runs in the same `pwsh`. `-Tools`
+does not apply on Linux.
 
-**uv and Ollama.** `install` downloads them into `~/.local/share/local-ai/tools` and records the
+**uv and Ollama.** `install` downloads them into its `tools` folder (see
+[Where data lives](reference.md#where-data-lives)) and records the
 version it set up in `install-stamp.json`. `start` runs that version, also after a pull that
 changes the pin. `status` shows the difference, and `update` brings each to its pin:
 
@@ -220,16 +218,15 @@ runs from the next start that needs it. When a pin changes only the SHA-256 of t
 that runs, the new download would take that version's folder. So `update` changes nothing and
 says to run `local-ai stop`, then `local-ai install`.
 
-**Node.js.** With the file tools on, `install` downloads the Node.js that `Tools.Node` pins
-into the same folder. `update` brings it to its pin as part of the file tools, and deletes the
-old folder once the check of the stack has passed.
+**Node.js.** With the file tools on, `install` puts the pinned Node.js in the same folder.
+`update` brings it to its pin as part of the file tools, and deletes the old folder once the
+check of the stack has passed.
 
 **Uninstall.** After the uv tools, the alias and the `ollama serve` the launcher started,
 `uninstall` deletes the uv, Ollama and Node.js folders that `install` downloaded. It keeps them when an
 earlier step failed, since the next run needs them. A tool folder whose `local-ai-tool.json`
 does not read stays, and `uninstall` names it. Ollama's models in `~/.ollama` and uv's cache
-and Pythons stay, and `uninstall` says where. It removes the launcher's menu entries as it does
-the Start menu shortcuts on Windows.
+and Pythons stay, and `uninstall` says where.
 
 For a release install, `uninstall` then deletes the link `~/.local/bin/local-ai` when it leads
 to the launcher's shim, and the launcher's folder at once. Linux lets it delete the files of the

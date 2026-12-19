@@ -18,8 +18,7 @@ The file tools let the chat model read one folder that you choose. This page say
 3. Run `local-ai install`. It installs Node.js, for which Windows asks for administrator
    approval, and mcpo 0.0.20 and
    `@modelcontextprotocol/server-filesystem` 2.4.3 from the lockfile in `config\files-server`,
-   and creates the key file. On Linux it downloads the pinned Node.js into
-   `~/.local/share/local-ai/tools` instead, without root, and checks its SHA-256.
+   and creates the key file. On Linux it downloads the pinned Node.js instead, without root.
 4. Run `local-ai start`.
 
 Open WebUI offers them as **Workspace files**: `read_text_file`, `list_directory`,
@@ -43,8 +42,8 @@ The settings check already refuses a `Files.Root` that is not a full path on a d
 - is a drive root, or is not an existing folder;
 - is `%USERPROFILE%` or a folder above it;
 - is a link (a junction or symbolic link), or has one on its path;
-- has a name on its path that the files server refuses: a Windows device name, such as `aux` or
-  `con.txt`, or a name ending in a dot or a space;
+- has a name on its path that the files server refuses (see *Names the server refuses* in the
+  [limits](#limits));
 - is inside, or contains, `%LOCALAPPDATA%\local-ai`, this repository, uv's tool folder,
   `OpenWebUI.DataDir` or `ComfyUI.Dir`;
 - holds a file or folder whose name matches `Files.DenyPatterns`, such as `.env`, `*.key`,
@@ -64,8 +63,7 @@ On Linux the same check runs with these differences:
 - paths compare with case, and no name is refused as a device name.
 
 The check does not follow links inside the folder. The files server refuses those that lead
-outside it, and on Windows its listing tools refuse any link on the path (see the
-[limits](#limits)). Files added while mcpo runs are not checked. `status` shows the result under
+outside it, and on Windows more, as *Links* in the [limits](#limits) says. Files added while mcpo runs are not checked. `status` shows the result under
 **File tools folder** (see [What status checks](reference.md#what-status-checks)).
 
 ## Restarts

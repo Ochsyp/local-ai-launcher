@@ -60,14 +60,14 @@ It makes later starts use the local copy of the model only:
 | `OpenWebUI.Env` | a table | Open WebUI's environment for every start; see below. |
 | `OpenWebUI.InheritEnvironment` | `@()` | More variable names that Open WebUI inherits from the window that runs `start` or `update`, such as `HTTPS_PROXY`; see [The services' environment](#the-services-environment). |
 | `OpenWebUI.DataDir` | `'%LOCALAPPDATA%\open-webui'` | Open WebUI's data folder. |
-| `OpenWebUI.ExcludeNewer`, `HfCli.ExcludeNewer` | a UTC time | Open WebUI's and the `hf` CLI's dependencies install as they stood at this time; see [ExcludeNewer](#excludenewer) below the table. |
+| `OpenWebUI.ExcludeNewer`, `HfCli.ExcludeNewer` | a UTC time | The time limit for Open WebUI's and the `hf` CLI's dependencies; see [ExcludeNewer](#excludenewer) below the table. |
 | `ComfyUI.Dir` | `'%USERPROFILE%\ComfyUI'` | The ComfyUI checkout, at most 133 characters on Windows. On Linux `~/ComfyUI`. |
 | `ComfyUI.InheritEnvironment` | `@()` | More variable names that ComfyUI, not the image gate, inherits from the window that runs `start` or `update`; see [The services' environment](#the-services-environment). |
 | `Update.KeepBackups` | 3 | How many of its own Open WebUI backups `update` keeps; see [The parts](updates.md#the-parts). |
 | `Launcher.CheckForUpdates` | `$true` | Whether `start` checks for a newer launcher; see [The check at start](updates.md#the-check-at-start). |
 | `Launcher.KeepVersions` | 2 | How many launcher versions `update` keeps at least, from 2 to 5; the versions it needs stay as well, see [The launcher](updates.md#the-launcher). |
-| `Launcher.RequireImmutable` | `$true` | Install only immutable releases, whose files and tag cannot change; see [The launcher](updates.md#the-launcher). |
-| `Launcher.Repo` | `'Ochsyp/local-ai-launcher'` | The GitHub repository whose releases `update` installs. Another one runs whatever its owner publishes; see [Launcher updates](../SECURITY.md#launcher-updates). |
+| `Launcher.RequireImmutable` | `$true` | Install only immutable releases (see [Releases](install.md#releases)); see [The launcher](updates.md#the-launcher). |
+| `Launcher.Repo` | `'Ochsyp/local-ai-launcher'` | The GitHub repository whose releases `update` installs; [Launcher updates](../SECURITY.md#launcher-updates) says what another one trusts. |
 | `Tools.Uv`, `Tools.Ollama`, `Tools.Node` | pinned | On Linux, the uv, Ollama and Node.js (with `Files.Root` set) that `install` downloads and `update` brings to these pins. See [On Linux](updates.md#on-linux). |
 
 ### Ollama.Url
@@ -170,7 +170,7 @@ Such a name reaches a service only with a value the launcher sets, for example f
 other inherited variables, such as one by an older launcher. Such a service keeps its
 environment until `local-ai stop`.
 
-**The Ollama app**, and on Linux the `ollama serve` that the launcher runs, gets no allow-list; see
+**Ollama**: what it inherits is in
 [Environment of the other services](../SECURITY.md#environment-of-the-other-services) in
 SECURITY.md.
 

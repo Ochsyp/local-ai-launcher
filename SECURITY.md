@@ -17,13 +17,13 @@ Never paste tokens, keys or logs that contain them into issues, pull requests, r
 - Open WebUI, ComfyUI, the image gate and mcpo listen on `127.0.0.1` only. The launcher drops
   flags such as `--listen`, `--enable-manager` and `--enable-cors-header` from `ComfyUI.Args`,
   which would open ComfyUI beyond this PC.
-- Ollama is the exception; [What it runs](docs/services.md#what-it-runs) says how it is checked
-  and what to do when it listens beyond loopback.
-- On Linux, the launcher runs `ollama serve` on the loopback address of `Ollama.Url` only. `install`
-  unpacks uv, Ollama and Node.js only when the SHA-256 pinned in `config/defaults.psd1` matches.
+- Ollama is the exception; [What it runs](docs/services.md#what-it-runs) says which address it
+  gets, how it is checked and what to do when it listens beyond loopback.
+- On Linux, `install` unpacks uv, Ollama and Node.js only when the SHA-256 pinned in
+  `config/defaults.psd1` matches.
 - Any program on this PC can reach these ports. Ollama and ComfyUI have no sign-in, so never
-  expose the ports beyond the machine. The image gate refuses requests from web pages; see
-  [The image gate](docs/services.md#the-image-gate).
+  expose the ports beyond the machine. [The image gate](docs/services.md#the-image-gate) says
+  which requests from web pages the gate refuses.
 
 ## Open WebUI
 
@@ -64,9 +64,9 @@ tools and functions, so a tool that reads its environment cannot reveal it. Two 
 - The allow-lists cover only the environment. Code inside a service runs as your Windows user.
   It can still read your user variables in the registry (`HKCU\Environment`) and the files of
   your account, such as hf's token file and `files.key`.
-- The Ollama app gets no allow-list. When the launcher starts it, itself or through
-  `ollama list`, the app and its server inherit the whole environment of that window, until the
-  app quits. An app that already ran keeps the environment it started with.
+- The Ollama app, and on Linux the `ollama serve` that the launcher runs, get no allow-list.
+  When the launcher starts the app, itself or through `ollama list`, the app and its server
+  inherit the whole environment of that window, until the app quits. An app that already ran keeps the environment it started with.
   [The Ollama app](docs/services.md#the-ollama-app) says when `local-ai stop` quits it.
 
 ## Secrets

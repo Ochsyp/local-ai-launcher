@@ -2,7 +2,7 @@
 
 These are the rules that whatever installs or updates the launcher from a release relies on.
 They cover the version, the release assets, the install folder, `state.json` and the handover
-between versions. The page is for contributors, so the release zip leaves it out.
+between versions. The page is for contributors.
 
 - A change to one of these rules is a MAJOR change.
 - An added asset is a MINOR change, since `update` and `install.ps1` look only for the assets

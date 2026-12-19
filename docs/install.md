@@ -32,8 +32,8 @@ flowchart TD
 ```
 
 1. `install.ps1` asks GitHub for the latest release and downloads its zip.
-2. It checks the zip's SHA-256 against the digest GitHub lists, and every file against the
-   manifest in the zip.
+2. It checks the zip and every file in it as `update` does; [The launcher](updates.md#the-launcher)
+   lists the checks.
 3. It puts the release into `versions\vX.Y.Z`.
 4. That version's own module then writes `local-ai.cmd` and the file `current`, which names the
    active version.
@@ -53,7 +53,7 @@ It refuses, and then changes nothing:
 - a draft, a prerelease, or a release that is not immutable;
 - any failed check;
 - while another version is installed and whole, because `local-ai update` moves between
-  versions.
+  versions. Step 3 of [Get it](../README.md#get-it) says what to run instead.
 
 To set up the active version anew, for example after `local-ai.cmd` was deleted, run it again
 with `-Tag` and that version.
@@ -84,7 +84,7 @@ installs the latest release unless you pass `-Tag`.
 ### On Linux
 
 `install.ps1` runs in PowerShell 7.5 or later on Linux too, with `-Tag`, `-AddToPath` and
-`-Shortcuts`, from release 1.3.0 on, and refuses an older PowerShell. The README's
+`-Shortcuts`. It refuses an older PowerShell and any release before 1.3.0. The README's
 [On Linux](../README.md#on-linux) has the steps.
 
 - It checks and stages the release as on Windows, in `~/.local/share/local-ai-launcher`, or
@@ -95,9 +95,6 @@ installs the latest release unless you pass `-Tag`.
   `PATH`, and `install.ps1` warns when the `PATH` of its window lacks it.
 - A `local-ai` that is in `~/.local/bin` already, such as a link to a git clone, stays.
   `-AddToPath` then fails, saying that the launcher is installed but not linked.
-- `-Shortcuts` makes menu entries in place of Start menu shortcuts; see
-  [Start menu shortcuts](reference.md#start-menu-shortcuts).
-- It refuses any release before 1.3.0.
 
 The one-line install works in `pwsh` as well, with an address of release 1.3.0 or newer.
 
@@ -151,21 +148,18 @@ README, the CHANGELOG, LICENSE and SECURITY.md. `docs` leaves out `docs\writing.
 `local-ai-release.json`, which lists the SHA-256 of every other file. The tests, CI and the
 other development files stay in the repository.
 
-GitHub Actions builds them from a commit on `main`, which the tag `vX.Y.Z` names once the
-release is published, and signs a build provenance attestation for each of them. A published release is immutable: its files and its tag
-cannot change.
-
 How they are built:
 
 - `.github/workflows/release.yml` builds each release on GitHub's hosted runners from a commit
   on `main`, and only as a draft. The maintainer reviews and publishes it; publishing creates the
-  tag.
+  tag `vX.Y.Z` on that commit. A published release is immutable: its files and its tag cannot
+  change.
 - Each job gets only the permissions it needs. The job that writes the draft checks out only the
   standard's `.github/standard/bin` of that commit and runs its `release-draft`, never the
   launcher's own code or the build.
+- The build signs a build provenance attestation for each of the three files, through Sigstore's
+  public-good instance, recorded in its public transparency log.
 - GitHub records a release attestation for each published release.
-- The build provenance attestations are signed through Sigstore's public-good instance and
-  recorded in its public transparency log.
 - `SHA256SUMS` and the manifest in the zip come with the release itself, so they show a damaged
   download but are no signature; the attestations show where the files came from.
 
@@ -190,4 +184,4 @@ error:
 [CONTRIBUTING.md](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md)
 describes how a release is made, and
 [the release contract](https://github.com/Ochsyp/local-ai-launcher/blob/main/docs/release-contract.md)
-what each one holds. The zip leaves both out.
+what each one holds.

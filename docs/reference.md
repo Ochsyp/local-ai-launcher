@@ -8,13 +8,13 @@ This page is the reference for the launcher's verbs and what they report:
 
 ## Running it
 
-Where `local-ai` works, the README's [Use it](../README.md#use-it) says, and why to run it from
-PowerShell in a folder you do not trust, [Launcher updates](../SECURITY.md#launcher-updates) in
-SECURITY.md. It also works in `cmd.exe` in the launcher's folder;
-elsewhere run `local-ai.cmd` by its path. `local-ai.cmd` without a verb runs `start`.
+Where `local-ai` works, the README's [Use it](../README.md#use-it) says. It also works in
+`cmd.exe` in the launcher's folder; elsewhere run `local-ai.cmd` by its path. `local-ai.cmd`
+without a verb runs `start`.
 
-The launcher's own messages write commands as `local-ai`. Write `local-ai` without quotes;
-[Launcher updates](../SECURITY.md#launcher-updates) in SECURITY.md explains why.
+The launcher's own messages write commands as `local-ai`. Write `local-ai` without quotes, and
+in a folder you do not trust run it from PowerShell;
+[Launcher updates](../SECURITY.md#launcher-updates) in SECURITY.md explains both.
 
 `local-ai.cmd` sets the execution policy `RemoteSigned` for its own run only, so the PC's policy
 stays as it is. The window pauses, so that a window a shortcut opened stays readable:
@@ -32,16 +32,16 @@ The README's [verbs table](../README.md#use-it) lists the verbs. More on each:
 
 - **`install`** never changes an installed Open WebUI version; that is `update`'s job.
 - **`start`** runs `install` first when Ollama, the chat model or Open WebUI is not installed
-  yet. A missing image or file part only turns that part off, with a warning. It opens the
-  browser unless `-NoBrowser` is given, and prints the web address and the endpoint for coding
-  tools. [What it runs](services.md#what-it-runs) lists the services.
+  yet. A missing image or file part only turns that part off, with a warning. It prints the web
+  address and the endpoint for coding tools. [What it runs](services.md#what-it-runs) lists the
+  services.
 - **`stop`**: which Ollama app it quits, see [The Ollama app](services.md#the-ollama-app).
 - **`status`**: see [What status checks](#what-status-checks). With `-Json` it prints one line of
   JSON and nothing else.
-- **`update`** brings a release install of the launcher to its latest release, and every part
-  to its pin, after it shows the plan and you confirm. `-Tools` also upgrades the winget
-  packages; `-Rollback` returns to the launcher version before. See [Updates](updates.md).
-- **`uninstall -RemoveData`** also deletes the data folders; see [Uninstall](updates.md#uninstall).
+- **`update`**: see [Updates](updates.md); `-Tools` is in [The parts](updates.md#the-parts),
+  `-Rollback` in [Rollback](updates.md#rollback).
+- **`uninstall`**: see [Uninstall](updates.md#uninstall), which also says what `-RemoveData`
+  deletes.
 - **`shortcuts`**: see [Start menu shortcuts](#start-menu-shortcuts).
 
 A switch that does not belong to the verb is an error.
@@ -112,8 +112,8 @@ Shortcuts that point at a git clone or another folder stay as they are.
 
 - Each runs `local-ai` with its verb in a terminal: the clone's, or for a release install the
   shim in the install folder.
-- The terminal waits for Enter after `status`, after `update` and after any exit code other
-  than 0, as `local-ai.cmd` does.
+- The terminal waits for Enter in the cases that [Running it](#running-it) lists for the window
+  of `local-ai.cmd`.
 - Each entry records the `local-ai` it runs in `X-LocalAI-Target`, which `update` reads to find
   this install's entries.
 - `-Remove`, `update` and `uninstall` handle them as on Windows.
@@ -164,7 +164,7 @@ Shortcuts that point at a git clone or another folder stay as they are.
 ## Logs
 
 The service logs are in `%LOCALAPPDATA%\local-ai\logs`, on Linux in
-`~/.local/share/local-ai/logs` (below `XDG_DATA_HOME` when that is a full path): `open-webui.log`,
+`~/.local/share/local-ai/logs` (see [Where data lives](#where-data-lives)): `open-webui.log`,
 `comfyui.log`, `imagegate.log` and `files.log`, each with an `.err.log`. On Linux there is also
 `ollama.log`, with `ollama.err.log`, of the `ollama serve` that the launcher runs. The launcher keeps 5
 rotated copies of each (`Logs.Keep`).
@@ -181,11 +181,11 @@ Nothing is written inside this repository, or inside the folder of a release ver
 | Data | Location |
 |---|---|
 | A release install: `local-ai.cmd`, `current` and the versions in `versions` | `%LOCALAPPDATA%\Programs\local-ai-launcher`, on Linux `~/.local/share/local-ai-launcher` with the shim `local-ai` |
-| Launcher settings, `state.json`, `install-stamp.json`, logs, backups, `files.key`, the files server | `%LOCALAPPDATA%\local-ai` |
+| On Windows, the launcher's settings, `state.json`, `install-stamp.json`, logs, backups, `files.key`, the files server | `%LOCALAPPDATA%\local-ai` |
 | On Linux, the launcher's settings `settings.psd1` and `local-chat.Modelfile` | `~/.config/local-ai` (below `XDG_CONFIG_HOME` when that is a full path) |
 | On Linux, `state.json`, `install-stamp.json`, logs, backups, `files.key`, the files server, and the uv, Ollama and Node.js that `install` downloads (`tools`) | `~/.local/share/local-ai` (below `XDG_DATA_HOME` when that is a full path) |
 | Open WebUI's database, uploads and secret key | `%LOCALAPPDATA%\open-webui` (`OpenWebUI.DataDir`), on Linux `~/.local/share/open-webui` |
-| Open WebUI and mcpo | uv's tool folder (`uv tool dir`) |
+| Open WebUI and mcpo | uv's tool folder (`uv tool dir`), on Linux `~/.local/share/uv` and `~/.local/bin` |
 | Open WebUI's embedding model, downloaded at its first start | `%USERPROFILE%\.cache\huggingface`, on Linux `~/.cache/huggingface` |
 | ComfyUI, its `.venv` and the checkpoint | `%USERPROFILE%\ComfyUI` (`ComfyUI.Dir`), on Linux `~/ComfyUI` |
 | The chat model | Ollama's store (`OLLAMA_MODELS`, else `%USERPROFILE%\.ollama\models`, on Linux `~/.ollama/models`) |
@@ -193,6 +193,6 @@ Nothing is written inside this repository, or inside the folder of a release ver
 | Start menu shortcuts | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI`, on Linux the menu entries in `~/.local/share/applications/local-ai` |
 
 On Linux the launcher creates its data folder and the `backups` folder in it for your user alone
-(mode 0700), as they hold copies of Open WebUI's database and key. Folders made by 1.3.0 keep the
-mode they have; make them private with
+(mode 0700); [Secrets](../SECURITY.md#secrets) says why. Folders made by 1.3.0 keep the mode they
+have; make them private with
 `chmod 700 ~/.local/share/local-ai ~/.local/share/local-ai/backups`.

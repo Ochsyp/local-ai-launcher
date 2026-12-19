@@ -283,4 +283,4 @@ those two releases attest only their zip, so marking one as a pre-release would 
 ## Release contract
 
 [docs/release-contract.md](docs/release-contract.md) holds the rules that whatever installs or
-updates the launcher from a release relies on. A change to one of them is a MAJOR change.
+updates the launcher from a release relies on, and which changes to them are MAJOR.
