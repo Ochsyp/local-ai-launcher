@@ -218,8 +218,8 @@ How `update` and `uninstall` handle the tools that `install` downloaded is in
 ```text
 local-ai.cmd       entry point; runs src\local-ai.ps1 in Windows PowerShell
 local-ai           entry point on Linux; runs src/local-ai.ps1 in pwsh
-src\               the module LocalAI.psm1, its verb parser and the image gate; install.ps1
-                   installs a release and holds a copy of the module's release functions
+src\               the module LocalAI.psm1, its verb parser and the image gate; install.ps1,
+                   which installs a release
 config\            defaults.psd1 with every setting and pin, the local-chat Modelfile,
                    ComfyUI's workflow and torch pins, the files server's lockfile
 docs\              the pages above, and release-contract.md and writing.md for

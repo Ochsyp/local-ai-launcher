@@ -88,7 +88,7 @@ installs the latest release unless you pass `-Tag`.
 [On Linux](../README.md#on-linux) has the steps.
 
 - It checks and stages the release as on Windows, in `~/.local/share/local-ai-launcher`, or
-  below `XDG_DATA_HOME` when that is a full path.
+  in `local-ai-launcher` below `XDG_DATA_HOME` when that is a full path.
 - That version writes the shim `local-ai` and the file `current` there. The shim runs only the
   version that `current` names, which must be a tag `vX.Y.Z`, from its own folder.
 - `-AddToPath` links `~/.local/bin/local-ai` to the shim. Most distributions put that folder on
