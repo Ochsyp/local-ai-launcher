@@ -7,6 +7,10 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Repository standard 2.2.2: the copies and blocks of this release.
+
 ## [1.3.0] - 2026-12-18
 
 Linux is new in this release. The launcher runs the whole stack there without root, from a
