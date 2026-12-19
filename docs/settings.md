@@ -28,7 +28,7 @@ The pages write a key inside a table as `OpenWebUI.Env`. In `settings.psd1` that
 `OpenWebUI = @{ Env = @{ ... } }`, and all keys of one table go into one entry: a name twice is an
 error.
 
-An example `settings.psd1`. It turns on the file tools at `C:\AI-Files`, a folder you create
+Here is an example `settings.psd1`. It turns on the file tools at `C:\AI-Files`, a folder you create
 first, and repeats the default of `Images.UnloadChat`, as an example of a second table:
 
 ```powershell
@@ -64,7 +64,7 @@ It makes later starts use the local copy of the model only:
 | `OpenWebUI.ExcludeNewer`, `HfCli.ExcludeNewer` | a UTC time | The time limit for Open WebUI's and the `hf` CLI's dependencies; see [ExcludeNewer](#excludenewer) below the table. |
 | `ComfyUI.Dir` | `'%USERPROFILE%\ComfyUI'` | The ComfyUI checkout, at most 133 characters on Windows. On Linux `~/ComfyUI`. |
 | `ComfyUI.InheritEnvironment` | `@()` | More variable names that ComfyUI, not the image gate, inherits from the window that runs `start` or `update`; see [The services' environment](#the-services-environment). |
-| `Update.KeepBackups` | 3 | How many of its own Open WebUI backups `update` keeps; see [The parts](updates.md#the-parts). |
+| `Update.KeepBackups` | 3 | How many of its own Open WebUI backups `update` keeps; see [Backups](updates.md#backups). |
 | `Launcher.CheckForUpdates` | `$true` | Whether `start` checks for a newer launcher; see [The check at start](updates.md#the-check-at-start). |
 | `Launcher.KeepVersions` | 2 | How many launcher versions `update` keeps at least, from 2 to 5; the versions it needs stay as well, see [The launcher](updates.md#the-launcher). |
 | `Launcher.RequireImmutable` | `$true` | Install only immutable releases (see [Releases](install.md#releases)); see [The launcher](updates.md#the-launcher). |

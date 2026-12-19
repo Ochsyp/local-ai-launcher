@@ -118,9 +118,9 @@ input, as `cmd /c "local-ai start < NUL"` does, in a folder you trust.
 something differs and you answer yes to its plan, it:
 
 1. stops the stack, but not Ollama, which it still needs;
-2. backs up Open WebUI's data to `%LOCALAPPDATA%\local-ai\backups` before it changes Open
-   WebUI: `webui.db` with its `-wal` and `-shm` files, `.webui_secret_key`, `uploads`,
-   `vector_db` and the old package versions;
+2. backs up Open WebUI's data before it changes Open WebUI: `webui.db` with its `-wal` and `-shm`
+   files, `.webui_secret_key`, `uploads`, `vector_db` and the old package versions. The backups go
+   to the `backups` folder that [Where data lives](reference.md#where-data-lives) names;
 3. updates Open WebUI, ComfyUI (moved to its tag), the file tools, the model and the
    checkpoint, as needed, and with `-Tools` also the winget packages of
    [What you need](../README.md#what-you-need);

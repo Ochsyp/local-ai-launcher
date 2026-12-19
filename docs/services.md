@@ -32,7 +32,7 @@ flowchart LR
 
 1. The browser talks to Open WebUI, and Open WebUI sends chats to Ollama.
 2. Open WebUI sends images to the image gate, which unloads `local-chat` from Ollama and then
-   forwards each image to ComfyUI. Without the gate, Open WebUI talks to ComfyUI directly.
+   forwards each image to ComfyUI.
 3. With the file tools on, Open WebUI calls mcpo, which runs the files server and talks to it
    over stdio, not over a port.
 4. A coding tool talks to Ollama's `/v1` endpoint directly.

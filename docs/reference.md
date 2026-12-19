@@ -54,9 +54,9 @@ One run at a time:
   finish.
 - `status` runs beside any of them.
 
-On Linux the lock is a file, which [Where data lives](#where-data-lives) names, so it holds
-across terminal windows. The system releases the lock when a run ends, also after a crash; the
-file itself stays.
+On Linux the lock is a file, so it holds across terminal windows;
+[Where data lives](#where-data-lives) names it. The system releases the lock when a run ends,
+also after a crash; the file itself stays.
 
 ## Exit codes
 
@@ -164,8 +164,8 @@ Shortcuts that point at a git clone or another folder stay as they are.
 
 ## Logs
 
-The service logs are in the folder `logs` of the launcher's data folder, which
-[Where data lives](#where-data-lives) names: `open-webui.log`,
+The service logs are in the folder `logs`, which [Where data lives](#where-data-lives) places
+for each system: `open-webui.log`,
 `comfyui.log`, `imagegate.log` and `files.log`, each with an `.err.log`. On Linux there is also
 `ollama.log`, with `ollama.err.log`, of the `ollama serve` that the launcher runs. The launcher keeps 5
 rotated copies of each (`Logs.Keep`).
