@@ -174,8 +174,8 @@ cd local-ai-launcher
 
 When Ollama does not answer, `install`, `start`, `update` and `uninstall` run `ollama serve`
 themselves, and `stop` ends it again; [What it runs](docs/services.md#what-it-runs) says which
-address it gets. An Ollama that
-already answers on its port, such as a system service, is used as it is and never stopped.
+address it gets. An Ollama that already answers on its port, such as a system service, is used
+as it is and never stopped.
 
 While `install` and `update` run, `systemd-inhibit` keeps the PC from going idle or to sleep
 when it is on `PATH`; closing a laptop's lid still suspends it.

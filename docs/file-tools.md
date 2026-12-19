@@ -63,7 +63,8 @@ On Linux the same check runs with these differences:
 - paths compare with case, and no name is refused as a device name.
 
 The check does not follow links inside the folder. The files server refuses those that lead
-outside it, and on Windows more, as *Links* in the [limits](#limits) says. Files added while mcpo runs are not checked. `status` shows the result under
+outside it. On Windows its listing tools refuse more links; see *Links* in the
+[limits](#limits). Files added while mcpo runs are not checked. `status` shows the result under
 **File tools folder** (see [What status checks](reference.md#what-status-checks)).
 
 ## Restarts

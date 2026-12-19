@@ -120,11 +120,10 @@ the card and the image model is gone, as [The image gate](#the-image-gate) says.
 - The workflow ends in a preview node, which ComfyUI keeps only in its temp folder until its
   next start.
 
-On Linux, `install` installs neither `git` nor the NVIDIA driver; the README's
-[On Linux](../README.md#on-linux) lists what you need. The pinned PyTorch build for CUDA 13.0
-brings NVIDIA's CUDA libraries, cuDNN and NCCL as packages of their own, at the versions that
-PyTorch pins. That makes ComfyUI's environment larger than on Windows; the README gives the
-disk space.
+On Linux, the README's [On Linux](../README.md#on-linux) lists what images need besides what
+`install` puts in. The pinned PyTorch build for CUDA 13.0 brings NVIDIA's CUDA libraries, cuDNN
+and NCCL as packages of their own, at the versions that PyTorch pins. That makes ComfyUI's
+environment larger than on Windows; the README gives the disk space.
 
 CUDA 13.0 needs the NVIDIA driver 580 or newer. Before `install` puts PyTorch in, it asks
 `nvidia-smi` for the driver version and stops the image step when the driver is older; chat

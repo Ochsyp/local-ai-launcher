@@ -192,6 +192,7 @@ When an earlier step failed, uninstall keeps the launcher, so that you can run i
 It never deletes:
 
 - `Files.Root` or `OLLAMA_MODELS`;
+- a ComfyUI checkout that `install` did not clone;
 - your profile or other system folders;
 - the launcher's own folder, unless it is a release install in
   `%LOCALAPPDATA%\Programs\local-ai-launcher`.
