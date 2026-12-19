@@ -48,14 +48,13 @@ A switch that does not belong to the verb is an error.
 One run at a time:
 
 - `start` does not wait: while any other launcher run is active, it stops at once with exit
-  code 1.
+  code 1, on Linux within about a second.
 - `install`, `stop`, `update`, `uninstall` and `shortcuts` wait up to 300 s for another run to
   finish.
 - `status` runs beside any of them.
 
-On Linux the lock is a file in the runtime folder `XDG_RUNTIME_DIR`, or `launcher.lock` in the
-data folder when there is none, so it holds across terminal windows. The system frees it when a
-run ends, also after a crash.
+On Linux the lock is a file, which [Where data lives](#where-data-lives) names, so it holds
+across terminal windows. The system frees it when a run ends, also after a crash.
 
 ## Exit codes
 
@@ -186,4 +185,5 @@ Nothing is written inside this repository, or inside the folder of a release ver
 | Open WebUI's embedding model, downloaded at its first start | `%USERPROFILE%\.cache\huggingface` |
 | ComfyUI, its `.venv` and the checkpoint | `%USERPROFILE%\ComfyUI` (`ComfyUI.Dir`), on Linux `~/ComfyUI` |
 | The chat model | Ollama's store (`OLLAMA_MODELS`, else `%USERPROFILE%\.ollama\models`) |
+| On Linux, the lock that keeps runs apart | `local-ai-launcher-<hash>.lock` in the runtime folder `$XDG_RUNTIME_DIR`, where it stays until you log out; without a runtime folder of your own, `~/.local/share/local-ai/launcher.lock` |
 | Start menu shortcuts | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI`, on Linux the menu entries in `~/.local/share/applications/local-ai` |
