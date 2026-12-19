@@ -38,8 +38,8 @@ first, and repeats the default of `Images.UnloadChat`, as an example of a second
 }
 ```
 
-Only after the first `start` has downloaded Open WebUI's embedding model, you can add this line
-inside the `@{ }`, merged with any `OpenWebUI` entry there.
+Add this line inside the `@{ }` only after the first `start` has downloaded Open WebUI's
+embedding model, merged with any `OpenWebUI` entry there.
 It makes later starts use the local copy of the model only:
 
 ```powershell
@@ -60,7 +60,7 @@ It makes later starts use the local copy of the model only:
 | `Files.Root` | `''` | The folder for the file tools; empty turns them off. See [File tools](file-tools.md). |
 | `OpenWebUI.Env` | a table | Open WebUI's environment for every start; see below. |
 | `OpenWebUI.InheritEnvironment` | `@()` | More variable names that Open WebUI inherits from the window that runs `start` or `update`, such as `HTTPS_PROXY`; see [The services' environment](#the-services-environment). |
-| `OpenWebUI.DataDir` | `'%LOCALAPPDATA%\open-webui'` | Open WebUI's data folder. On Linux `~/.local/share/open-webui`. |
+| `OpenWebUI.DataDir` | `'%LOCALAPPDATA%\open-webui'` | Open WebUI's data folder. On Linux `~/.local/share/open-webui`, below `XDG_DATA_HOME` when that is a full path. |
 | `OpenWebUI.ExcludeNewer`, `HfCli.ExcludeNewer` | a UTC time | The time limit for Open WebUI's and the `hf` CLI's dependencies; see [ExcludeNewer](#excludenewer) below the table. |
 | `ComfyUI.Dir` | `'%USERPROFILE%\ComfyUI'` | The ComfyUI checkout, at most 133 characters on Windows. On Linux `~/ComfyUI`. |
 | `ComfyUI.InheritEnvironment` | `@()` | More variable names that ComfyUI, not the image gate, inherits from the window that runs `start` or `update`; see [The services' environment](#the-services-environment). |

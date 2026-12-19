@@ -205,8 +205,8 @@ does not apply on Linux.
 
 **uv and Ollama.** `install` records the version of each that it set up in
 `install-stamp.json`; [Where data lives](reference.md#where-data-lives) names their `tools`
-folder. `start` runs that version, also after a pull that
-changes the pin. `status` shows the difference, and `update` brings each to its pin:
+folder. `start` runs that version, also after a pull that changes the pin. `status` shows the
+difference, and `update` brings each to its pin:
 
 1. it downloads the pinned version beside the one that runs and checks its SHA-256;
 2. for Ollama, it stops the `ollama serve` the launcher started and starts the new one;
@@ -215,9 +215,9 @@ changes the pin. `status` shows the difference, and `update` brings each to its 
 
 uv and Ollama come first in the plan, so the parts after them use the new ones. When the
 launcher did not start the Ollama that runs, the new version runs from the next start that
-needs it. When a pin changes only the SHA-256 of the version
-that runs, the new download would take that version's folder. So `update` changes nothing and
-says to run `local-ai stop`, then `local-ai install`.
+needs it. When a pin changes only the SHA-256 of the version that runs, the new download would
+take that version's folder. So `update` changes nothing and says to run `local-ai stop`, then
+`local-ai install`.
 
 **Node.js.** With the file tools on, `update` brings Node.js to its pin as part of the file
 tools, and deletes the old folder as it does for uv and Ollama.

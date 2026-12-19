@@ -185,7 +185,7 @@ Nothing is written inside this repository, or inside the folder of a release ver
 | On Windows, the launcher's settings, `state.json`, `install-stamp.json`, logs, backups, `files.key`, the files server | `%LOCALAPPDATA%\local-ai` |
 | On Linux, the launcher's settings `settings.psd1` and `local-chat.Modelfile` | `~/.config/local-ai` (below `XDG_CONFIG_HOME` when that is a full path) |
 | On Linux, `state.json`, `install-stamp.json`, logs, backups, `files.key`, the files server, and the uv, Ollama and Node.js that `install` downloads (`tools`) | `~/.local/share/local-ai` (below `XDG_DATA_HOME` when that is a full path) |
-| Open WebUI's database, uploads and secret key | `%LOCALAPPDATA%\open-webui` (`OpenWebUI.DataDir`), on Linux `~/.local/share/open-webui` |
+| Open WebUI's database, uploads and secret key | `%LOCALAPPDATA%\open-webui` (`OpenWebUI.DataDir`), on Linux `~/.local/share/open-webui` (below `XDG_DATA_HOME` when that is a full path) |
 | Open WebUI and mcpo | uv's tool folder (`uv tool dir`), on Linux `~/.local/share/uv` and `~/.local/bin` |
 | Open WebUI's embedding model, downloaded at its first start | `%USERPROFILE%\.cache\huggingface`, on Linux `~/.cache/huggingface` |
 | ComfyUI, its `.venv` and the checkpoint | `%USERPROFILE%\ComfyUI` (`ComfyUI.Dir`), on Linux `~/ComfyUI` |
