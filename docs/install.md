@@ -82,7 +82,7 @@ installs the latest release unless you pass `-Tag`.
 
 ### On Linux
 
-`install.ps1` runs in PowerShell 7.5 or later on Linux too, with `-Tag`, `-AddToPath` and
+On Linux, `install.ps1` runs in PowerShell 7.5 or later, with `-Tag`, `-AddToPath` and
 `-Shortcuts`. It refuses an older PowerShell and any release before 1.3.0. The README's
 [On Linux](../README.md#on-linux) has the steps.
 

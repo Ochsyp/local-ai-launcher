@@ -38,8 +38,8 @@ first, and repeats the default of `Images.UnloadChat`, as an example of a second
 }
 ```
 
-Add this line inside the `@{ }` only after the first `start` has downloaded Open WebUI's
-embedding model, merged with any `OpenWebUI` entry there.
+Add this line inside the `@{ }`, merged with any `OpenWebUI` entry there, but only after the
+first `start` has downloaded Open WebUI's embedding model.
 It makes later starts use the local copy of the model only:
 
 ```powershell

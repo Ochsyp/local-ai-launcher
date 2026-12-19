@@ -118,7 +118,7 @@ input, as `cmd /c "local-ai start < NUL"` does, in a folder you trust.
 something differs and you answer yes to its plan, it:
 
 1. stops the stack, but not Ollama, which it still needs;
-2. backs up Open WebUI's data to the launcher's `backups` folder before it changes Open
+2. backs up Open WebUI's data to `%LOCALAPPDATA%\local-ai\backups` before it changes Open
    WebUI: `webui.db` with its `-wal` and `-shm` files, `.webui_secret_key`, `uploads`,
    `vector_db` and the old package versions;
 3. updates Open WebUI, ComfyUI (moved to its tag), the file tools, the model and the
@@ -158,7 +158,7 @@ stops the stack and removes:
 - the uv tools `open-webui` and `mcpo`, when `install-stamp.json` records them;
 - ComfyUI's `.venv`, when `install` created it;
 - the files server, `files.key` and mcpo's configuration;
-- the working folders of the image gate and mcpo in the launcher's data folder;
+- the working folders of the image gate and mcpo in `%LOCALAPPDATA%\local-ai`;
 - what an interrupted install left beside ComfyUI: `<ComfyUI.Dir>.local-ai-clone` and
   `models\.local-ai-download`;
 - the Ollama model `local-chat`.
@@ -226,7 +226,7 @@ tools, and deletes the old folder as it does for uv and Ollama.
 `ollama serve` the launcher started, `uninstall` deletes the uv, Ollama and Node.js folders that
 `install` downloaded. It keeps them when an earlier step failed, since the next run needs them.
 A tool folder whose `local-ai-tool.json` does not read stays, and `uninstall` names it. Ollama's
-models in `~/.ollama` and uv's cache and Pythons stay, and `uninstall` says where.
+models and uv's cache and Pythons stay, and `uninstall` says where.
 
 For a release install, `uninstall` then deletes the link `~/.local/bin/local-ai` when it leads
 to the launcher's shim, and the launcher's folder at once. Linux lets it delete the files of the

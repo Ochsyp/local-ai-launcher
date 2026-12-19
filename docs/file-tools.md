@@ -16,9 +16,9 @@ The file tools let the chat model read one folder that you choose. This page say
    `Files = @{ Root = '%HOME%/AI-Files' }`.
    [How settings work](settings.md#how-settings-work) says how to make that file.
 3. Run `local-ai install`. It installs Node.js, for which Windows asks for administrator
-   approval, and mcpo 0.0.20 and
-   `@modelcontextprotocol/server-filesystem` 2.4.3 from the lockfile in `config\files-server`,
-   and creates the key file. On Linux it downloads the pinned Node.js instead, without root.
+   approval; on Linux it downloads the pinned Node.js instead, without root. It also installs
+   mcpo 0.0.20 and `@modelcontextprotocol/server-filesystem` 2.4.3 from the lockfile in
+   `config\files-server`, and creates the key file.
 4. Run `local-ai start`.
 
 Open WebUI offers them as **Workspace files**: `read_text_file`, `list_directory`,
