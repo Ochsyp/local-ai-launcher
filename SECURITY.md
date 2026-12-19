@@ -20,7 +20,7 @@ Never paste tokens, keys or logs that contain them into issues, pull requests, r
 - Ollama is the exception; [What it runs](docs/services.md#what-it-runs) says how it is checked
   and what to do when it listens beyond loopback.
 - On Linux, `start` runs `ollama serve` on the loopback address of `Ollama.Url` only. `install`
-  unpacks uv and Ollama only when the SHA-256 pinned in `config/defaults.psd1` matches.
+  unpacks uv, Ollama and Node.js only when the SHA-256 pinned in `config/defaults.psd1` matches.
 - Any program on this PC can reach these ports. Ollama and ComfyUI have no sign-in, so never
   expose the ports beyond the machine. The image gate refuses requests from web pages; see
   [The image gate](docs/services.md#the-image-gate).
@@ -75,9 +75,9 @@ tools and functions, so a tool that reads its environment cannot reveal it. Two 
   environment or from hf's own token file; the launcher never puts it on a command line.
 - Open WebUI's signing key `.webui_secret_key` and its database `webui.db` live in its data
   folder; [Where data lives](docs/reference.md#where-data-lives) lists every location.
-- `%LOCALAPPDATA%\local-ai\backups` holds copies of `webui.db` and `.webui_secret_key`: those
-  that `update` and `install` make, and the data a rollback moves aside. Treat that folder as
-  secret. `uninstall -RemoveData` deletes it.
+- `%LOCALAPPDATA%\local-ai\backups`, on Linux `~/.local/share/local-ai/backups`, holds copies of
+  `webui.db` and `.webui_secret_key`: those that `update` and `install` make, and the data a
+  rollback moves aside. Treat that folder as secret. `uninstall -RemoveData` deletes it.
 - `.gitignore` blocks `.env` files but `.env.example`, `webui.db` with its `-wal`, `-shm` and
   `-journal` files, `.webui_secret_key` and `files.key`, should a data folder land here.
 

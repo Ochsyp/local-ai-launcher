@@ -83,11 +83,12 @@ installs the latest release unless you pass `-Tag`.
 
 ### On Linux
 
-`install.ps1` runs in PowerShell 7 on Linux too, with `-Tag` and `-AddToPath`, from release
-1.3.0 on. The README's [On Linux](../README.md#on-linux) has the steps.
+`install.ps1` runs in PowerShell 7.5 or later on Linux too, with `-Tag`, `-AddToPath` and
+`-Shortcuts`, from release 1.3.0 on, and refuses an older PowerShell. The README's
+[On Linux](../README.md#on-linux) has the steps.
 
 - It checks and stages the release as on Windows, in `~/.local/share/local-ai-launcher`, or
-  below `XDG_DATA_HOME` when that is set.
+  below `XDG_DATA_HOME` when that is a full path.
 - That version writes the shim `local-ai` and the file `current` there. The shim runs only the
   version that `current` names, which must be a tag `vX.Y.Z`, from its own folder.
 - `-AddToPath` links `~/.local/bin/local-ai` to the shim. Most distributions put that folder on
@@ -150,8 +151,8 @@ README, the CHANGELOG, LICENSE and SECURITY.md. `docs` leaves out `docs\writing.
 `local-ai-release.json`, which lists the SHA-256 of every other file. The tests, CI and the
 other development files stay in the repository.
 
-GitHub Actions builds them from the commit that the tag `vX.Y.Z` names, and signs a build
-provenance attestation for each of them. A published release is immutable: its files and its tag
+GitHub Actions builds them from a commit on `main`, which the tag `vX.Y.Z` names once the
+release is published, and signs a build provenance attestation for each of them. A published release is immutable: its files and its tag
 cannot change.
 
 How they are built:
