@@ -204,9 +204,15 @@ to re-run the job (a failed install step) or look at the change (a real differen
 
 ## Test data
 
-The tests use made-up values only: the Windows homes of users `User` and `Test`, addresses from
-`192.0.2.0/24` and the link-local test address of `Test-LocalHostName`, and placeholder names
-and tokens. The privacy rules run with the pack `base`.
+The tests use made-up values only:
+
+- the Windows homes of users `User` and `Test`;
+- addresses from the three ranges kept for documentation, `192.0.2.0/24`, `198.51.100.0/24` and
+  `203.0.113.0/24`;
+- the loopback address `127.0.0.2` and the link-local test address of `Test-LocalHostName`;
+- placeholder names and tokens.
+
+The privacy rules run with the pack `base`.
 
 `.github/standard.conf` exempts these made-up values. It also exempts two findings of the rules
 that are not private data: the folder suffixes `.local-ai-clone` and `.local-ai-removing`, and

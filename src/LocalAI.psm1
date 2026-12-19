@@ -18,7 +18,6 @@ $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -eq 'Core') { $PSDefaultParameterValues = @{ 'ConvertFrom-Json:DateKind' = 'String' } }
 
 # The platform layer: the functions below alone ask which system this is, so the rest of the module takes paths and choices from them.
-# Windows is the platform the launcher runs on; on Linux, Get-LocalAIVerb says which verbs run.
 
 # True when this runs on Windows: Windows PowerShell 5.1, or PowerShell 7 on Windows. Tests mock it to try the other platform. Pure.
 function Test-LocalAIWindows {
@@ -884,6 +883,25 @@ function Test-LinuxOwnFolder {
     if ($null -eq $uid -or [long]$item.UnixStat.UserId -ne $uid) { return $false }
     $need = [IO.UnixFileMode]'UserRead, UserWrite, UserExecute'
     return ($item.UnixFileMode -band $need) -eq $need
+}
+
+# Create the folder $Path, which holds what only this user may read, such as the data folder and the backups of Open WebUI's database and key.
+# On Linux a missing $Path gets mode 0700, and its missing parents the default mode; a folder that exists keeps its mode. On Windows it only
+# creates the folder, which inherits the user profile's access rules. Returns nothing.
+function New-LocalAIPrivateFolder {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Called by the verbs, which offer no -WhatIf.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path
+    )
+    if ((Test-LocalAIWindows) -or [IO.Directory]::Exists($Path)) {
+        $null = [IO.Directory]::CreateDirectory($Path)
+        return
+    }
+    $parent = [IO.Path]::GetDirectoryName($Path.TrimEnd('/'))
+    if ($parent) { $null = [IO.Directory]::CreateDirectory($parent) }
+    $null = [IO.Directory]::CreateDirectory($Path, [IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
 }
 
 # Sort the error $ErrorRecord from opening the lock file $Path: 'Held' when another process holds the file (.NET reports the flock that
@@ -2599,9 +2617,9 @@ function Get-LocalAIToolPath {
 }
 
 # Linux: return the uv or Ollama ($Name) that the launcher runs, as @{ Folder; Bin; Program; Version; Sha256; Pinned }: the version install-stamp.json
-# $Stamp records as Tools.<Name> when its folder in Paths.Tools is whole, else the pinned one (Get-LocalAIToolPath), else the newest whole folder, as for
-# an install from before that record. Whole: its local-ai-tool.json names $Name and the version of the folder's name, and the program is there. Pinned
-# tells whether it is the Version and Sha256 that Tools.<Name> pins. $null when no folder is whole. Reads only.
+# $Stamp records as Tools.<Name> when its folder in Paths.Tools is whole, else the pinned one (Get-LocalAIToolPath). Whole: its local-ai-tool.json
+# names $Name, the version of the folder's name and the Bin folder, and the program is there. Pinned tells whether it is the Version and Sha256 that
+# Tools.<Name> pins. $null when neither is whole. Reads only.
 function Get-LocalAIInstalledTool {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -2625,8 +2643,8 @@ function Get-LocalAIInstalledTool {
             return $null
         }
         if ([string]$recorded.Name -cne $Name -or [IO.Path]::GetFileName($Folder) -cne "$lower-$($recorded.Version)") { return $null }
-        # Markers before this one name no Bin; the pin's is the same for every version so far.
-        $bin = Join-Path $Folder $(if ($recorded.Bin) { [string]$recorded.Bin } else { [string]$pin.Bin })
+        if (-not $recorded.Bin) { return $null }
+        $bin = Join-Path $Folder ([string]$recorded.Bin)
         $program = Join-Path $bin $lower
         if (-not [IO.File]::Exists($program)) { return $null }
         return @{ Folder = $Folder; Bin = $bin; Program = $program; Version = [string]$recorded.Version; Sha256 = [string]$recorded.Sha256
@@ -2637,15 +2655,7 @@ function Get-LocalAIInstalledTool {
         $tool = & $read (Join-Path $Paths.Tools "$lower-$($record.Version)")
         if ($tool -and $tool.Sha256 -ceq [string]$record.Sha256) { return $tool }
     }
-    $tool = & $read (Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name).Folder
-    if ($tool) { return $tool }
-    # Not a link, which Remove-LocalAIOldTool never touches either.
-    $whole = @(foreach ($folder in @(Get-ChildItem -LiteralPath $Paths.Tools -Directory -Force -Filter "$lower-*" | Where-Object { -not $_.LinkTarget })) {
-            $found = & $read $folder.FullName
-            if ($found -and ($found.Version -as [version])) { $found }
-        })
-    if ($whole.Count -eq 0) { return $null }
-    return @($whole | Sort-Object -Property { [version]$_.Version } -Descending)[0]
+    return & $read (Get-LocalAIToolPath -Settings $Settings -Paths $Paths -Name $Name).Folder
 }
 
 # Linux: put the Bin folders of the uv and Ollama the launcher runs (Get-LocalAIInstalledTool, by install-stamp.json) first on this process's PATH, once
@@ -2863,8 +2873,8 @@ function Assert-OllamaCliUrl {
 # The install verb, with the PC kept awake: install Ollama, uv (and Git for images) with winget, the chat model, Open WebUI, with
 # Files.Root the file tools and a Test-FilesRoot check, and with Images.Enabled ComfyUI, its checkpoint and a workflow check, saving state.json
 # and install-stamp.json after each part. An Ollama app that its waits or the Ollama installer started is recorded in state.json at once, for stop.
-# On Linux, Install-LocalAITool downloads the pinned uv and Ollama instead, the 'ollama serve' its waits start is recorded, and the file tools
-# and images, which do not run there yet, only warn when the settings turn them on.
+# On Linux, Install-LocalAITool downloads the pinned uv and Ollama instead (and Node.js for the file tools), and the 'ollama serve' its waits
+# start is recorded.
 # Returns 0, or 2 when a step warned or the file or image part failed (chat stays usable); chat failures throw.
 function Install-LocalAI {
     [CmdletBinding()]
@@ -3115,6 +3125,7 @@ function Backup-OpenWebUIData {
     )
     if (-not (Test-Path -LiteralPath (Join-Path $DataDir 'webui.db') -PathType Leaf)) { return $null }
     $target = Join-Path $BackupRoot ('open-webui-{0:yyyyMMdd-HHmmss}' -f (Get-Date))
+    New-LocalAIPrivateFolder -Path $BackupRoot
     $null = New-Item -ItemType Directory -Path $target -Force -ErrorAction Stop
     foreach ($file in 'webui.db', 'webui.db-wal', 'webui.db-shm', '.webui_secret_key') {
         $source = Join-Path $DataDir $file
@@ -5755,7 +5766,7 @@ function Stop-RecordedFilesService {
 # an Ollama app either one started (Save-OllamaRecord). It checks that Ollama has Model.Alias and stops a recorded mcpo this start leaves out. It launches
 # ComfyUI, the image gate and mcpo, restarting an mcpo whose settings changed and waiting for the gate and mcpo at once, then Open WebUI with those that
 # answered. Then it opens the browser and checks ComfyUI. Adds each service it launched to Context.Launched (a List[string]). On Linux the waits
-# start 'ollama serve', and images and the file tools, which do not run there yet, stay off with a warning when the settings turn them on.
+# start 'ollama serve'.
 # Returns 0; 2 on warnings; 1 when Open WebUI fails.
 function Start-LocalAI {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
@@ -8201,7 +8212,7 @@ function New-OpenWebUIBackup {
     $folders = @('uploads', 'vector_db')
     $bytes = [long]0
     foreach ($name in $files + $folders) { $bytes += Measure-LocalAIPath -Path (Join-Path $DataDir $name) }
-    $null = [IO.Directory]::CreateDirectory($BackupRoot)
+    New-LocalAIPrivateFolder -Path $BackupRoot
     Test-FreeSpace -Path $BackupRoot -RequiredBytes $bytes
     $target = Backup-OpenWebUIData -DataDir $DataDir -BackupRoot $BackupRoot
     if (-not $target) {
@@ -8286,7 +8297,7 @@ function Restore-OpenWebUIData {
     $aside = $null
     if ([IO.Directory]::Exists($DataDir)) {
         $aside = Join-Path $BackupRoot ('open-webui-failed-{0:yyyyMMdd-HHmmss}' -f (Get-Date))
-        $null = [IO.Directory]::CreateDirectory($BackupRoot)
+        New-LocalAIPrivateFolder -Path $BackupRoot
         if ([IO.Path]::GetPathRoot((Resolve-FolderPath -Path $DataDir)) -eq [IO.Path]::GetPathRoot((Resolve-FolderPath -Path $BackupRoot))) {
             # On one drive the move is a rename.
             [IO.Directory]::Move($DataDir, $aside)
@@ -12279,22 +12290,21 @@ function Start-LauncherCleanup {
 
 # Return the launcher verbs: the module function each runs, the switches it accepts, whether it
 # still runs when settings fail to load (Settings is then $null and SettingsError says why), whether its
-# transcript goes to %TEMP%, how it takes the single-instance lock (Lock), Redirected, and whether it runs on Linux.
+# transcript goes to %TEMP%, how it takes the single-instance lock (Lock) and Redirected. Every verb runs on Windows and Linux.
 function Get-LocalAIVerb {
     # TranscriptInTemp: uninstall may delete Root, and status writes nothing below it. Lock: Fail
     # gives up when another run holds the lock, Wait waits up to 300 s for it, and Probe never takes
     # it, so a start is not refused, and only notes another run (LockHeld). Redirected: Refuse stops the
     # verb when Windows would put its AppData folders into an app package's private store, or Root has a
-    # private copy there; Warn runs it, so status can report both. Linux: $false refuses the verb there before
-    # it touches anything.
+    # private copy there; Warn runs it, so status can report both.
     return @{
-        install   = @{ Function = 'Install-LocalAI'; Switches = @(); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
-        start     = @{ Function = 'Start-LocalAI'; Switches = @('NoBrowser'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Fail'; Redirected = 'Refuse'; Linux = $true }
-        stop      = @{ Function = 'Stop-LocalAI'; Switches = @(); SettingsOptional = $true; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
-        status    = @{ Function = 'Get-LocalAIStatus'; Switches = @('Json'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Probe'; Redirected = 'Warn'; Linux = $true }
-        update    = @{ Function = 'Update-LocalAI'; Switches = @('Tools', 'Rollback'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
-        uninstall = @{ Function = 'Uninstall-LocalAI'; Switches = @('RemoveData'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
-        shortcuts = @{ Function = 'Set-LocalAIShortcut'; Switches = @('Remove'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse'; Linux = $true }
+        install   = @{ Function = 'Install-LocalAI'; Switches = @(); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse' }
+        start     = @{ Function = 'Start-LocalAI'; Switches = @('NoBrowser'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Fail'; Redirected = 'Refuse' }
+        stop      = @{ Function = 'Stop-LocalAI'; Switches = @(); SettingsOptional = $true; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse' }
+        status    = @{ Function = 'Get-LocalAIStatus'; Switches = @('Json'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Probe'; Redirected = 'Warn' }
+        update    = @{ Function = 'Update-LocalAI'; Switches = @('Tools', 'Rollback'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse' }
+        uninstall = @{ Function = 'Uninstall-LocalAI'; Switches = @('RemoveData'); SettingsOptional = $true; TranscriptInTemp = $true; Lock = 'Wait'; Redirected = 'Refuse' }
+        shortcuts = @{ Function = 'Set-LocalAIShortcut'; Switches = @('Remove'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'; Redirected = 'Refuse' }
     }
 }
 
@@ -12338,9 +12348,6 @@ function Invoke-LocalAI {
         }
         $spec = $verbs[$Verb]
         $onWindows = Test-LocalAIWindows
-        if (-not $onWindows -and -not $spec.Linux) {
-            throw "'local-ai $Verb' does not run on Linux yet; this version runs it on Windows only. Nothing was changed."
-        }
         $given = [ordered]@{ Json = [bool]$Json; Tools = [bool]$Tools; Remove = [bool]$Remove; RemoveData = [bool]$RemoveData; NoBrowser = [bool]$NoBrowser
             Rollback = [bool]$Rollback }
         foreach ($name in $given.Keys) {
@@ -12387,6 +12394,16 @@ function Invoke-LocalAI {
                 throw ("$named of $($paths.Root) that Windows made for a window inside an app package, and a window inside that package sees the copy " +
                     "instead of the real folder. Nothing was changed. Move $them aside, out of %LOCALAPPDATA%\Packages (a copy may hold logs or state the " +
                     "real folder lacks), then run 'local-ai $line' again.")
+            }
+        }
+
+        # On Linux the data folder holds Open WebUI's backups and files.key, so a verb that writes below it creates it for this user alone first.
+        # status and uninstall write nothing below it, and never create it.
+        if (-not $onWindows -and -not $spec.TranscriptInTemp) {
+            try {
+                New-LocalAIPrivateFolder -Path $paths.Root
+            } catch {
+                throw "The launcher cannot create its data folder $($paths.Root): $($_.Exception.Message) Nothing was changed."
             }
         }
 

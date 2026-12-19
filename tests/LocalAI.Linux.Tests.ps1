@@ -514,6 +514,35 @@ Describe 'The file tools folder check on Linux' -Tag 'Linux' {
     }
 }
 
+Describe 'Folders for this user alone on Linux' -Tag 'Linux' {
+    BeforeAll {
+        $private = [IO.UnixFileMode]'UserRead, UserWrite, UserExecute'
+    }
+
+    It 'creates a missing folder with mode 0700, and its missing parent, and leaves the mode of one that exists' {
+        $parent = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $folder = Join-Path $parent 'local-ai'
+        Invoke-ModuleFunction 'New-LocalAIPrivateFolder' @{ Path = $folder }
+        (Get-Item -LiteralPath $folder).UnixFileMode | Should -Be $private
+        Test-Path -LiteralPath $parent -PathType Container | Should -BeTrue
+        $open = [IO.UnixFileMode]'UserRead, UserWrite, UserExecute, GroupRead, GroupExecute, OtherRead, OtherExecute'
+        [IO.File]::SetUnixFileMode($folder, $open)
+        Invoke-ModuleFunction 'New-LocalAIPrivateFolder' @{ Path = $folder }
+        (Get-Item -LiteralPath $folder).UnixFileMode | Should -Be $open
+    }
+
+    It "creates the backups folder of Open WebUI's database and key with mode 0700" {
+        $data = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $data
+        [IO.File]::WriteAllText((Join-Path $data 'webui.db'), 'db')
+        [IO.File]::WriteAllText((Join-Path $data '.webui_secret_key'), 'key')
+        $backups = Join-Path -Path (Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString('N'))) -ChildPath 'backups'
+        $target = Invoke-ModuleFunction 'Backup-OpenWebUIData' @{ DataDir = $data; BackupRoot = $backups }
+        (Get-Item -LiteralPath $backups).UnixFileMode | Should -Be $private
+        Test-Path -LiteralPath (Join-Path $target '.webui_secret_key') | Should -BeTrue
+    }
+}
+
 Describe 'The Linux mount table' {
     It 'reads the mount table with its escapes undone' {
         $table = Join-Path $TestDrive 'mountinfo'
@@ -655,14 +684,15 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
         $left[0] | Should -BeLike "*ollama-0.40.11: *is not valid JSON* So it is not clear that install made it*"
     }
 
-    It 'runs the version install-stamp.json records, else the pinned one, else the newest whole folder' {
+    It 'runs the version install-stamp.json records, else the pinned one, and no other folder' {
         $settings.Tools.Uv = @{ Version = '0.13.17'; Bin = 'uv-x86_64-unknown-linux-gnu'; Sha256 = 'uvpin' }
         foreach ($version in '0.40.9', '0.40.11', '0.40.23') {
             $bin = Join-Path $paths.Tools "ollama-$version/bin"
             $null = New-Item -ItemType Directory -Force -Path $bin
             [IO.File]::WriteAllText((Join-Path $bin 'ollama'), 'fake')
             $sha = if ($version -eq '0.40.23') { $hash } else { "sha-$version" }
-            Write-LocalAIState -Path (Join-Path $paths.Tools "ollama-$version/local-ai-tool.json") -State @{ Name = 'Ollama'; Version = $version; Sha256 = $sha }
+            Write-LocalAIState -Path (Join-Path $paths.Tools "ollama-$version/local-ai-tool.json") -State @{ Name = 'Ollama'; Version = $version; Sha256 = $sha
+                Bin = 'bin' }
         }
         # Not whole: another tool's marker, and a version whose program is missing.
         $null = New-Item -ItemType Directory -Force -Path (Join-Path $paths.Tools 'ollama-0.50.0'), (Join-Path $paths.Tools 'ollama-0.60.0/bin')
@@ -679,8 +709,13 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
         $pinned = & $find @{}
         $pinned.Version | Should -Be '0.40.23'
         $pinned.Pinned | Should -BeTrue
+        # A marker that names no Bin folder does not count.
+        Write-LocalAIState -Path (Join-Path $paths.Tools 'ollama-0.40.23/local-ai-tool.json') -State @{ Name = 'Ollama'; Version = '0.40.23'; Sha256 = $hash }
+        & $find @{} | Should -BeNullOrEmpty
+        # Without the recorded and the pinned folder, the newest other one does not run.
         Remove-Item -LiteralPath (Join-Path $paths.Tools 'ollama-0.40.23') -Recurse -Force
-        (& $find $null).Version | Should -Be '0.40.11'
+        & $find $null | Should -BeNullOrEmpty
+        (& $find @{ Tools = @{ Ollama = @{ Version = '0.40.11'; Sha256 = 'sha-0.40.11' } } }).Version | Should -Be '0.40.11'
         Invoke-ModuleFunction 'Get-LocalAIInstalledTool' @{ Settings = $settings; Paths = $paths; Name = 'Uv'; Stamp = @{} } | Should -BeNullOrEmpty
     }
 
@@ -688,7 +723,7 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
         $null = New-Item -ItemType Directory -Force -Path (Join-Path $paths.Tools 'ollama-0.40.11/bin'), (Join-Path $paths.Tools 'ollama-0.40.23/bin')
         foreach ($version in '0.40.11', '0.40.23') {
             [IO.File]::WriteAllText((Join-Path $paths.Tools "ollama-$version/bin/ollama"), 'fake')
-            Write-LocalAIState -Path (Join-Path $paths.Tools "ollama-$version/local-ai-tool.json") -State @{ Name = 'Ollama'; Version = $version; Sha256 = "sha-$version" }
+            Write-LocalAIState -Path (Join-Path $paths.Tools "ollama-$version/local-ai-tool.json") -State @{ Name = 'Ollama'; Version = $version; Sha256 = "sha-$version"; Bin = 'bin' }
         }
         $plan = Invoke-ModuleFunction 'Get-LocalAIToolUpdatePlan' @{ Settings = $settings; Paths = $paths; Name = 'Ollama'
             Stamp = @{ Tools = @{ Ollama = @{ Version = '0.40.11'; Sha256 = 'sha-0.40.11' } } } }
@@ -707,7 +742,7 @@ Describe 'The uv and Ollama downloads on Linux' -Tag 'Linux' {
             foreach ($version in '0.40.11', '0.40.23') {
                 $null = New-Item -ItemType Directory -Force -Path (Join-Path $paths.Tools "ollama-$version/bin")
                 [IO.File]::WriteAllText((Join-Path $paths.Tools "ollama-$version/bin/ollama"), 'fake')
-                Write-LocalAIState -Path (Join-Path $paths.Tools "ollama-$version/local-ai-tool.json") -State @{ Name = 'Ollama'; Version = $version; Sha256 = "sha-$version" }
+                Write-LocalAIState -Path (Join-Path $paths.Tools "ollama-$version/local-ai-tool.json") -State @{ Name = 'Ollama'; Version = $version; Sha256 = "sha-$version"; Bin = 'bin' }
             }
             Write-LocalAIState -Path $paths.InstallStamp -State @{ Tools = @{ Ollama = @{ Version = '0.40.11'; Sha256 = 'sha-0.40.11' } } }
             $old = Join-Path $paths.Tools 'ollama-0.40.11/bin'
