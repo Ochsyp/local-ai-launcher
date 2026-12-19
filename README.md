@@ -185,7 +185,8 @@ cd local-ai-launcher
 ./local-ai start
 ```
 
-`start` runs `ollama serve` itself, on `127.0.0.1` only by default, and `stop` ends it again. An Ollama that
+When Ollama does not answer, `install`, `start`, `update` and `uninstall` run `ollama serve`
+themselves, on `127.0.0.1` only by default, and `stop` ends it again. An Ollama that
 already answers on its port, such as a system service, is used as it is and never stopped.
 Settings go in `~/.config/local-ai/settings.psd1`; the data, logs and state go in
 `~/.local/share/local-ai`. Both follow `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.

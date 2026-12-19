@@ -166,7 +166,7 @@ Shortcuts that point at a git clone or another folder stay as they are.
 The service logs are in `%LOCALAPPDATA%\local-ai\logs`, on Linux in
 `~/.local/share/local-ai/logs` (below `XDG_DATA_HOME` when that is a full path): `open-webui.log`,
 `comfyui.log`, `imagegate.log` and `files.log`, each with an `.err.log`. On Linux there is also
-`ollama.log`, with `ollama.err.log`, of the `ollama serve` that `start` runs. The launcher keeps 5
+`ollama.log`, with `ollama.err.log`, of the `ollama serve` that the launcher runs. The launcher keeps 5
 rotated copies of each (`Logs.Keep`).
 
 Each run also writes a transcript there; those of `status` and `uninstall` go to `%TEMP%`, on

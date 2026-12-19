@@ -19,7 +19,7 @@ Never paste tokens, keys or logs that contain them into issues, pull requests, r
   which would open ComfyUI beyond this PC.
 - Ollama is the exception; [What it runs](docs/services.md#what-it-runs) says how it is checked
   and what to do when it listens beyond loopback.
-- On Linux, `start` runs `ollama serve` on the loopback address of `Ollama.Url` only. `install`
+- On Linux, the launcher runs `ollama serve` on the loopback address of `Ollama.Url` only. `install`
   unpacks uv, Ollama and Node.js only when the SHA-256 pinned in `config/defaults.psd1` matches.
 - Any program on this PC can reach these ports. Ollama and ComfyUI have no sign-in, so never
   expose the ports beyond the machine. The image gate refuses requests from web pages; see

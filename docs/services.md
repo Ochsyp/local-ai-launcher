@@ -39,7 +39,7 @@ flowchart LR
 
 **Ollama's address.** Ollama is the exception to the loopback addresses. On Windows the Ollama
 app chooses its own bind address, and the launcher never sets `OLLAMA_HOST` there. On Linux the
-`ollama serve` that `start` runs gets `OLLAMA_HOST` set to the loopback address and port of
+`ollama serve` that the launcher runs gets `OLLAMA_HOST` set to the loopback address and port of
 `Ollama.Url`. `install`, `start` and `status` warn when Ollama listens beyond loopback. If that
 happens on Windows:
 
@@ -53,7 +53,8 @@ it, and restart the service.
 
 ## The Ollama app
 
-This section is about Windows. On Linux there is no app: `start` runs `ollama serve` itself, as
+This section is about Windows. On Linux there is no app: when Ollama does not answer, `install`,
+`start`, `update` and `uninstall` run `ollama serve` themselves, as
 [On Linux](../README.md#on-linux) in the README says.
 
 On Windows the launcher never runs `ollama serve`. When Ollama does not answer, `install`, `start`,

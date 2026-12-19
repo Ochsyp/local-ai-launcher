@@ -170,7 +170,7 @@ Such a name reaches a service only with a value the launcher sets, for example f
 other inherited variables, such as one by an older launcher. Such a service keeps its
 environment until `local-ai stop`.
 
-**The Ollama app**, and on Linux the `ollama serve` that `start` runs, gets no allow-list; see
+**The Ollama app**, and on Linux the `ollama serve` that the launcher runs, gets no allow-list; see
 [Environment of the other services](../SECURITY.md#environment-of-the-other-services) in
 SECURITY.md.
 
