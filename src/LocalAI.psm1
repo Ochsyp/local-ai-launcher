@@ -834,9 +834,11 @@ function Remove-OldLogs {
     }
 }
 
-# Return the name of the lock that keeps launcher runs from overlapping: the mutex Local\LocalAILauncher on Windows, and on Linux the
-# file launcher.lock in $Root, the data folder (Get-LocalAIDataRoot unless given). A Local\ mutex holds only inside one terminal session
-# on Linux, and each terminal window is a session of its own, so there the lock is a file that every run of this user locks alike.
+# Return the name of the lock that keeps launcher runs on the data folder $Root (Get-LocalAIDataRoot unless given) from overlapping: the
+# mutex Local\LocalAILauncher on Windows, and a lock file on Linux. A Local\ mutex holds only inside one terminal session on Linux, and
+# each terminal window is a session of its own, so there every run of this user locks the same file: local-ai-launcher-<hash>.lock in
+# the runtime folder XDG_RUNTIME_DIR, which the system empties at logout and no uninstall deletes, with <hash> from $Root; launcher.lock
+# in $Root when no runtime folder exists.
 function Get-LocalAILockName {
     [CmdletBinding()]
     [OutputType([string])]
@@ -845,7 +847,13 @@ function Get-LocalAILockName {
     )
     if (Test-LocalAIWindows) { return 'Local\LocalAILauncher' }
     if (-not $Root) { $Root = Get-LocalAIDataRoot }
-    return Join-Path $Root 'launcher.lock'
+    $Root = [IO.Path]::GetFullPath($Root).TrimEnd('/')
+    $runtime = [string]$env:XDG_RUNTIME_DIR
+    if ($runtime.StartsWith('/') -and [IO.Directory]::Exists($runtime)) {
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Root))).Substring(0, 16).ToLowerInvariant()
+        return "$($runtime.TrimEnd('/'))/local-ai-launcher-$hash.lock"
+    }
+    return "$Root/launcher.lock"
 }
 
 # Take the lock $Name (Get-LocalAILockName unless given), waiting up to $TimeoutSeconds. A $Name that starts with / is a lock file, which

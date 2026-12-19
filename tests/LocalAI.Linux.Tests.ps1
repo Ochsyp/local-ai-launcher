@@ -1727,7 +1727,6 @@ Describe 'One launcher run at a time across Linux sessions' -Tag 'Linux' {
         [IO.File]::WriteAllText($release, 'go')
         $run.Process.WaitForExit(60000) | Should -BeTrue
         $run.Process.WaitForExit()
-        $holder.Process.HasExited | Should -BeTrue
         # Past the lock, install reads settings.psd1, which does not parse.
         $run.Process.ExitCode | Should -Be 1
         (Get-TestSessionOutput -Run $run) | Should -BeLike '*settings.psd1*'

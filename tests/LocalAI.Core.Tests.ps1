@@ -1070,9 +1070,23 @@ Describe 'The launcher lock on Linux: a lock file' -Tag 'Linux' {
         $path = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))/launcher.lock"
     }
 
-    It 'names launcher.lock in the data folder' {
-        InModuleScope LocalAI -Parameters @{ Root = '/test-home/.local/share/local-ai' } { param($Root) Get-LocalAILockName -Root $Root } |
-            Should -BeExactly '/test-home/.local/share/local-ai/launcher.lock'
+    It 'names a lock file for each data folder in the runtime folder, and launcher.lock in the data folder without one' {
+        $saved = $env:XDG_RUNTIME_DIR
+        try {
+            $env:XDG_RUNTIME_DIR = Join-Path $TestDrive 'runtime'
+            $null = New-Item -ItemType Directory -Force -Path $env:XDG_RUNTIME_DIR
+            $name = { param($Root) InModuleScope LocalAI -Parameters @{ Root = $Root } { param($Root) Get-LocalAILockName -Root $Root } }
+            $first = & $name '/test-home/.local/share/local-ai'
+            $first | Should -Match ('^' + [regex]::Escape("$env:XDG_RUNTIME_DIR/local-ai-launcher-") + '[0-9a-f]{16}\.lock$')
+            & $name '/test-home/.local/share/local-ai/' | Should -BeExactly $first
+            & $name '/test-home/other/local-ai' | Should -Not -Be $first
+            $env:XDG_RUNTIME_DIR = Join-Path $TestDrive 'no-such-folder'
+            & $name '/test-home/.local/share/local-ai' | Should -BeExactly '/test-home/.local/share/local-ai/launcher.lock'
+            $env:XDG_RUNTIME_DIR = ''
+            & $name '/test-home/.local/share/local-ai' | Should -BeExactly '/test-home/.local/share/local-ai/launcher.lock'
+        } finally {
+            $env:XDG_RUNTIME_DIR = $saved
+        }
     }
 
     It 'takes the lock file, creating it with its folder and mode 600, and releases it again' {
@@ -1420,9 +1434,14 @@ Describe 'Invoke-LocalAI' {
         $run.Printed | Should -BeNullOrEmpty
     }
 
-    It 'locks launcher.lock in the data folder on Linux when no lock is given' -Tag 'Linux' {
+    It 'locks the lock file of its data folder on Linux when no lock is given, and creates no data folder for it' -Tag 'Linux' {
         Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
-        $file = Join-Path $root 'launcher.lock'
+        $file = InModuleScope LocalAI -Parameters @{ Root = $root } { param($Root) Get-LocalAILockName -Root $Root }
+        $file | Should -BeLike "$env:XDG_RUNTIME_DIR/*"
+        # uninstall writes its transcript to the temp folder, so the lock is all it could leave in a data folder that is gone.
+        $run = Invoke-Dispatcher @{ Verb = 'uninstall'; Root = $root }
+        $run.Code | Should -Be @(0)
+        Test-Path -LiteralPath $root | Should -BeFalse
         $held = Enter-LocalAILock -Name $file -TimeoutSeconds 0
         try {
             $run = Invoke-Dispatcher @{ Verb = 'start'; Root = $root }

@@ -53,8 +53,9 @@ One run at a time:
   finish.
 - `status` runs beside any of them.
 
-On Linux the lock is the file `launcher.lock` in the data folder, so it holds across terminal
-windows. The system frees it when a run ends, also after a crash.
+On Linux the lock is a file in the runtime folder `XDG_RUNTIME_DIR`, or `launcher.lock` in the
+data folder when there is none, so it holds across terminal windows. The system frees it when a
+run ends, also after a crash.
 
 ## Exit codes
 
