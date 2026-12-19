@@ -44,7 +44,7 @@ Its options:
 |---|---|
 | `-Tag vX.Y.Z` | installs that release instead of the latest one |
 | `-AddToPath` | adds the launcher's folder to your user Path, so that `local-ai` works in the windows you open from then on |
-| `-Shortcuts` | runs `local-ai shortcuts` |
+| `-Shortcuts` | runs `local-ai shortcuts`, which makes Start menu shortcuts, on Linux menu entries; see [Start menu shortcuts](reference.md#start-menu-shortcuts) |
 
 It refuses, and then changes nothing:
 
@@ -112,7 +112,8 @@ For contributors.
 2. Open a console window or Windows Terminal in the repository folder, and run
    `.\local-ai.cmd install` there. To update the launcher's code, run `git pull` on `main`.
 
-On Linux, run `./local-ai install` in the clone instead.
+On Linux, run `./local-ai install` in the clone instead, and update it there with `git pull` on
+`main` as well.
 
 ## Where to run it
 

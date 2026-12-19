@@ -38,8 +38,8 @@ first, and repeats the default of `Images.UnloadChat`, as an example of a second
 }
 ```
 
-Add this line inside the `@{ }`, merged with any `OpenWebUI` entry there, but only after the
-first `start` has downloaded Open WebUI's embedding model.
+You can add this line inside the `@{ }`, merged with any `OpenWebUI` entry there, but not
+before the first `start` has downloaded Open WebUI's embedding model.
 It makes later starts use the local copy of the model only:
 
 ```powershell
@@ -68,7 +68,7 @@ It makes later starts use the local copy of the model only:
 | `Launcher.CheckForUpdates` | `$true` | Whether `start` checks for a newer launcher; see [The check at start](updates.md#the-check-at-start). |
 | `Launcher.KeepVersions` | 2 | How many launcher versions `update` keeps at least, from 2 to 5; the versions it needs stay as well, see [The launcher](updates.md#the-launcher). |
 | `Launcher.RequireImmutable` | `$true` | Install only immutable releases (see [Releases](install.md#releases)); see [The launcher](updates.md#the-launcher). |
-| `Launcher.Repo` | `'Ochsyp/local-ai-launcher'` | The GitHub repository whose releases `update` installs; [Launcher updates](../SECURITY.md#launcher-updates) says what another one trusts. |
+| `Launcher.Repo` | `'Ochsyp/local-ai-launcher'` | The GitHub repository whose releases `update` installs. Another one runs whatever its owner publishes; see [Launcher updates](../SECURITY.md#launcher-updates). |
 | `Tools.Uv`, `Tools.Ollama`, `Tools.Node` | pinned | On Linux, the uv, Ollama and Node.js (with `Files.Root` set) that `install` downloads and `update` brings to these pins. See [On Linux](updates.md#on-linux). |
 
 ### Ollama.Url
@@ -171,9 +171,9 @@ Such a name reaches a service only with a value the launcher sets, for example f
 other inherited variables, such as one by an older launcher. Such a service keeps its
 environment until `local-ai stop`.
 
-**Ollama**: what it inherits is in
-[Environment of the other services](../SECURITY.md#environment-of-the-other-services) in
-SECURITY.md.
+**Ollama** gets no allow-list: the Ollama app, and on Linux the `ollama serve` that the launcher
+runs; see [Environment of the other services](../SECURITY.md#environment-of-the-other-services)
+in SECURITY.md.
 
 ## Signing in
 

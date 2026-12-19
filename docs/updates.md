@@ -204,7 +204,7 @@ A release install updates itself on Linux as [The launcher](#the-launcher) says,
 does not apply on Linux.
 
 **uv and Ollama.** `install` records the version of each that it set up in
-`install-stamp.json`; [Where data lives](reference.md#where-data-lives) names their `tools`
+`install-stamp.json`; [Where data lives](reference.md#where-data-lives) gives their `tools`
 folder. `start` runs that version, also after a pull that changes the pin. `status` shows the
 difference, and `update` brings each to its pin:
 

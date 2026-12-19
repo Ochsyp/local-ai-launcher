@@ -99,8 +99,8 @@ install fails, chat still works: `install` warns that images are not set up.
    [Install from a git clone](docs/install.md#install-from-a-git-clone) first.
 3. Run `local-ai start`. The browser opens Open WebUI at `http://127.0.0.1:8080`. The first
    start can take up to 10 minutes, while Open WebUI downloads its embedding model.
-4. Create your account; [Signing in](docs/settings.md#signing-in) says which account becomes
-   the admin.
+4. Create your account. On a fresh data folder the first account becomes the admin; see
+   [Signing in](docs/settings.md#signing-in).
 5. Optionally run `local-ai shortcuts` for the Start menu; see
    [Start menu shortcuts](docs/reference.md#start-menu-shortcuts).
 
@@ -116,14 +116,15 @@ The verbs:
 | `local-ai uninstall [-RemoveData]` | Removes what `install` set up, after you confirm. `-RemoveData` also deletes the data folders. |
 | `local-ai shortcuts [-Remove]` | Creates or removes the Start menu shortcuts, on Linux the menu entries. |
 
-[Commands and status](docs/reference.md) says what each verb does in full, and its exit codes.
+[Commands and status](docs/reference.md) adds what the table leaves out of each verb, with links
+to the pages that say the rest, and gives the exit codes.
 
 `local-ai` works in any window once the launcher's folder is on your Path. In a folder you do
 not trust, run it from PowerShell; [Launcher updates](SECURITY.md#launcher-updates) says why, and
 [Running it](docs/reference.md#running-it) where else it works.
 
-**Check that it works:** run `local-ai status` and read its exit code (`$LASTEXITCODE` in
-PowerShell); [Exit codes](docs/reference.md#exit-codes) says what each means, and
+**Check that it works:** run `local-ai status`. Exit code 0 (`$LASTEXITCODE` in PowerShell)
+means everything the settings turn on runs and is healthy;
 [What status checks](docs/reference.md#what-status-checks) lists its sections.
 
 To change a setting, see [Settings](docs/settings.md). To keep the launcher current, run
@@ -147,8 +148,8 @@ You need:
 
 No step needs root. `install` downloads the pinned uv and Ollama, and Node.js for the file
 tools, then removes the earlier versions it downloaded, unless a program still runs from one.
-[Where data lives](docs/reference.md#where-data-lives) gives every folder the launcher uses on
-Linux, and [Images](docs/services.md#images) what differs for images there.
+[Where data lives](docs/reference.md#where-data-lives) says where the launcher and the stack keep
+their data on Linux, and [Images](docs/services.md#images) what differs for images there.
 
 To install the latest release, download `install.ps1` and `SHA256SUMS` from it, check the
 script, and run it. Run the lines one at a time: when `sha256sum` does not print
@@ -182,7 +183,7 @@ While `install` and `update` run, `systemd-inhibit` keeps the PC from going idle
 when it is on `PATH`; closing a laptop's lid still suspends it.
 
 How `update` and `uninstall` handle the tools that `install` downloaded is in
-[On Linux](docs/updates.md#on-linux) on the updates page.
+[On Linux](docs/updates.md#on-linux) on the updates page. Update a git clone with `git pull`.
 
 ## What can go wrong
 
