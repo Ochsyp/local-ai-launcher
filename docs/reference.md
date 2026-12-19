@@ -112,8 +112,8 @@ Shortcuts that point at a git clone or another folder stay as they are.
 
 - Each runs `local-ai` with its verb in a terminal: the clone's, or for a release install the
   shim in the install folder.
-- The terminal waits for Enter in the cases that [Running it](#running-it) lists for the window
-  of `local-ai.cmd`.
+- The terminal waits for Enter after `status`, after `update` and after any exit code other
+  than 0.
 - Each entry records the `local-ai` it runs in `X-LocalAI-Target`, which `update` reads to find
   this install's entries.
 - `-Remove`, `update` and `uninstall` handle them as on Windows.
@@ -163,8 +163,8 @@ Shortcuts that point at a git clone or another folder stay as they are.
 
 ## Logs
 
-The service logs are in `%LOCALAPPDATA%\local-ai\logs`, on Linux in
-`~/.local/share/local-ai/logs` (see [Where data lives](#where-data-lives)): `open-webui.log`,
+The service logs are in the folder `logs` of the launcher's data folder, which
+[Where data lives](#where-data-lives) names: `open-webui.log`,
 `comfyui.log`, `imagegate.log` and `files.log`, each with an `.err.log`. On Linux there is also
 `ollama.log`, with `ollama.err.log`, of the `ollama serve` that the launcher runs. The launcher keeps 5
 rotated copies of each (`Logs.Keep`).

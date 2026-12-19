@@ -42,8 +42,8 @@ The settings check already refuses a `Files.Root` that is not a full path on a d
 - is a drive root, or is not an existing folder;
 - is `%USERPROFILE%` or a folder above it;
 - is a link (a junction or symbolic link), or has one on its path;
-- has a name on its path that the files server refuses (see *Names the server refuses* in the
-  [limits](#limits));
+- has a name on its path that the files server refuses: a Windows device name, such as `aux` or
+  `con.txt`, or a name ending in a dot or a space;
 - is inside, or contains, `%LOCALAPPDATA%\local-ai`, this repository, uv's tool folder,
   `OpenWebUI.DataDir` or `ComfyUI.Dir`;
 - holds a file or folder whose name matches `Files.DenyPatterns`, such as `.env`, `*.key`,

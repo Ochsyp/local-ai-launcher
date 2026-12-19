@@ -96,7 +96,8 @@ installs the latest release unless you pass `-Tag`.
 - A `local-ai` that is in `~/.local/bin` already, such as a link to a git clone, stays.
   `-AddToPath` then fails, saying that the launcher is installed but not linked.
 
-The one-line install works in `pwsh` as well, with an address of release 1.3.0 or newer.
+The one-line install works in `pwsh` as well, with the address of release 1.3.0 or newer: the
+`install.ps1` of an older release does not install on Linux.
 
 ## Install from a git clone
 
@@ -160,8 +161,9 @@ How they are built:
 - The build signs a build provenance attestation for each of the three files, through Sigstore's
   public-good instance, recorded in its public transparency log.
 - GitHub records a release attestation for each published release.
-- `SHA256SUMS` and the manifest in the zip come with the release itself, so they show a damaged
-  download but are no signature; the attestations show where the files came from.
+- `SHA256SUMS` and the manifest in the zip come with the release itself, so they are no
+  signature; [Launcher updates](../SECURITY.md#launcher-updates) says what they catch. The
+  attestations show where the files came from.
 
 To check a download, compare its SHA-256 with the line in `SHA256SUMS`. Put the release's
 version in place of `X.Y.Z`; this prints `True` when they match:
@@ -184,4 +186,4 @@ error:
 [CONTRIBUTING.md](https://github.com/Ochsyp/local-ai-launcher/blob/main/CONTRIBUTING.md)
 describes how a release is made, and
 [the release contract](https://github.com/Ochsyp/local-ai-launcher/blob/main/docs/release-contract.md)
-what each one holds.
+what each one holds. The zip leaves both out.

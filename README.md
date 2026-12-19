@@ -99,8 +99,8 @@ install fails, chat still works: `install` warns that images are not set up.
    [Install from a git clone](docs/install.md#install-from-a-git-clone) first.
 3. Run `local-ai start`. The browser opens Open WebUI at `http://127.0.0.1:8080`. The first
    start can take up to 10 minutes, while Open WebUI downloads its embedding model.
-4. Create your account. On a fresh data folder the first account becomes the admin; see
-   [Signing in](docs/settings.md#signing-in).
+4. Create your account; [Signing in](docs/settings.md#signing-in) says which account becomes
+   the admin.
 5. Optionally run `local-ai shortcuts` for the Start menu; see
    [Start menu shortcuts](docs/reference.md#start-menu-shortcuts).
 
@@ -122,9 +122,9 @@ The verbs:
 not trust, run it from PowerShell; [Launcher updates](SECURITY.md#launcher-updates) says why, and
 [Running it](docs/reference.md#running-it) where else it works.
 
-**Check that it works:** run `local-ai status`. Exit code 0 (`$LASTEXITCODE` in PowerShell) means everything the settings turn
-on runs and is healthy; [What status checks](docs/reference.md#what-status-checks) lists its
-sections.
+**Check that it works:** run `local-ai status` and read its exit code (`$LASTEXITCODE` in
+PowerShell); [Exit codes](docs/reference.md#exit-codes) says what each means, and
+[What status checks](docs/reference.md#what-status-checks) lists its sections.
 
 To change a setting, see [Settings](docs/settings.md). To keep the launcher current, run
 `local-ai update`; see [Updates, backups and uninstall](docs/updates.md).
@@ -138,7 +138,8 @@ You need:
 
 - PowerShell 7.5 or later (`pwsh`), from your distribution or from Microsoft;
 - `git`, `tar`, `zstd` and `setsid` (part of util-linux), from your distribution;
-- the NVIDIA driver, for chat on the GPU, and version 580 or newer for images;
+- the NVIDIA driver from your distribution, for chat on the GPU, and version 580 or newer for
+  images;
 - free disk space as in [What you need](#what-you-need), plus:
   - about 5 GB for Ollama;
   - about 2.6 GB more for ComfyUI's environment;

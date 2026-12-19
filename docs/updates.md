@@ -118,7 +118,7 @@ input, as `cmd /c "local-ai start < NUL"` does, in a folder you trust.
 something differs and you answer yes to its plan, it:
 
 1. stops the stack, but not Ollama, which it still needs;
-2. backs up Open WebUI's data to `%LOCALAPPDATA%\local-ai\backups` before it changes Open
+2. backs up Open WebUI's data to the launcher's `backups` folder before it changes Open
    WebUI: `webui.db` with its `-wal` and `-shm` files, `.webui_secret_key`, `uploads`,
    `vector_db` and the old package versions;
 3. updates Open WebUI, ComfyUI (moved to its tag), the file tools, the model and the
@@ -158,7 +158,7 @@ stops the stack and removes:
 - the uv tools `open-webui` and `mcpo`, when `install-stamp.json` records them;
 - ComfyUI's `.venv`, when `install` created it;
 - the files server, `files.key` and mcpo's configuration;
-- the working folders of the image gate and mcpo in `%LOCALAPPDATA%\local-ai`;
+- the working folders of the image gate and mcpo in the launcher's data folder;
 - what an interrupted install left beside ComfyUI: `<ComfyUI.Dir>.local-ai-clone` and
   `models\.local-ai-download`;
 - the Ollama model `local-chat`.
@@ -202,9 +202,9 @@ A release install updates itself on Linux as [The launcher](#the-launcher) says,
 `update -Rollback` goes back as on Windows. The new version runs in the same `pwsh`. `-Tools`
 does not apply on Linux.
 
-**uv and Ollama.** `install` downloads them into its `tools` folder (see
-[Where data lives](reference.md#where-data-lives)) and records the
-version it set up in `install-stamp.json`. `start` runs that version, also after a pull that
+**uv and Ollama.** `install` records the version of each that it set up in
+`install-stamp.json`; [Where data lives](reference.md#where-data-lives) names their `tools`
+folder. `start` runs that version, also after a pull that
 changes the pin. `status` shows the difference, and `update` brings each to its pin:
 
 1. it downloads the pinned version beside the one that runs and checks its SHA-256;
@@ -212,15 +212,14 @@ changes the pin. `status` shows the difference, and `update` brings each to its 
 3. when the new Ollama does not answer, it records the old one again and starts it;
 4. it deletes the old folders only after the check of the stack has passed.
 
-uv and Ollama come first in the plan, so the parts after them use the new ones. An Ollama
-that the launcher did not start, such as a system service, keeps running; the new version
-runs from the next start that needs it. When a pin changes only the SHA-256 of the version
+uv and Ollama come first in the plan, so the parts after them use the new ones. When the
+launcher did not start the Ollama that runs, the new version runs from the next start that
+needs it. When a pin changes only the SHA-256 of the version
 that runs, the new download would take that version's folder. So `update` changes nothing and
 says to run `local-ai stop`, then `local-ai install`.
 
-**Node.js.** With the file tools on, `install` puts the pinned Node.js in the same folder.
-`update` brings it to its pin as part of the file tools, and deletes the old folder once the
-check of the stack has passed.
+**Node.js.** With the file tools on, `update` brings Node.js to its pin as part of the file
+tools, and deletes the old folder once the check of the stack has passed.
 
 **Uninstall.** After the uv tools, the alias and the `ollama serve` the launcher started,
 `uninstall` deletes the uv, Ollama and Node.js folders that `install` downloaded. It keeps them when an
