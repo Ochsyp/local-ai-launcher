@@ -191,3 +191,8 @@ Nothing is written inside this repository, or inside the folder of a release ver
 | The chat model | Ollama's store (`OLLAMA_MODELS`, else `%USERPROFILE%\.ollama\models`, on Linux `~/.ollama/models`) |
 | On Linux, the lock that keeps runs apart | `local-ai-launcher-<hash>.lock` in the runtime folder `$XDG_RUNTIME_DIR`, where it stays until you log out; without a runtime folder of your own, `~/.local/share/local-ai/launcher.lock` |
 | Start menu shortcuts | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Local AI`, on Linux the menu entries in `~/.local/share/applications/local-ai` |
+
+On Linux the launcher creates its data folder and the `backups` folder in it for your user alone
+(mode 0700), as they hold copies of Open WebUI's database and key. Folders made by 1.3.0 keep the
+mode they have; make them private with
+`chmod 700 ~/.local/share/local-ai ~/.local/share/local-ai/backups`.

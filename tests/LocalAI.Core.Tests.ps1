@@ -127,19 +127,6 @@ Describe 'The platform layer' {
             $env:XDG_DATA_HOME = '/'
             Invoke-ModuleFunction 'Get-LocalAIDataRoot' | Should -BeExactly '/local-ai'
         }
-
-        It 'refuses a verb that does not run on Linux before it touches anything' {
-            # Every verb runs on Linux today, so a stand-in table marks one as Windows-only.
-            Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith {
-                @{ shortcuts = @{ Function = 'Set-LocalAIShortcut'; Switches = @('Remove'); SettingsOptional = $false; TranscriptInTemp = $false; Lock = 'Wait'
-                        Redirected = 'Refuse'; Linux = $false } }
-            }
-            $root = Join-Path $TestDrive 'refused'
-            $output = Invoke-LocalAI -Verb shortcuts -Root $root -LockName "Local\LocalAITest-$([guid]::NewGuid().ToString('N'))" 6>&1
-            $output[-1] | Should -Be 1
-            ($output -join "`n") | Should -BeLike "*'local-ai shortcuts' does not run on Linux yet*Nothing was changed*"
-            Test-Path -LiteralPath $root | Should -BeFalse
-        }
     }
 
     Context 'on Windows' {
@@ -166,10 +153,13 @@ Describe 'The platform layer' {
         ) {
             Invoke-ModuleFunction 'Test-LocalAIFullPath' @{ Path = $Path } | Should -Be $Expected
         }
+    }
 
-        It 'runs every verb on Linux too' {
-            $verbs = Invoke-ModuleFunction 'Get-LocalAIVerb'
-            @($verbs.Keys | Where-Object { $verbs[$_].Linux } | Sort-Object) | Should -Be @('install', 'shortcuts', 'start', 'status', 'stop', 'uninstall', 'update')
+    It 'lists seven verbs, each with the keys Invoke-LocalAI reads and no platform switch, as every verb runs on Windows and Linux' {
+        $verbs = Invoke-ModuleFunction 'Get-LocalAIVerb'
+        @($verbs.Keys | Sort-Object) | Should -Be @('install', 'shortcuts', 'start', 'status', 'stop', 'uninstall', 'update')
+        foreach ($verb in $verbs.Keys) {
+            @($verbs[$verb].Keys | Sort-Object) | Should -Be @('Function', 'Lock', 'Redirected', 'SettingsOptional', 'Switches', 'TranscriptInTemp') -Because $verb
         }
     }
 }
@@ -1260,7 +1250,7 @@ Describe 'Invoke-LocalAI' {
                 $lock = if ($locks.ContainsKey($verb)) { $locks[$verb] } else { 'Wait' }
                 $redirected = if ($verb -eq 'status') { 'Warn' } else { 'Refuse' }
                 $table[$verb] = @{ Function = $Function; Switches = $Switches; SettingsOptional = ($verb -ne 'start'); TranscriptInTemp = ($verb -eq 'uninstall'); Lock = $lock
-                    Redirected = $redirected; Linux = $true }
+                    Redirected = $redirected }
             }
             return $table
         }
@@ -1283,6 +1273,17 @@ Describe 'Invoke-LocalAI' {
     BeforeEach {
         $lock = 'Local\LocalAITest-' + [guid]::NewGuid().ToString('N')
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+    }
+
+    It 'creates the data folder for this user alone on Linux, for a verb that writes below it, and not for uninstall' -Tag 'Linux' {
+        Mock Get-LocalAIVerb -ModuleName LocalAI -MockWith { Get-TestVerbTable -Function 'Invoke-TestVerbOk' }
+        $run = Invoke-Dispatcher @{ Verb = 'stop'; Root = $root; LockName = $lock }
+        $run.Code | Should -Be @(0)
+        (Get-Item -LiteralPath $root).UnixFileMode | Should -Be ([IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
+        $other = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $run = Invoke-Dispatcher @{ Verb = 'uninstall'; Root = $other; LockName = $lock }
+        $run.Code | Should -Be @(0)
+        Test-Path -LiteralPath $other | Should -BeFalse
     }
 
     It 'returns 1 and says so for a verb without a function, keeping a transcript' {

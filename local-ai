@@ -1,7 +1,8 @@
 #!/bin/sh
 # Run the launcher on Linux from this folder, a git checkout or a release's versions/vX.Y.Z, as
 # local-ai.cmd does on Windows:
-#   ./local-ai [install|start|stop|status|update|uninstall] [-NoBrowser] [-Json]
+#   ./local-ai [install|start|stop|status|update|uninstall|shortcuts] [-NoBrowser] [-Json] [-Tools]
+#              [-Rollback] [-RemoveData] [-Remove]
 # A link to this file, such as one in ~/.local/bin, works too. The shim of a release install runs
 # it with sh, as a zip keeps no execute bit.
 here=$(dirname -- "$(readlink -f -- "$0")") || exit 1

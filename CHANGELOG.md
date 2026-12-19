@@ -22,6 +22,12 @@ All notable changes to this project are listed here. The format follows
   logs ([Where data lives](docs/reference.md#where-data-lives)), and Linux among the PCs it is for.
   A few places that disagreed now agree.
 
+### Security
+
+- On Linux, the launcher creates its data folder `~/.local/share/local-ai` and the folder of Open
+  WebUI's backups for your user alone (mode 0700). A folder that already exists keeps its mode;
+  [Where data lives](docs/reference.md#where-data-lives) says how to make it private.
+
 ## [1.3.0] - 2026-12-18
 
 Linux is new in this release. The launcher runs the whole stack there without root, from a
