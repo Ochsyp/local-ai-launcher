@@ -65,8 +65,8 @@ tools and functions, so a tool that reads its environment cannot reveal it. Two 
   still read the files of your account, such as hf's token file and `files.key`, and on Windows
   your user variables in the registry (`HKCU\Environment`).
 - Ollama gets no allow-list. The Ollama app that the launcher starts, itself or through
-  `ollama list`, and its server inherit all of the window's environment until the app quits.
-  So does the `ollama serve` the launcher runs on Linux. An app that already ran keeps its own.
+  `ollama list`, and its server inherit the window's environment until the app quits. So does
+  the `ollama serve` the launcher runs on Linux, until it ends. An app already running keeps its own.
   [The Ollama app](docs/services.md#the-ollama-app) says when `local-ai stop` quits it.
 
 ## Secrets
@@ -88,8 +88,8 @@ files out of an app's private store. It is not a security control.
 
 `local-ai update` and the check that `start` runs trust the releases of `Launcher.Repo`
 (`Ochsyp/local-ai-launcher` by default). `install.ps1` always installs those of
-`Ochsyp/local-ai-launcher`. [The launcher](docs/updates.md#the-launcher) lists what they check
-before they install a release. That trust rests on these points:
+`Ochsyp/local-ai-launcher`, and checks a release as `update` does;
+[The launcher](docs/updates.md#the-launcher) lists those checks. That trust rests on these points:
 
 - They ask GitHub's API at `api.github.com` and download the zip, both over HTTPS, and .NET
   checks the server's certificate.
@@ -104,8 +104,8 @@ before they install a release. That trust rests on these points:
 - A `Launcher.Repo` that names another repository trusts whoever publishes its releases in the
   same way, and `status` points it out. So treat `settings.psd1` like the launcher's code.
 - An installed version never changes; `status` checks its files against its manifest. `local-ai.cmd`
-  runs it with the execution policy `RemoteSigned`, after the check unblocked its files.
-- `install.ps1` checks a release with a copy of those functions. Its one-liner runs it unchecked:
+  runs it with the execution policy `RemoteSigned`, after these checks unblocked its files.
+- The one-line install runs `install.ps1` unchecked:
   [The one-line install](docs/install.md#the-one-line-install) says what that trusts, and how to check first.
 
 **The working folder.** The `local-ai.cmd` in `%LOCALAPPDATA%\Programs\local-ai-launcher` runs

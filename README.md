@@ -19,7 +19,7 @@ The stack:
 
 ## Who it is for
 
-It assumes a single-user Windows 10 or 11 or Linux PC that you trust. The stack is not for sharing
+It assumes a single-user Windows or Linux PC that you trust. The stack is not for sharing
 over a network.
 
 ## What you need

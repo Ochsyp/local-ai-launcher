@@ -38,9 +38,6 @@ flowchart TD
 4. That version's own module then writes `local-ai.cmd` and the file `current`, which names the
    active version.
 
-`install.ps1` reads no settings, so it always requires an immutable release:
-`Launcher.RequireImmutable` does not apply to it.
-
 Its options:
 
 | Option | What it does |
@@ -51,7 +48,8 @@ Its options:
 
 It refuses, and then changes nothing:
 
-- a draft, a prerelease, or a release that is not immutable;
+- a draft, a prerelease, or a release that is not immutable. `install.ps1` reads no settings, so
+  `Launcher.RequireImmutable` does not apply to it;
 - any failed check;
 - while another version is installed and whole, because `local-ai update` moves between
   versions. Step 3 of [Get it](../README.md#get-it) says what to run instead.

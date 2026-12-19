@@ -38,7 +38,7 @@ first, and repeats the default of `Images.UnloadChat`, as an example of a second
 }
 ```
 
-Once the first `start` has downloaded Open WebUI's embedding model, you can add this line
+Only after the first `start` has downloaded Open WebUI's embedding model, you can add this line
 inside the `@{ }`, merged with any `OpenWebUI` entry there.
 It makes later starts use the local copy of the model only:
 
