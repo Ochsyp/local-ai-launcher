@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 READ = ["read_text_file", "read_media_file", "read_multiple_files", "list_directory", "list_directory_with_sizes", "directory_tree",
         "search_files", "get_file_info", "list_allowed_directories", "read_file"]
-WRITE = ["write_file", "edit_file", "create_directory", "move_file", "append_file", "copy_file"]
+WRITE = ["write_file", "edit_file", "create_directory", "move_file", "append_file", "copy_file", "delete_file", "delete_directory"]
 
 arguments = sys.argv[1:]
 

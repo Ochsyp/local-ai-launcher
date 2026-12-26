@@ -279,7 +279,7 @@
         # Passed with --with, since mcpo 0.0.20 sets no upper bounds. mcp 2.x lacks streamablehttp_client,
         # which mcpo imports at startup (open-webui/mcpo#303), and FastAPI 0.145.0 and later lack the
         # **extra that mcpo's FastAPI(ssl_certfile=...) call needs. pydantic needs no cap: 2.14.1 maps the
-        # tool schemas of server-filesystem 2.4.3, and mcpo serves its five offered tools.
+        # tool schemas of server-filesystem 2.5.0, and mcpo serves its five offered tools.
         McpoWith             = @('mcp==1.30.0', 'fastapi<0.145')
         # Passed as --exclude-newer: mcpo's other dependencies resolve to their newest release
         # uploaded before this time. Empty lifts it, and the fastapi cap above still holds.
@@ -291,23 +291,24 @@
         # before mcpo connects; DisabledTools and start's route check stay a second guard. --read-only-dir
         # must stay unused: it adds a block to list_allowed_directories, which start's check reads as a
         # second folder. --transport streamable-http stays unused too, so the server speaks stdio to mcpo
-        # and opens no port.
+        # and opens no port, and so does --allow-unconfirmed-delete, which lets a client that cannot ask
+        # the user delete files.
         # Root above says which paths it refuses on Windows; a listing tool also refuses a path with a
         # junction or a link on it.
         # The overrides in ServerPackage\package.json hold @modelcontextprotocol/server and core at 2.4.0,
         # minimatch at 11.0.10 and brace-expansion at 5.0.13. The server's own ranges also admit unfixed
         # versions of the last two, so the overrides keep a remade lockfile on the fixed ones.
-        ServerVersion        = '2.4.3'
+        ServerVersion        = '2.5.0'
         ServerPackage        = 'config\files-server'
         # The tools Open WebUI offers the model, as the server names them. Open WebUI sees them under
         # mcpo's operation ids, tool_<name>_post, and the model calls them by those names.
         AllowedTools         = @('read_text_file', 'list_directory', 'search_files', 'get_file_info', 'list_allowed_directories')
         # The tools mcpo hides: every write tool (write_file, edit_file, create_directory, move_file,
-        # append_file and copy_file must stay listed), the deprecated read_file alias, and the tools
-        # most likely to flood a 32K context. --read-only already withholds the write tools; listing
+        # append_file, copy_file, delete_file and delete_directory must stay listed), the deprecated
+        # read_file alias, and the tools most likely to flood a 32K context. --read-only already withholds the write tools; listing
         # them here keeps them hidden should the server ever start without it.
-        DisabledTools        = @('read_file', 'write_file', 'edit_file', 'create_directory', 'move_file', 'append_file', 'copy_file', 'read_multiple_files',
-            'read_media_file', 'directory_tree', 'list_directory_with_sizes')
+        DisabledTools        = @('read_file', 'write_file', 'edit_file', 'create_directory', 'move_file', 'append_file', 'copy_file', 'delete_file',
+            'delete_directory', 'read_multiple_files', 'read_media_file', 'directory_tree', 'list_directory_with_sizes')
         # mcpo is not started while Root holds a file or folder whose name matches one of these, in
         # any case, because server-filesystem has no deny list of its own; a matching folder, such as
         # .git or .ssh, counts as a whole. Root must also hold no folder start cannot list. The check
@@ -324,9 +325,8 @@
         # (58674545) and the mcpo.exe trampoline (47104).
         InstallBytes         = 119062513
         # Free space install wants, plus 10 percent, on the %LOCALAPPDATA% drive before npm ci: the
-        # server's node_modules and package files with install's marker: 18053867 bytes measured for
-        # 2.4.2, plus the 18518 bytes by which 2.4.3's unpacked package is larger.
-        ServerInstallBytes   = 18072385
+        # server's node_modules and package files with install's marker, as measured for 2.5.0.
+        ServerInstallBytes   = 18207118
     }
 
     HfCli     = @{
