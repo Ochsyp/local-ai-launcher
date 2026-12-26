@@ -7,13 +7,19 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-26
+
+### Migration
+
+- Only if your `settings.psd1` sets `Files.DisabledTools`: add `delete_file` and
+  `delete_directory` to it, best before you update. Until both are there, 1.4.0 refuses the
+  settings, and `update` leaves the installed version as it is.
+
 ### Changed
 
 - The files server is `@modelcontextprotocol/server-filesystem` 2.5.0, with `diff` 9. It still
   offers the same five read-only tools. Its two new tools, `delete_file` and `delete_directory`,
   are withheld by `--read-only` and hidden by `Files.DisabledTools`.
-- A `settings.psd1` that sets `Files.DisabledTools` must now name `delete_file` and
-  `delete_directory` too. Without them the settings check refuses it.
 - `list_directory` marks a link to a folder inside `Files.Root` as `[DIR]`, where it said `[FILE]`.
 
 ### Fixed
@@ -25,7 +31,8 @@ All notable changes to this project are listed here. The format follows
 ### Security
 
 - `read_text_file` with `head` or `tail` no longer keeps the files server busy for many seconds on
-  a large file with very long lines (GHSA-rppc-7pwm-qf4p, fixed by 2.5.0).
+  a large file with very long lines (GHSA-rppc-7pwm-qf4p, fixed by 2.5.0). With the file tools
+  on, `update` installs the fix.
 
 ## [1.3.1] - 2026-12-19
 
@@ -646,7 +653,8 @@ service that an earlier start left running keeps the environment it started with
   folder of the working folder. SECURITY.md describes what this trusts, also for
   `Launcher.Repo` and the one-liner.
 
-[Unreleased]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.2.0...v1.2.1
