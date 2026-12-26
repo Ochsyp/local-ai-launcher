@@ -223,7 +223,8 @@ Describe 'Get-LocalAISettings' {
     Files     = @{
         Root = ''; McpoVersion = '0.0.20'; Python = '3.12'; McpoWith = @('mcp==1.30.0', 'fastapi<0.145'); McpoExcludeNewer = '2026-10-13T00:00:00Z'
         ServerVersion = '2.0.1'; AllowedTools = @('read_text_file', 'list_directory')
-        DisabledTools = @('read_file', 'write_file', 'edit_file', 'create_directory', 'move_file', 'append_file', 'copy_file'); DenyPatterns = @('*.key', '*secret*')
+        DisabledTools = @('read_file', 'write_file', 'edit_file', 'create_directory', 'move_file', 'append_file', 'copy_file', 'delete_file', 'delete_directory')
+        DenyPatterns = @('*.key', '*secret*')
     }
 }
 '@
@@ -349,9 +350,12 @@ Describe 'Get-LocalAISettings' {
         @{ Name = 'a tool name in capitals'; Text = "@{ Files = @{ DisabledTools = @('Write_File', 'write_file', 'edit_file', 'create_directory', 'move_file', 'append_file', 'copy_file') } }"; Message = "*'Files.DisabledTools'*must list tool names*" }
         @{ Name = 'an empty deny pattern'; Text = "@{ Files = @{ DenyPatterns = @('*.key', ' ') } }"; Message = "*'Files.DenyPatterns'*must list file or folder name patterns, none of them empty*" }
         @{ Name = 'a tool both offered and hidden'; Text = "@{ Files = @{ AllowedTools = @('read_text_file', 'move_file') } }"; Message = '*Files.AllowedTools and Files.DisabledTools both name move_file; a tool is either offered or hidden*' }
-        @{ Name = 'a write tool left visible'; Text = "@{ Files = @{ DisabledTools = @('read_file', 'write_file', 'create_directory') } }"; Message = "*'Files.DisabledTools' must hide every write tool, but leaves out edit_file, move_file, append_file, copy_file*" }
+        @{ Name = 'a write tool left visible'; Text = "@{ Files = @{ DisabledTools = @('read_file', 'write_file', 'create_directory') } }"; Message = "*'Files.DisabledTools' must hide every write tool, but leaves out edit_file, move_file, append_file, copy_file, delete_file, delete_directory*" }
         @{ Name = 'a write tool that server-filesystem 2.2.0 added left visible'; Text = "@{ Files = @{ DisabledTools = @('read_file', 'write_file', 'edit_file', 'create_directory', 'move_file') } }"
-            Message = "*'Files.DisabledTools' must hide every write tool, but leaves out append_file, copy_file*" }
+            Message = "*'Files.DisabledTools' must hide every write tool, but leaves out append_file, copy_file, delete_file, delete_directory*" }
+        @{ Name = 'a delete tool that server-filesystem 2.5.0 added left visible'
+            Text = "@{ Files = @{ DisabledTools = @('read_file', 'write_file', 'edit_file', 'create_directory', 'move_file', 'append_file', 'copy_file') } }"
+            Message = "*'Files.DisabledTools' must hide every write tool, but leaves out delete_file, delete_directory.*" }
         @{ Name = 'no tool offered'; Text = '@{ Files = @{ AllowedTools = @() } }'; Message = "*'Files.AllowedTools' must name at least one tool*" }
         @{ Name = 'Model.Alias among the superseded aliases'; Text = "@{ Model = @{ SupersededAliases = @('old-chat', 'local-chat') } }"; Message = "*'Model.SupersededAliases' names local-chat, which Model.Alias or Model.Source uses; update never removes those*" }
         @{ Name = 'Model.Alias with its tag among the superseded aliases'; Text = "@{ Model = @{ SupersededAliases = @('LOCAL-CHAT:latest') } }"; Message = "*'Model.SupersededAliases' names LOCAL-CHAT:latest, which Model.Alias or Model.Source uses*" }

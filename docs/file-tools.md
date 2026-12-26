@@ -17,7 +17,7 @@ The file tools let the chat model read one folder that you choose. This page say
    [How settings work](settings.md#how-settings-work) says how to make that file.
 3. Run `local-ai install`. It installs Node.js, for which Windows asks for administrator
    approval; on Linux it downloads the pinned Node.js instead, without root. It also installs
-   mcpo 0.0.20 and `@modelcontextprotocol/server-filesystem` 2.4.3 from the lockfile in
+   mcpo 0.0.20 and `@modelcontextprotocol/server-filesystem` 2.5.0 from the lockfile in
    `config\files-server`, and creates the key file.
 4. Run `local-ai start`.
 
@@ -31,8 +31,8 @@ The tools are read-only, for two reasons:
 
 - The launcher starts the files server with `--read-only`, so it offers only the tools the server
   marks read-only, also in a later release.
-- mcpo also hides every write tool, `append_file` and `copy_file` among them. The settings check
-  refuses a `Files.DisabledTools` that leaves one out.
+- mcpo also hides every write tool, `delete_file` and `delete_directory` among them. The settings
+  check refuses a `Files.DisabledTools` that leaves one out.
 
 ## The folder check
 

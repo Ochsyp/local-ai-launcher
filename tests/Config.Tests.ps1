@@ -362,12 +362,12 @@ Describe 'Files tool lists and mcpo pins' {
 
     It 'offers and hides disjoint sets of tools, hiding every write tool and read_file' {
         @($files.AllowedTools | Where-Object { $files.DisabledTools -contains $_ }) | Should -BeNullOrEmpty
-        foreach ($tool in 'write_file', 'edit_file', 'create_directory', 'move_file', 'append_file', 'copy_file', 'read_file') {
+        foreach ($tool in 'write_file', 'edit_file', 'create_directory', 'move_file', 'append_file', 'copy_file', 'delete_file', 'delete_directory', 'read_file') {
             $files.DisabledTools | Should -Contain $tool
         }
-        # server-filesystem 2.2.0 to 2.4.3 serve these 16 tools: the 14 of 2.0.1 and 2.1.0, and the write tools append_file and copy_file.
-        @(@($files.AllowedTools) + @($files.DisabledTools) | Sort-Object) | Should -Be @('append_file', 'copy_file', 'create_directory', 'directory_tree',
-            'edit_file', 'get_file_info', 'list_allowed_directories', 'list_directory', 'list_directory_with_sizes', 'move_file', 'read_file',
+        # server-filesystem 2.5.0 serves these 18 tools: the 16 of 2.2.0 to 2.4.3, and the write tools delete_file and delete_directory.
+        @(@($files.AllowedTools) + @($files.DisabledTools) | Sort-Object) | Should -Be @('append_file', 'copy_file', 'create_directory', 'delete_directory',
+            'delete_file', 'directory_tree', 'edit_file', 'get_file_info', 'list_allowed_directories', 'list_directory', 'list_directory_with_sizes', 'move_file', 'read_file',
             'read_media_file', 'read_multiple_files', 'read_text_file', 'search_files', 'write_file')
     }
 
