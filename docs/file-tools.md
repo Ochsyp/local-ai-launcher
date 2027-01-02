@@ -17,7 +17,7 @@ The file tools let the chat model read one folder that you choose. This page say
    [How settings work](settings.md#how-settings-work) says how to make that file.
 3. Run `local-ai install`. It installs Node.js, for which Windows asks for administrator
    approval; on Linux it downloads the pinned Node.js instead, without root. It also installs
-   mcpo 0.0.20 and `@modelcontextprotocol/server-filesystem` 2.5.0 from the lockfile in
+   mcpo 0.0.20 and `@modelcontextprotocol/server-filesystem` 2.6.0 from the lockfile in
    `config\files-server`, and creates the key file.
 4. Run `local-ai start`.
 
@@ -89,7 +89,8 @@ new `Ports.Files` or `files.key`, run `local-ai stop`, then `local-ai start`.
 - It cannot read a file in a folder whose path is longer than 258 characters, since Windows does
   not let it enter such a folder. `list_directory` and `search_files` still show the file.
 - `read_text_file` returns a whole file unless the model asks for its head or tail. A text file
-  of about 300 KB overflows `local-chat`'s context and leaves the answer unusable.
+  of about 300 KB overflows `local-chat`'s context and leaves the answer unusable. It refuses to
+  return a whole file over 4 MiB, or one that looks binary, such as UTF-16 text.
 - **Searches.** `search_files` stops with an error:
   - once it has visited more entries than the check of `start` allows, as in a folder that grew
     since;

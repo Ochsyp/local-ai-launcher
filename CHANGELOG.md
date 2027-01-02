@@ -7,6 +7,13 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The files server is `@modelcontextprotocol/server-filesystem` 2.6.0. It serves the same tools.
+- `read_text_file` refuses to return a whole file over 4 MiB, or one that looks binary, such as
+  UTF-16 text, which came back garbled before. The model can still ask for the head or tail.
+- The rest of 2.6.0 concerns tools that the launcher hides and options that it never uses.
+
 ## [1.4.0] - 2026-12-26
 
 ### Migration

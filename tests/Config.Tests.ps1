@@ -365,7 +365,7 @@ Describe 'Files tool lists and mcpo pins' {
         foreach ($tool in 'write_file', 'edit_file', 'create_directory', 'move_file', 'append_file', 'copy_file', 'delete_file', 'delete_directory', 'read_file') {
             $files.DisabledTools | Should -Contain $tool
         }
-        # server-filesystem 2.5.0 serves these 18 tools: the 16 of 2.2.0 to 2.4.3, and the write tools delete_file and delete_directory.
+        # server-filesystem 2.5.0 and 2.6.0 serve these 18 tools: the 16 of 2.2.0 to 2.4.3, and the write tools delete_file and delete_directory.
         @(@($files.AllowedTools) + @($files.DisabledTools) | Sort-Object) | Should -Be @('append_file', 'copy_file', 'create_directory', 'delete_directory',
             'delete_file', 'directory_tree', 'edit_file', 'get_file_info', 'list_allowed_directories', 'list_directory', 'list_directory_with_sizes', 'move_file', 'read_file',
             'read_media_file', 'read_multiple_files', 'read_text_file', 'search_files', 'write_file')

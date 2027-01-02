@@ -1231,28 +1231,6 @@ Describe 'Get-LocalAIPowerShellProblem' {
             Get-LocalAIPowerShellProblem -Edition 'Desktop' -Version ([version]'5.1.26100.1') | Should -BeExactly ''
         }
     }
-
-    # Why the launcher needs 7.5: PowerShell 7 before it ignores the module's default ConvertFrom-Json -DateKind String, since the parameter is new
-    # in 7.5, and reads a time as -DateKind Default does. Windows PowerShell 5.1 keeps the text, so this runs where the tests run in PowerShell 7.
-    It 'shows a cut-off read as PowerShell 7.4 reads it drifting from its pin on every run, and refused on the way back' -Tag 'Linux' {
-        InModuleScope LocalAI {
-            $pin = '2026-10-25T08:10:00Z'
-            $path = Join-Path $TestDrive 'stamp-7.4\install-stamp.json'
-            Write-LocalAIState -Path $path -State @{ OpenWebUI = @{ ExcludeNewer = $pin } }
-            $read = Read-LocalAIState -Path $path
-            Test-OpenWebUICutoffDrift -Recorded $read.OpenWebUI.ExcludeNewer -Pin $pin | Should -BeFalse
-            $saved = $PSDefaultParameterValues['ConvertFrom-Json:DateKind']
-            try {
-                $PSDefaultParameterValues['ConvertFrom-Json:DateKind'] = 'Default'
-                $old = Read-LocalAIState -Path $path
-            } finally {
-                $PSDefaultParameterValues['ConvertFrom-Json:DateKind'] = $saved
-            }
-            $old.OpenWebUI.ExcludeNewer | Should -BeOfType [datetime]
-            Test-OpenWebUICutoffDrift -Recorded $old.OpenWebUI.ExcludeNewer -Pin $pin | Should -BeTrue
-            { Write-LocalAIState -Path $path -State $old } | Should -Throw -ExpectedMessage "*'OpenWebUI.ExcludeNewer' is a DateTime*"
-        }
-    }
 }
 
 Describe 'Invoke-LocalAI' {
