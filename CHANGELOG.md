@@ -7,6 +7,26 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The files server is `@modelcontextprotocol/server-filesystem` 2.6.0. It serves the same tools.
+- `read_text_file` refuses to return a whole file over 4 MiB, or one that looks binary, such as
+  UTF-16 text, which came back garbled before. The model can still ask for the head or tail.
+- The rest of 2.6.0 concerns tools that the launcher hides and options that it never uses.
+
+### Security
+
+- A crafted `search_files` pattern could block the file tools for minutes. A file that the model
+  reads could talk it into one. Most of that was GHSA-p9q2-3w37-w9wr, fixed in minimatch 11.0.25.
+- The worst pattern tried now blocks them for 13 s instead of 114 s in a folder of 30 files. In a
+  large folder it can still take minutes.
+- File names with many different characters could use up the files server's memory
+  (GHSA-69rp-mmxg-f33g). The lockfile's `@isaacs/nonrecursive-glob-match` 1.1.15 fixes that.
+- minimatch 11.0.25 also fixes GHSA-x3pc-7mcg-p4r2, GHSA-49wm-jrhm-7jr8 and GHSA-2mvf-44v5-7m6v.
+  They need options that the files server does not set.
+- The lockfile now holds brace-expansion 5.1.6, which minimatch 11.0.25 needs. With the file tools
+  on, `update` installs all of this.
+
 ## [1.4.0] - 2026-12-26
 
 ### Migration
