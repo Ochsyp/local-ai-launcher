@@ -296,8 +296,8 @@
         # Root above says which paths it refuses on Windows; a listing tool also refuses a path with a
         # junction or a link on it.
         # The overrides in ServerPackage\package.json hold @modelcontextprotocol/server and core at 2.4.0,
-        # minimatch at 11.0.10 and brace-expansion at 5.0.13. The server's own ranges also admit unfixed
-        # versions of the last two, so the overrides keep a remade lockfile on the fixed ones.
+        # minimatch at 11.0.25 and brace-expansion at 5.1.6. The server's own range also admits unfixed
+        # versions of minimatch, so the override keeps a remade lockfile on the fixed one.
         ServerVersion        = '2.6.0'
         ServerPackage        = 'config\files-server'
         # The tools Open WebUI offers the model, as the server names them. Open WebUI sees them under
@@ -326,7 +326,7 @@
         InstallBytes         = 119062513
         # Free space install wants, plus 10 percent, on the %LOCALAPPDATA% drive before npm ci: the
         # server's node_modules and package files with install's marker, as measured for 2.6.0.
-        ServerInstallBytes   = 18092274
+        ServerInstallBytes   = 18395147
     }
 
     HfCli     = @{

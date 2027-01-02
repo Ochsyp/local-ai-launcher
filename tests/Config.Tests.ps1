@@ -339,8 +339,8 @@ Describe 'config\files-server' {
     }
 
     It 'locks one copy each of minimatch and brace-expansion, the overridden ones, and no glob' {
-        # The server's own range for minimatch, and minimatch's for brace-expansion, also admit versions without the fixes that
-        # CHANGELOG.md names, so the overrides pin both.
+        # The server's own range for minimatch also admits versions without the fixes that CHANGELOG.md names, so an override pins it,
+        # and another pins the brace-expansion it needs.
         @($manifest.overrides.Keys) | Should -Contain 'minimatch'
         @($manifest.overrides.Keys) | Should -Contain 'brace-expansion'
         # The server does not depend on glob, so GHSA-3g3m-2fjr-6pw4 does not apply.
