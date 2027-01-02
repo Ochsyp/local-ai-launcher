@@ -7,6 +7,15 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2027-01-02
+
+Update if you use the file tools, which let the chat model read one folder. Until now, one crafted
+search pattern could block them for minutes, and a file that the model reads could talk it into
+one. This release makes that block much shorter.
+
+`local-ai update` installs the new launcher and the new files server, and asks once. If you do not
+use the file tools, nothing changes for you.
+
 ### Changed
 
 - The files server is `@modelcontextprotocol/server-filesystem` 2.6.0. It serves the same tools.
@@ -673,7 +682,8 @@ service that an earlier start left running keeps the environment it started with
   folder of the working folder. SECURITY.md describes what this trusts, also for
   `Launcher.Repo` and the one-liner.
 
-[Unreleased]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/Ochsyp/local-ai-launcher/compare/v1.2.1...v1.3.0
